@@ -1090,6 +1090,32 @@ Work is on branch `feat/v2`.
 - [x] **Owner (2026-12-10):** the Check-in screen lists today's check-ins (door taps
       included) while the search box is empty (`today_check_ins.dart`).
 
+## 2.0 owner decisions (2026-12-10)
+
+- [x] Walk-in, register and edit member forms refuse short phone numbers
+      (`domain/validation/phone_number.dart`: 7 digits; a Nepali mobile all 10).
+      Stricter than the console, which accepts 5 characters.
+- [x] A saved walk-in is reported saved even when the list re-read fails.
+- [x] Classes hidden. A trainer gets Visitors and check-in History; a role with
+      no screens gets `staff_no_screens_screen.dart`.
+- [x] Front desk freeze / unfreeze / cancel / refund follow the role's keys; hidden
+      while the keys are unknown, and on rows at another branch.
+- [x] Account -> Staff opens on Staff; Roles is the second tab.
+- [x] `flutter analyze` clean. Tests updated but not run.
+
+Backend findings for `logfitness_saas` (not fixed here):
+
+- [ ] `freeze_membership`, `unfreeze_membership`, `cancel_membership` and
+      `set_member_left` return success with nulls (nothing changed) when RLS
+      filters the update, e.g. another branch's row. `reactivate_member` raises.
+- [ ] `set_member_left` / `reactivate_member` have no `has_permission('members.edit')`
+      guard, so unticking that key does not stop the RPC.
+- [ ] `reverse_payment` and the two `adjust_membership_*` use `if not (jwt_is_owner()
+      or ...)`, which does not raise when `staff_role` is NULL; only the earlier
+      staff-id and permission checks cover it.
+- [ ] The money write policies accept any one money key for a direct table write.
+- [ ] The console shows Freeze / Cancel on another branch's membership.
+
 ## 2.0 testing phase (not started)
 
 Owner instruction, 2026-12-10: implement first, test later. From that point the only
@@ -1106,8 +1132,6 @@ gate was `build_runner` + `flutter analyze` (clean).
 - [ ] Expected to fail: `staff_shell_test.dart` menu-order assertion (Staff vs Phone).
 - [ ] Likely to fail: `staff_capabilities_test.dart` exact sets per role (Task 3.5 added
       capabilities).
-- [ ] Likely to fail: staff list widget tests (there are now Roles / Staff tabs and an
-      owner opens on Roles).
 - [ ] Write tests for 3.5 (permission narrowing, `StaffPermissions` re-reads, each gate
       site), 3.6 (Users & Roles tab and editor) and the wiring (row actions, waiting PIN
       texts, Phone badge refresh). None exist.
@@ -1141,10 +1165,11 @@ gate was `build_runner` + `flutter analyze` (clean).
 
 ### Owner questions to raise
 
-- [ ] Front desk is still not offered refund, freeze or cancel, though the console's role
-      editor lets a Front desk role have them.
-- [ ] Account -> Staff opens on the Roles tab for owners. Keep?
-- [ ] Trainers' only work screen, Classes, still says "Not built yet."
+- [x] Front desk refund, freeze and cancel: follow the role's keys.
+- [x] Account -> Staff: opens on Staff.
+- [x] Classes: hidden for 2.0.
+- [ ] Archive / restore a member is still manager-and-up here; the console gives it to
+      anyone with `members.edit` (front desk included).
 - [ ] The bottom bar is hidden on menu-only screens. Keep?
 
 ### Deferred minor findings
@@ -1186,5 +1211,5 @@ From the task reviews and reports; not all re-checked against the final tree.
       programme" above. The console is not retired; the two ship the same
       capabilities and the database stays the single boundary for both.
 - [ ] Push provider — FCM directly, or OneSignal? Affects the upstream fanout contract
-- [ ] Do trainers get PT-session tooling in v1, or a read-only shell?
+- [ ] Do trainers get PT-session tooling? (v1: Visitors and check-in history)
 - [x] Phone OTP member login — moot here since 2026-12-10: member login belongs to the LOG Fitness app

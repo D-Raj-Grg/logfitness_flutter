@@ -116,8 +116,8 @@ table is `staff_capabilities.dart`.
 
 | Base role | Surface | Capabilities |
 | --- | --- | --- |
-| `front_desk` | Staff shell | Check-in (scan and manual) and its history, payments, renewals, walk-ins, member records (add, edit, mark left, door card, PIN, app invite), member requests, printed cards, one-off messages and announcements. Scoped to assigned branches. |
-| `trainer` | Staff shell | A Classes destination that is still a "Not built yet." placeholder, and Settings. |
+| `front_desk` | Staff shell | Check-in (scan and manual) and its history, payments, renewals, walk-ins, member records (add, edit, mark left, door card, PIN, app invite), member requests, printed cards, one-off messages and announcements; freezes, cancellations and refunds when the gym role carries the key. Scoped to assigned branches. |
+| `trainer` | Staff shell | The visitor log (add and follow up walk-ins), check-in history, and Settings. Classes are not built and not listed. A role offered nothing else gets a plain "no screens yet" screen. |
 | `manager` | Staff shell | Everything front desk can do, plus freezes, cancellations, date and price adjustments, refunds and reversals, archiving, arrears, plans, gym schedule, the delivery log, bulk app invites, the gym phone, and staff administration for front desk and trainers at their own branches. |
 | `owner` | Staff shell | Manager capability across every branch, plus Users & Roles, gym profile, fees, preferences, SMS opt-outs, deleting visitors, and notification configuration (gateway, reminder rules, templates, Send now). The RLS policies on `notification_providers`, `notification_rules` and `notification_templates` say so independently of any gate in `staff_capabilities.dart`. Creating branches stays on the web console. |
 
@@ -453,7 +453,7 @@ sync · timetable editing and branch creation on mobile.
   `flutter analyze` is clean. The full test suite and `custom_lint` have not been run on the
   final tree, and nothing has been uploaded to a store. See `TASKS.md`, "2.0 testing phase".
 - The member side that Phases 2 and 3 built here is gone; members use the LOG Fitness app.
-- The Classes destination (the trainer's only work screen) is not built.
+- Classes are not built; the destination is hidden for 2.0.
 - Push is not built: `firebase_messaging` is declared with nothing behind it.
 - `path_provider_foundation` is pinned to 2.4.1 and Android `compileSdk` to 36 — see TASKS.md
   **Discovered** for why.
@@ -464,5 +464,5 @@ sync · timetable editing and branch creation on mobile.
 - Nepali-language UI at launch, or English-only? (Written when members used this app; they now use the LOG Fitness app.) Partly answered by the notification work: **message** wording is already bilingual, because `notification_templates` is keyed by locale and the app renders whatever `org_notification_locale` resolves to. The app's own chrome is still English.
 - Is the home branch binding for billing, or can any branch collect a renewal? Determines whether the staff shell needs a branch picker at payment time.
 - Push provider: FCM directly, or OneSignal? Affects the Edge Function fanout contract upstream. Deferred again on 2026-09-12: the SMS/Viber/email half of notifications shipped without it, because that half needs no Firebase project, no native configuration and no `FCM_SERVICE_ACCOUNT_JSON` — all three of which push still waits on.
-- Do trainers get PT-session tooling, or a read-only shell? Today they get a placeholder.
+- Do trainers get PT-session tooling? Today they get Visitors and check-in history.
 - Phone OTP login for members — moot here since 2026-12-10 (members use the LOG Fitness app).
