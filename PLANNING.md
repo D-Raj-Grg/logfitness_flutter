@@ -224,6 +224,12 @@ front desk that has a branch of its own. That predicate is what
 `StaffCapability.sendAnnouncement` transcribes; the Dart set is a copy of the
 database's rule and never the source of it.
 
+**Gym schedule (2.0 parity Task 5.1).** `add_org_holiday(p_on_date date, p_name text)` and
+`remove_org_holiday(p_id uuid)` write the `org_holidays` table (clients have no write grant on it);
+the weekly days off are `set_org_setting('weekly_off', '[6]')`, ISO weekdays 1 Monday to 7 Sunday.
+Owner and manager may call all three, and `weekly_off` is the one `set_org_setting` key a manager may
+set. Staff read `org_holidays` directly. `StaffCapability.manageGymSchedule` transcribes that pair.
+
 Seventeen of these, plus the fourteen notification RPCs above and the four
 notification tables behind them, now have a **second consumer**. Changing an argument list or
 a returned shape breaks a shipped app that updates on a store's schedule rather

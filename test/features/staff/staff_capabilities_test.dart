@@ -216,4 +216,20 @@ void main() {
       });
     });
   });
+
+  group('the gym schedule (2026-12-10)', () {
+    test('owner and manager hold it, and nobody else', () {
+      // `add_org_holiday` and `remove_org_holiday` admit owner and manager,
+      // and `set_org_setting` admits a manager for the one key `weekly_off`.
+      final Set<StaffRole> holders = StaffRole.values
+          .where(
+            (role) => capabilitiesFor(
+              role,
+            ).contains(StaffCapability.manageGymSchedule),
+          )
+          .toSet();
+
+      expect(holders, <StaffRole>{StaffRole.owner, StaffRole.manager});
+    });
+  });
 }

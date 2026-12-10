@@ -692,6 +692,13 @@ Work is on branch `feat/v2`.
       `link_staff_account()`, as the console's `/auth/link` route does. No version bump
       (single 2.0.0 release at the end).
 
+- [x] **5.1 Gym schedule.** Settings -> Gym schedule (owner and manager,
+      `StaffCapability.manageGymSchedule`): weekly days off through
+      `set_org_setting('weekly_off', [..])` and one-off holidays through
+      `add_org_holiday` / `remove_org_holiday`, in the console's sentences
+      (`OrgScheduleRepository`, `ScheduleScreen`, `holiday_form.dart`). The
+      attendance calendar that reads them is the LOG Fitness app's.
+
 ## Open questions
 
 - [ ] Nepali-language UI at launch, or English-only? (the member shell it bit hardest on is gone; members use the LOG Fitness app)
