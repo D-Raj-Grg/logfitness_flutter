@@ -68,6 +68,12 @@ Future<void> _pump(
     staffRole: StaffRole.owner,
     branchIds: <String>[],
   );
+  // The form is a lazy list and the freeze switch is its last section, below
+  // the default 600px surface: a tall one builds the whole form, as scrolling
+  // to the end of it does on a phone.
+  tester.view.physicalSize = const Size(800, 1400);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -92,6 +98,7 @@ void main() {
       _FakeOrgSettingsRepository(
         const OrgPreferences(
           cancellationWindowMinutes: 120,
+          trackCheckOut: false,
           notificationLocale: 'en',
           freezeEnabled: true,
         ),

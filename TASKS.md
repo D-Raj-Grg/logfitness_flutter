@@ -708,6 +708,34 @@ Work is on branch `feat/v2`.
       app bar's subtitle now names the branch scope ("All my branches", a branch name) when
       there is more than one branch to choose from, followed by the role. The menu button
       carries a dot when a destination the bar is not showing has a count.
+- [x] **2.2 Check-out is a setting (`track_check_out`).** The owner's "Record when
+      members leave (check-out)" switch is in Preferences (label and help text
+      word for word from the console; `set_org_setting`, owner only). A missing
+      value is OFF, and only a stored `true` turns it on (`trackCheckOutFromSettings`,
+      `OrgsRepository.getTrackCheckOut`, `trackCheckOutProvider`; saving
+      Preferences re-reads it). The member profile's Attendance tab says "still
+      inside" (the console's Out/Duration "In the gym") only when the setting is
+      on, and the Check-in screen's "In the gym now" roster with its Check out
+      buttons (built in the same task, see the next item) appear only then.
+- [x] **Discovered (Task 2.2): the check-out surfaces the console gates did not exist
+      here; built, gated on `trackCheckOutProvider` (owner ruling 2026-12-10: full
+      parity).** The Check-in screen gains the console's "In the gym now": heading
+      and count, "Not yet checked out", and the roster newest first ("{code} · in
+      for 1 hr 15 min · since 06:30", "NPR 1,500 due"), each row with a Check out
+      button ("Saving..." while it runs; "They were already checked out." and any
+      database refusal show under that row). It reads `in_gym_now` through the new
+      `InGymRow` model (the RPC is not `attendance_detail`: `attendance_id`,
+      `minutes_in`; the old `inGymNow` decoded it as `AttendanceDetail`, which could
+      not have worked) and is scoped by `branchScopeProvider.effectiveBranchIds`.
+      Off: not shown and not even queried. Check out refuses with "Check-out is turned
+      off for this gym." when the setting is off, and re-reads the roster and the
+      member's visits. Pull to refresh, and a check-in (desk or scan) puts the person
+      on the list. The member Attendance tab shows "out HH:mm" and the stay
+      ("1 hr 15 min") on a closed visit, and "still inside" on an open one, when on.
+      The console has no Check out anywhere but this roster, so the member profile
+      has none. Not built: the console's "Latest check-ins" log table and its history
+      page (this app has no attendance log screen); when one is built it takes the
+      Out column from `trackCheckOutProvider` and `formatMinutesIn`.
 - [x] **Task 6.1 — Drop the member side of Gym Tross completely** (member-app TASKS
       "Gym Tross cleanup"). Deleted `lib/features/member/**`, the `/member` route,
       `current_member`, the member QR mint, and the member class-booking data layer;
@@ -733,6 +761,61 @@ Work is on branch `feat/v2`.
       "Only an owner or the branch manager can change a price"). Success reads the invoice back ("Invoice INV-… is now NPR …")
       with a Print invoice action. `MemberDetailScreen` now passes the member's
       invoices to the panel and re-reads them after a change.
+- [x] **Task 3.3 — Staff administration (invite, status, role and branch assignment).**
+      Owner decision 2026-12-10: staff administration moves into the app (CLAUDE.md
+      "Scope discipline", PLANNING.md updated; creating branches stays console-only).
+      Account -> Staff (drawer-only, `manageStaff`: owner and manager) lists every
+      colleague; a record shows details plus Edit (role and branches,
+      `staff_assignment_sheet.dart`) and Deactivate / Reactivate. Invite
+      (`invite_staff_sheet.dart`) is an RLS insert into `staff` (`status: invited`,
+      `invited_by`) then the `staff_invite` email through `enqueue_notification` with
+      dedupe key `staff_invite:<id>`, reading the message back to choose between the
+      console's two success sentences. `StaffRepository` mirrors `lib/db/staff.ts` plus the
+      writes of `actions.ts`; `staff_admin_controller.dart` ports the actions' checks and
+      copy; `staff_form.dart` ports `inviteStaffSchema` and `assignableRoles()`. Never
+      writes `staff.auth_user_id`. Differences from the console: status and assignment
+      writes chain `.select('id')` (zero rows is "could not be updated", not success)
+      instead of the console's redundant `org_id` filter.
+- [x] **Task 3.2 — Staff door cards + staff attendance** (on the staff record, no second
+      staff screen). Details tab: "Last clock-in" (`staff_attendance_summary`) and "Door
+      card" (`staff_cards` with the assigner embed; Assign / Replace through
+      `staff_card_sheet.dart`, which mirrors `member_card_sheet.dart` and reuses
+      `unassignedCardScansProvider`; Revoke with a required reason). Attendance tab:
+      `staff_attendance_detail` for a date window (default last 30 days, range picker),
+      25 a page, with the console's "worked N days, H h M min" sentence and the
+      forgotten-clock-out note. `StaffCardsRepository` / `StaffAttendanceRepository` mirror
+      `lib/db/staff-cards.ts` / `staff-attendance.ts` (console names
+      `getStaffAttendanceSummary`, `listStaffAttendance`). New capability
+      `manageStaffCards` (owner, manager; RLS predicate in its doc comment); who may card
+      whom is the console page's `canManageCard`. Not ported: the console's Check-ins,
+      Payments and Trainer tabs, and its filtering of scans already live for someone (the
+      RPC refuses those with its own sentence).
+- [x] **Task 3.4 (app half) — Staff password reset.** "Reset password" (or "Activate" for
+      an invited row) on the staff record, for rows `assignableRoles()` covers, opens
+      `reset_password_sheet.dart` (console copy; password typed twice and compared
+      locally). `StaffRepository.resetStaffPassword` calls
+      `functions.invoke('staff-password-reset', {staff_id, password})` and shows the
+      response's `message`; `linked_reset_email_sent` adds "The password you typed was not
+      applied." Failures use the function's JSON `error` as written; a 404 with no `error`
+      (function not deployed), or no connection, reads "Password resets are not available
+      yet. Use the web console." The password is never kept, logged or echoed.
+      The function is deployed (ACTIVE) and the `auth_user_id` lock is applied; the
+      "not available yet" sentence stays as the fallback for a gateway 404 or no connection.
+- [x] **Staff admin follows per-gym roles (saas `feat/staff-permissions`, live 2026-12-10).**
+      The invite and edit role pickers offer the gym's `staff_roles` (built-in under
+      "Default roles", custom under "Custom roles" with their base role), filtered by
+      `assignableRoles()` on each role's base role, and write `role_id` with its base
+      `role`; the picked role is read back first (the console's `resolvePickedRole`:
+      gone / changed / above the ceiling are refused next to the field). The staff list
+      and record show the role's name (a row with no `role_id` sits on the built-in role
+      for its base role). `guardStaffWrite` keeps the staff guard triggers' `42501`
+      sentences ("You do not have permission to add staff.") as written; RLS's own
+      `42501` keeps the generic refusal. Still gated on `manageStaff`, not
+      `get_my_permissions()`.
+- [ ] Switch the whole app from role capabilities to `get_my_permissions()` (staff.view /
+      staff.edit / roles.manage and the rest of the catalogue). Separate task.
+- [ ] Users & Roles: create, edit and delete gym roles and their permissions
+      (`save_staff_role`, `staff_role_permissions`). Separate task; the console has it.
 - [x] **2.1 Freeze: 7-day cap, plan perk, on/off switch, resume date.** A freeze
       is booked for `min(7, the plan's free freeze days)` from the gym's today
       (`todayInOrgTimezone()`, never the device date) and sent as
@@ -809,6 +892,22 @@ Work is on branch `feat/v2`.
       Members becomes the active destination again (Fix round 1). The profile's
       "App invite pending" notice now reads the `app_*` columns (the new RPC
       never writes the legacy `invited_at`).
+- [x] **Task 2.5 — Notification log upgrades for SIM SMS.** `NotificationMessage`
+      gains `route`, `deviceId`, `simAttempts`, `deliveryStatus`, `deliveredAt`
+      (all nullable or defaulted, so an older row still decodes); each log row gets
+      a "Via" line ("Via SIM" with the reader's name and "N SIM tries", or "Via
+      <gateway>") and delivery ticks for a SIM message with a report (one tick:
+      sent, two: delivered, a cross: "Not delivered"). A PIN text
+      (`pin_reset`, `app_invite*`) is never offered "Send again" -- the row menu
+      says "A PIN text cannot be sent again. Send the member a new PIN instead."
+      and offers "Send new PIN" / "Send new invite" only once a host passes
+      `NotificationLogScreen.onSendNewPin` (**the hook; unwired until a later task
+      builds the RPC behind it**). Owner-only read-only route banner
+      (`SmsRouteBanner`, from `sms_route` + `org_can_send`) above the log; reusable
+      on the announcements tab, which is not wired here. Also fixes
+      `NotificationRule.isImmediate`, which left out `membership_renewed` (the
+      console lists five). Not done: the console's "Via" filter, and the log does not
+      show queued PIN texts (`pin_messages_waiting`) the way the console merges them in.
 
 - [x] **5.1 Gym schedule.** Settings -> Gym schedule (owner and manager,
       `StaffCapability.manageGymSchedule`): weekly days off through

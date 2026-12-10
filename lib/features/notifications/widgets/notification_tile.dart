@@ -13,6 +13,14 @@
 // The failure text is not secondary and is not buried in the grey: it gets its
 // own tinted block, but only for a row that actually failed. A skipped row's
 // explanation stays quiet, because "no gateway on this channel" is not an error.
+//
+// A fourth line appears only when there is something to say about the road the
+// message took -- the console's "Via" column and the ticks under its status.
+// It names the gym's own SIM (and the reader it sat in) or the paid gateway,
+// and, for a SIM message sent with a delivery report asked for, ticks it: one
+// tick for "the SIM handed it over", two for "the network says it arrived".
+// "Sent" and "delivered" are different claims, and the status badge on line 3
+// only makes the first.
 import 'package:flutter/material.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
@@ -26,6 +34,7 @@ class NotificationTile extends StatelessWidget {
   const NotificationTile({
     required this.message,
     this.senderName,
+    this.deviceName,
     this.trailing,
     this.onTap,
     super.key,
@@ -36,6 +45,13 @@ class NotificationTile extends StatelessWidget {
   /// The staff member who pressed Send, when this was sent by hand. Resolved by
   /// the caller -- the log has the id, not the name.
   final String? senderName;
+
+  /// The reader a SIM-sent message went out from, resolved by the caller for
+  /// the same reason: the row has `device_id`, not the name. Absent when the
+  /// row did not go through a SIM, or the reader is not one this person can
+  /// read -- in which case the line says "Via SIM" and nothing more, as the
+  /// console does.
+  final String? deviceName;
 
   /// The row's overflow menu, where the reader may act on it. Absent on the
   /// member profile's Messages tab, which is a history rather than a queue.
@@ -136,6 +152,10 @@ class NotificationTile extends StatelessWidget {
                       NotificationStatusBadge(message.status),
                     ],
                   ),
+                  if (_ViaLine.hasContent(message)) ...<Widget>[
+                    const SizedBox(height: Brand.spaceSm),
+                    _ViaLine(message: message, deviceName: deviceName),
+                  ],
                 ],
               ),
             ),
@@ -168,6 +188,184 @@ class NotificationTile extends StatelessWidget {
     final bool thisYear =
         parts.length == 3 && parts[2] == formatDate(now).split(' ').last;
     return '${thisYear ? '${parts[0]} ${parts[1]}' : day}, $time';
+  }
+}
+
+/// Which road the message took, and whether the network says it arrived.
+///
+/// Dart twin of the console's `ViaCell` plus the delivery lines under its
+/// status badge (`components/notifications/notifications-table.tsx`), with the
+/// same words: "SIM", "N SIM tries", "Delivered", "Not delivered". "Via" is
+/// added to the two labels that stand alone because on a phone there is no
+/// column heading to say what a bare "SIM" is.
+class _ViaLine extends StatelessWidget {
+  const _ViaLine({required this.message, required this.deviceName});
+
+  final NotificationMessage message;
+  final String? deviceName;
+
+  /// Whether there is anything to put on the line at all, so the caller does
+  /// not reserve a gap for an empty one. A row nothing has claimed yet (no
+  /// route, no provider) and a gateway-less skip have nothing to say.
+  static bool hasContent(NotificationMessage message) =>
+      message.isViaSim ||
+      message.provider != null ||
+      message.isDelivered ||
+      message.isNotDelivered ||
+      message.isAwaitingDelivery;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final TextStyle? quiet = theme.textTheme.bodySmall?.copyWith(
+      color: scheme.onSurfaceVariant,
+    );
+
+    final List<Widget> via = <Widget>[];
+    if (message.isViaSim) {
+      final String detail = <String>[
+        ?deviceName,
+        if (message.simAttempts > 1) '${message.simAttempts} SIM tries',
+      ].join(' · ');
+      via.add(
+        // Its own chip, as the console gives the SIM its own badge: the gym's
+        // own SIM is the one route that costs nothing per message and can be
+        // switched off in a drawer, so it is worth telling apart at a glance.
+        Container(
+          key: const ValueKey<String>('notification-via-sim'),
+          padding: const EdgeInsets.symmetric(
+            horizontal: Brand.spaceSm,
+            vertical: 2,
+          ),
+          decoration: BoxDecoration(
+            color: scheme.tertiaryContainer,
+            borderRadius: BorderRadius.circular(Brand.radiusSmall),
+          ),
+          child: Text(
+            'Via SIM',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: scheme.onTertiaryContainer,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+      if (detail.isNotEmpty) {
+        via
+          ..add(const SizedBox(width: Brand.spaceSm))
+          ..add(
+            Flexible(
+              child: Text(
+                detail,
+                style: quiet,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          );
+      }
+    } else if (message.provider != null) {
+      // One route per org and no fallback: a gateway row never came off the
+      // SIM, so there is no second name to give it.
+      via.add(
+        Flexible(
+          child: Text(
+            'Via ${notificationGatewayLabel(message.provider!)}',
+            style: quiet,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      children: <Widget>[
+        ...via,
+        const Spacer(),
+        _DeliveryTicks(message: message),
+      ],
+    );
+  }
+}
+
+/// ✓ the SIM handed it over and the report is not back, ✓✓ the network says it
+/// arrived, ✗ the network says it did not.
+///
+/// Drawn only for a row with a report to show. A `sent` row with no
+/// `delivery_status` -- every gateway row, and a SIM with reports off -- gets
+/// nothing: its badge already says everything that is known, and a tick would
+/// claim a report that was never asked for.
+class _DeliveryTicks extends StatelessWidget {
+  const _DeliveryTicks({required this.message});
+
+  final NotificationMessage message;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+
+    if (message.isDelivered) {
+      final DateTime? at = message.deliveredAt;
+      return Tooltip(
+        message: at == null ? 'Delivered' : 'Delivered ${formatDateTime(at)}',
+        child: _tick(
+          context,
+          icon: Icons.done_all_rounded,
+          label: 'Delivered',
+          color: scheme.secondary,
+        ),
+      );
+    }
+    if (message.isNotDelivered) {
+      return _tick(
+        context,
+        icon: Icons.close_rounded,
+        label: 'Not delivered',
+        color: scheme.error,
+      );
+    }
+    if (message.isAwaitingDelivery) {
+      // No visible word: the console shows nothing for a pending report, and
+      // inventing a sentence for it here would be a claim of its own. The tick
+      // is the claim -- sent, not yet confirmed -- and a screen reader gets it
+      // in words.
+      return Tooltip(
+        message: 'Sent. Waiting for the network to confirm.',
+        child: Semantics(
+          label: 'Sent, waiting for the network to confirm',
+          child: ExcludeSemantics(
+            child: Icon(
+              Icons.done_rounded,
+              size: 16,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      );
+    }
+    return const SizedBox.shrink();
+  }
+
+  Widget _tick(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    required Color color,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: Brand.spaceXs),
+        Text(
+          label,
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color),
+        ),
+      ],
+    );
   }
 }
 

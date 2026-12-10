@@ -11,6 +11,7 @@ import 'package:logfitness_flutter/data/members/member_overview.dart';
 import 'package:logfitness_flutter/data/members/members_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/features/attendance/in_gym_controller.dart';
 
 /// What came back from trying to check someone in.
 sealed class CheckInOutcome {
@@ -113,6 +114,9 @@ class CheckInController extends Notifier<bool> {
       if (result.isDuplicate) {
         return CheckInDuplicate(result);
       }
+      // Whoever just walked in belongs on "In the gym now". A no-op for a gym
+      // that does not record check-out: nothing is watching the roster then.
+      ref.invalidate(inGymNowProvider);
       return CheckInRecorded(result);
     } catch (error, stackTrace) {
       return CheckInFailed(mapError(error, stackTrace));
