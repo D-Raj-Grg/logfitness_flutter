@@ -27,8 +27,9 @@
 - Merge gate per task: `flutter analyze`, `dart run custom_lint`, `flutter test` all clean.
 - PINs never logged, never put in URLs, never kept in state after the sheet closes; generated PIN shown once.
 - Polling, not realtime (app has no realtime today): request lists refresh on open + pull-to-refresh + 45 s timer while the screen is visible (console fallback interval).
-- Version: user-visible feature = minor bump via `scripts/bump_version.sh minor --shipped N`; check App Store Connect for the real shipped build number before passing `--shipped` (pubspec drifts).
-- One branch + PR per phase in `logfitness_flutter`; tick `TASKS.md` items as each task lands; also tick the matching item in `logfitness_saas/TASKS.md` (separate commit in that repo).
+- **Release (owner, 2026-12-10): ONE release, version 2.0.0, at the very end (Task 7.1).** No intermediate version bumps or store uploads; every "release x.y" / "Ship" / "bump" step inside Phases 0–5 is replaced by: commit only. Store upload and any production backend deploy need owner OK at the end.
+- All work on branch `feat/v2` (worktree `.claude/worktrees/v2`, based on `main`). No per-phase PRs; one PR at the end.
+- Tick `TASKS.md` items as each task lands; also tick the matching item in `logfitness_saas/TASKS.md` (separate commit in that repo).
 
 ## Review Focus
 
@@ -271,6 +272,14 @@ Mirror console "Adjust price" (grep `adjust` in `logfitness_saas/components/memb
 Update `PLANNING.md` §5 RPC list, `TASKS.md`, store listing "What's new" per release; save memory note.
 
 ---
+
+## Phase 7 — Release 2.0
+
+### Task 7.1: Version 2.0.0 and release build
+- [ ] Check real shipped build number (memory `gym-tross-ios-release`, App Store Connect); `scripts/bump_version.sh major --shipped <N>` → `2.0.0+<N+1>`.
+- [ ] Full gates (`build_runner`, `analyze`, `custom_lint`, `test`).
+- [ ] Build IPA (`scripts/release_ios_testflight.sh` without `--upload`) and signed AAB (`scripts/release_android_internal.sh` without `--upload`) to prove they build. Upload only with owner OK.
+- [ ] `docs/STORE_LISTING.md` "What's new in 2.0"; CHANGELOG/TASKS updated.
 
 ## Explicitly out of scope (console/desktop only)
 Card designer + PDF printing, create card range, public balance page, SIM modem settings/device commands/call forwarding, member-app APK upload & app link settings, firmware.
