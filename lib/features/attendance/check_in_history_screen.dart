@@ -24,6 +24,7 @@ import 'package:logfitness_flutter/domain/format/day_window.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/features/attendance/attendance_load_more.dart';
 import 'package:logfitness_flutter/features/attendance/attendance_log_controller.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/day_range_bar.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
@@ -151,6 +152,7 @@ class _CheckInHistoryScreenState extends ConsumerState<CheckInHistoryScreen> {
               onRefresh: () =>
                   ref.read(attendanceLogProvider(filter).notifier).refresh(),
               child: AsyncValueView<AttendanceLogState>(
+                skeleton: const SkeletonRows(leading: 36),
                 value: log,
                 onRetry: () => ref.invalidate(attendanceLogProvider(filter)),
                 isEmpty: (AttendanceLogState state) => state.rows.isEmpty,

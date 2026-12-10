@@ -9,6 +9,7 @@ import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/notifications/sms_modem_repository.dart';
 import 'package:logfitness_flutter/data/notifications/sms_route.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/notifications/sms_route_controllers.dart';
 import 'package:logfitness_flutter/features/settings/notifications/sms/sms_common.dart';
 import 'package:logfitness_flutter/features/settings/notifications/sms/sms_validation.dart';
@@ -334,7 +335,7 @@ class _RetryPolicy extends ConsumerWidget {
                 ),
               ],
             )
-          : const LinearProgressIndicator();
+          : const SkeletonRows(count: 1, horizontalPadding: 0);
     }
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,

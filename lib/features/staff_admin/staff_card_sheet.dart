@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/members/unassigned_card_scan.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/members/member_admin_controller.dart';
 import 'package:logfitness_flutter/features/staff_admin/staff_admin_controller.dart';
@@ -139,6 +140,7 @@ class _StaffCardSheetState extends ConsumerState<StaffCardSheet> {
               ],
             ),
             AsyncValueView<List<UnassignedCardScan>>(
+              skeleton: const SkeletonRows(count: 3, horizontalPadding: 0),
               value: scans,
               onRetry: () => ref.invalidate(unassignedCardScansProvider),
               isEmpty: (List<UnassignedCardScan> rows) => rows.isEmpty,

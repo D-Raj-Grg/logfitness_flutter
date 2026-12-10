@@ -1,22 +1,20 @@
 // What the two card lists share: a search box that waits for the typing to
 // stop, a row of filter chips, and a list that appends pages as it scrolls.
 //
-// THE SEARCH WAITS 300 ms, not for a submit key. The desk reads the number off
+// THE SEARCH WAITS [kSearchDebounce], not for a submit key. The desk reads the number off
 // the plastic one digit at a time ("00" finds 0001 to 0099), and the console
 // searches as they type for the same reason; a search that waits for the
 // keyboard's Search key makes the desk press it every time. The delay is the
 // console's `CardStockSearch` debounce.
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
+import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/cards/card_list_controllers.dart';
-import 'package:logfitness_flutter/features/common/async_value_view.dart';
-
-/// How long the desk stops typing before a search goes out.
-const Duration kCardSearchDebounce = Duration(milliseconds: 300);
+import 'package:logfitness_flutter/features/common/list_kit.dart';
+import 'package:logfitness_flutter/features/common/search_view.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 
 class CardSearchField extends StatefulWidget {
   const CardSearchField({
@@ -39,11 +37,11 @@ class CardSearchField extends StatefulWidget {
 class _CardSearchFieldState extends State<CardSearchField> {
   late final TextEditingController _controller =
       widget.controller ?? TextEditingController();
-  Timer? _debounce;
+  final SearchDebounce _debounce = SearchDebounce();
 
   @override
   void dispose() {
-    _debounce?.cancel();
+    _debounce.cancel();
     if (widget.controller == null) {
       _controller.dispose();
     }
@@ -52,12 +50,11 @@ class _CardSearchFieldState extends State<CardSearchField> {
 
   void _changed(String value) {
     setState(() {});
-    _debounce?.cancel();
-    _debounce = Timer(kCardSearchDebounce, () => widget.onSearch(value));
+    _debounce.run(value, widget.onSearch);
   }
 
   void _clear() {
-    _debounce?.cancel();
+    _debounce.cancel();
     _controller.clear();
     setState(() {});
     widget.onSearch('');
@@ -91,7 +88,7 @@ class _CardSearchFieldState extends State<CardSearchField> {
         ),
         onChanged: _changed,
         onSubmitted: (String value) {
-          _debounce?.cancel();
+          _debounce.cancel();
           widget.onSearch(value);
         },
       ),
@@ -193,7 +190,8 @@ class _CardListViewState<T> extends State<CardListView<T>> {
     // Fetch before the list actually ends, so a scroll does not stop dead
     // waiting for a round trip. `loadMore` is a no-op when there is nothing
     // more or a fetch is already running, so firing early is cheap.
-    if (_scroll.position.maxScrollExtent - _scroll.position.pixels < 400) {
+    if (widget.value.value?.appendFailure?.kind != FailureKind.rateLimited &&
+        _scroll.position.maxScrollExtent - _scroll.position.pixels < 400) {
       widget.onLoadMore();
     }
   }
@@ -210,9 +208,10 @@ class _CardListViewState<T> extends State<CardListView<T>> {
         Expanded(
           child: RefreshIndicator(
             onRefresh: widget.onRefresh,
-            child: AsyncValueView<CardListState<T>>(
+            child: AsyncListView<CardListState<T>>(
               value: widget.value,
               onRetry: widget.onRetry,
+              skeleton: const SkeletonRows(count: 6),
               isEmpty: (CardListState<T> s) => s.rows.isEmpty,
               emptyMessage: widget.emptyMessage,
               emptyAction: widget.emptyAction,

@@ -16,6 +16,7 @@ import 'package:logfitness_flutter/data/staff/staff_member.dart';
 import 'package:logfitness_flutter/data/staff/staff_role.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/validation/staff_form.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/staff/staff_identity.dart';
 import 'package:logfitness_flutter/features/staff_admin/invite_staff_sheet.dart';
@@ -142,6 +143,7 @@ class _StaffAssignmentSheetState extends ConsumerState<StaffAssignmentSheet> {
             if (_role != StaffRole.owner) ...<Widget>[
               const SizedBox(height: Brand.spaceMd),
               AsyncValueView<List<Branch>>(
+                skeleton: const SkeletonRows(count: 3, horizontalPadding: 0),
                 value: branches,
                 onRetry: () => ref.invalidate(branchesProvider),
                 data: (List<Branch> all) => StaffBranchPicker(

@@ -10,6 +10,7 @@ import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/requests/pin_reset_request.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/request_labels.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/members/member_pin_sheet.dart';
@@ -54,6 +55,11 @@ class PinResetRequestsTab extends ConsumerWidget {
           ),
           const SizedBox(height: Brand.spaceMd),
           AsyncValueView<List<PendingPinResetRequest>>(
+            skeleton: const SkeletonBlocks(
+              count: 3,
+              height: 96,
+              padding: EdgeInsets.zero,
+            ),
             value: rows,
             onRetry: () => refreshMemberRequests(ref),
             isEmpty: (List<PendingPinResetRequest> value) => value.isEmpty,

@@ -73,6 +73,7 @@ class NotificationFilter extends _$NotificationFilter {
   void setQuery(String? query) {
     final String? trimmed = query?.trim();
     final String? next = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    if (next == state.query) return;
     state = _copy(query: next, clearQuery: next == null);
   }
 
@@ -243,7 +244,12 @@ class NotificationLog extends _$NotificationLog {
   /// queue five identical requests.
   Future<void> loadMore() async {
     final NotificationLogState? current = state.value;
-    if (current == null || !current.hasMore || current.loadingMore) {
+    // `isLoading`: the rows on screen are the last filter's while a new one is
+    // being answered.
+    if (state.isLoading ||
+        current == null ||
+        !current.hasMore ||
+        current.loadingMore) {
       return;
     }
 

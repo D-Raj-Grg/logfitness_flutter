@@ -352,12 +352,14 @@ AppFailure mapStaffPasswordResetError(Object error) {
         403 => FailureKind.refused,
         404 => FailureKind.notFound,
         409 => FailureKind.duplicate,
+        429 => FailureKind.rateLimited,
         400 || 422 => FailureKind.invalid,
         _ => FailureKind.unknown,
       };
       return AppFailure(kind, sentence, code: 'http_${error.status}');
     }
     return switch (error.status) {
+      429 => mapError(error),
       0 ||
       404 => const AppFailure(FailureKind.unknown, kPasswordResetUnavailable),
       401 => const AppFailure(

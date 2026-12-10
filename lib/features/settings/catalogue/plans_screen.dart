@@ -11,7 +11,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/fees/fee.dart';
-import 'package:logfitness_flutter/data/fees/fees_repository.dart' show FeeSetup;
+import 'package:logfitness_flutter/data/fees/fees_repository.dart'
+    show FeeSetup;
 import 'package:logfitness_flutter/data/plans/membership_plan.dart';
 import 'package:logfitness_flutter/data/plans/plans_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
@@ -19,6 +20,7 @@ import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/domain/format/plan_pricing.dart';
 import 'package:logfitness_flutter/domain/validation/plan_form.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/docked_action.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
@@ -139,6 +141,7 @@ class _PlansScreenState extends ConsumerState<PlansScreen> {
             )
           : null,
       body: AsyncValueView<List<MembershipPlan>>(
+        skeleton: const SkeletonRows(),
         value: plans,
         onRetry: () => ref.invalidate(planCatalogueProvider),
         isEmpty: (List<MembershipPlan> p) => p.isEmpty,

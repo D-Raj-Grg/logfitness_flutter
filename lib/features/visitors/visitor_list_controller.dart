@@ -51,6 +51,7 @@ class VisitorFilter extends _$VisitorFilter {
   void setQuery(String? query) {
     final trimmed = query?.trim();
     final next = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    if (next == state.query) return;
     state = _copy(query: next, clearQuery: next == null);
   }
 

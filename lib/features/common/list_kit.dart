@@ -132,15 +132,22 @@ class ListCountLine extends StatelessWidget {
 
 /// A thin progress line over rows that are being re-read.
 class RefetchLine extends StatelessWidget {
-  const RefetchLine({required this.active, required this.child, super.key});
+  const RefetchLine({
+    required this.active,
+    required this.child,
+    this.fit = StackFit.expand,
+    super.key,
+  });
 
+  /// [StackFit.passthrough] for rows inside something that scrolls.
+  final StackFit fit;
   final bool active;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return Stack(
-      fit: StackFit.expand,
+      fit: fit,
       children: <Widget>[
         child,
         if (active)

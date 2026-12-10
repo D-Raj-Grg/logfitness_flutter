@@ -11,6 +11,7 @@ import 'package:logfitness_flutter/data/cards/card_stock.dart';
 import 'package:logfitness_flutter/data/members/member_card.dart';
 import 'package:logfitness_flutter/data/members/unassigned_card_scan.dart';
 import 'package:logfitness_flutter/data/members/member_overview.dart';
+import 'package:logfitness_flutter/features/common/search_view.dart';
 import 'package:logfitness_flutter/features/cards/assign_card_sheet.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -57,7 +58,7 @@ Future<void> _search(WidgetTester tester, String term) async {
   await tester.enterText(find.byKey(_k('assign-member-search')), term);
   // A frame, as between a key press and the debounce firing.
   await tester.pump();
-  await tester.pump(kMemberSearchDebounce);
+  await tester.pump(kSearchDebounce);
   await tester.pumpAndSettle();
 }
 

@@ -23,10 +23,12 @@ import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/visitors/visitor.dart';
 import 'package:logfitness_flutter/data/visitors/visitors_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/list_filter_menu.dart';
 import 'package:logfitness_flutter/features/common/list_kit.dart';
 import 'package:logfitness_flutter/features/common/motion.dart';
+import 'package:logfitness_flutter/features/common/search_view.dart';
 import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/notifications/member_message_sheet.dart';
@@ -73,6 +75,9 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen>
     with DestinationVisibility<VisitorLogScreen> {
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
+  final SearchDebounce _debounce = SearchDebounce();
+  final SearchView<VisitorListState> _searchView =
+      SearchView<VisitorListState>();
 
   Timer? _poll;
 
@@ -88,6 +93,7 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen>
   @override
   void dispose() {
     _stopPolling();
+    _debounce.cancel();
     _scroll
       ..removeListener(_onScroll)
       ..dispose();
@@ -139,8 +145,17 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen>
     // Fetch before the list actually ends, so a scroll does not stop dead
     // waiting for a round trip. `loadMore` is itself a no-op when there is
     // nothing more or a fetch is already running, so firing early is cheap.
-    if (remaining < 400) {
+    // Not on its own after "too many requests": a scroll would ask again with
+    // every pixel.
+    final failure = ref.read(visitorListProvider).value?.appendFailure;
+    if (remaining < 400 && failure?.kind != FailureKind.rateLimited) {
       ref.read(visitorListProvider.notifier).loadMore();
+    }
+  }
+
+  void _applySearch(String value) {
+    if (mounted) {
+      ref.read(visitorFilterProvider.notifier).setQuery(value);
     }
   }
 
@@ -154,7 +169,17 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen>
     });
     final scope = ref.watch(branchScopeProvider);
     final filter = ref.watch(visitorFilterProvider);
-    final listing = ref.watch(visitorListProvider);
+    final listing = _searchView.resolve(
+      value: ref.watch(visitorListProvider),
+      typed: _search.text,
+      applied: filter.query ?? '',
+      scope: (
+        filter.branchIds?.join(','),
+        filter.status,
+        filter.source,
+        filter.sort,
+      ),
+    );
     // UX only. `visitor_message_target` gates on {owner, manager, front_desk}
     // itself -- every role may log a walk-in, but a trainer may not text one --
     // and its refusal still reaches the screen if the action is reached
@@ -217,10 +242,19 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen>
             // Name or phone, because someone who enquired last month and walks
             // back in is looked up by whichever the desk has to hand.
             hintText: 'Search name or phone',
-            onSubmitted: (String value) =>
-                ref.read(visitorFilterProvider.notifier).setQuery(value),
-            onClear: () =>
-                ref.read(visitorFilterProvider.notifier).setQuery(''),
+            onChanged: (String value) {
+              setState(() {});
+              _debounce.run(value, _applySearch);
+            },
+            onSubmitted: (String value) {
+              _debounce.cancel();
+              _applySearch(value);
+            },
+            onClear: () {
+              setState(() {});
+              _debounce.cancel();
+              _applySearch('');
+            },
             trailing: _FilterButton(active: filtered, newBookings: newBookings),
           ),
           Reveal(

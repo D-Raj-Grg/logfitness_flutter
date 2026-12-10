@@ -24,6 +24,7 @@ import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/notifications/notification_rule.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/notifications/notification_labels.dart';
@@ -199,6 +200,7 @@ class RulesForm extends ConsumerWidget {
           ..._sections(theme, loaded)
         else
           AsyncValueView<List<NotificationRule>>(
+            skeleton: const SkeletonRows(count: 3, horizontalPadding: 0),
             value: rules,
             onRetry: () => ref.invalidate(notificationRulesProvider),
             isEmpty: (List<NotificationRule> rows) => rows.isEmpty,

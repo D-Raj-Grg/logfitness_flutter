@@ -26,6 +26,7 @@ import 'package:logfitness_flutter/features/cards/card_labels.dart';
 import 'package:logfitness_flutter/features/cards/card_list_controllers.dart';
 import 'package:logfitness_flutter/features/cards/card_list_widgets.dart';
 import 'package:logfitness_flutter/features/cards/card_member_route.dart';
+import 'package:logfitness_flutter/features/common/search_view.dart';
 import 'package:logfitness_flutter/features/members/member_card_sheet.dart';
 import 'package:logfitness_flutter/features/members/member_labels.dart';
 
@@ -37,7 +38,17 @@ class CardHoldersTab extends ConsumerStatefulWidget {
 }
 
 class _CardHoldersTabState extends ConsumerState<CardHoldersTab> {
-  final TextEditingController _search = TextEditingController();
+  late final TextEditingController _search;
+  final SearchView<CardListState<CardHolder>> _searchView =
+      SearchView<CardListState<CardHolder>>();
+
+  @override
+  void initState() {
+    super.initState();
+    // The query outlives the tab, so the box starts from it.
+    _search = TextEditingController(text: ref.read(cardHolderQueryProvider).q)
+      ..addListener(() => setState(() {}));
+  }
 
   @override
   void dispose() {
@@ -55,8 +66,11 @@ class _CardHoldersTabState extends ConsumerState<CardHoldersTab> {
   @override
   Widget build(BuildContext context) {
     final CardHolderListQuery query = ref.watch(cardHolderQueryProvider);
-    final AsyncValue<CardListState<CardHolder>> listing = ref.watch(
-      cardHolderListProvider,
+    final AsyncValue<CardListState<CardHolder>> listing = _searchView.resolve(
+      value: ref.watch(cardHolderListProvider),
+      typed: _search.text,
+      applied: query.q,
+      scope: query.status,
     );
 
     return Column(

@@ -21,6 +21,7 @@ import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/domain/format/plan_pricing.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
@@ -32,7 +33,8 @@ import 'package:logfitness_flutter/features/members/member_labels.dart'
     show discountReasonLabel;
 import 'package:logfitness_flutter/features/members/widgets/sale_form_kit.dart';
 import 'package:logfitness_flutter/features/payments/payment_formatting.dart';
-import 'package:logfitness_flutter/data/fees/fees_repository.dart' show FeeSetup;
+import 'package:logfitness_flutter/data/fees/fees_repository.dart'
+    show FeeSetup;
 import 'package:logfitness_flutter/features/payments/payment_queries.dart';
 import 'package:logfitness_flutter/features/settings/catalogue/fee_providers.dart';
 import 'package:logfitness_flutter/features/payments/renew_membership_controller.dart';
@@ -218,7 +220,10 @@ class _RenewMembershipScreenState extends ConsumerState<RenewMembershipScreen> {
     // read changes the fees under a plan already chosen, so the figure the desk
     // sees and the figure the RPC charges cannot disagree.
     final AsyncValue<FeeSetup> feeSetup = ref.watch(feeSetupProvider);
-    ref.listen<AsyncValue<FeeSetup>>(feeSetupProvider, (_, AsyncValue<FeeSetup> next) {
+    ref.listen<AsyncValue<FeeSetup>>(feeSetupProvider, (
+      _,
+      AsyncValue<FeeSetup> next,
+    ) {
       if (next.hasValue && _plan != null && _payment == PaymentStatus.full) {
         setState(_fillFullAmount);
       }
@@ -255,6 +260,7 @@ class _RenewMembershipScreenState extends ConsumerState<RenewMembershipScreen> {
               ),
       ),
       body: AsyncValueView<List<Membership>>(
+        skeleton: const SkeletonBlocks(count: 5),
         value: memberships,
         onRetry: () =>
             ref.invalidate(memberMembershipsProvider(widget.memberId)),
@@ -263,6 +269,7 @@ class _RenewMembershipScreenState extends ConsumerState<RenewMembershipScreen> {
         // on a catalogue org is not what the RPC charges. A failed read says so
         // and offers a retry rather than quoting a guess.
         data: (List<Membership> rows) => AsyncValueView<FeeSetup>(
+          skeleton: const SkeletonBlocks(count: 5),
           value: feeSetup,
           onRetry: () => ref.invalidate(feeSetupProvider),
           data: (FeeSetup setup) =>

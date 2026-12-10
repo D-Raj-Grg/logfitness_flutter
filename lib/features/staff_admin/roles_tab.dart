@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/staff/team_role.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
@@ -52,6 +53,7 @@ class RolesTab extends ConsumerWidget {
     return RefreshIndicator(
       onRefresh: () => ref.refresh(teamRolesProvider.future),
       child: AsyncValueView<List<TeamRole>>(
+        skeleton: const SkeletonRows(count: 5),
         value: roles,
         onRetry: () => ref.invalidate(teamRolesProvider),
         data: (List<TeamRole> all) {

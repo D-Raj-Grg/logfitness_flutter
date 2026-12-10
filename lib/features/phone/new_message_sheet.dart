@@ -16,8 +16,6 @@
 // (`20261210010000_sms_single_route.sql`: one route per gym, no fallback), so
 // this says only what is true under every route -- queued first, then sent --
 // and promises no time: a SIM-route message waits for the SIM.
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -26,6 +24,8 @@ import 'package:logfitness_flutter/data/members/member_overview.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/validation/phone_send.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
+import 'package:logfitness_flutter/features/common/search_view.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/phone/phone_actions_controller.dart';
 import 'package:logfitness_flutter/features/phone/phone_recipients_controller.dart';
 import 'package:logfitness_flutter/features/phone/widgets/sms_counter.dart';
@@ -33,9 +33,6 @@ import 'package:logfitness_flutter/features/phone/widgets/sms_counter.dart';
 const Key newMessageToKey = ValueKey<String>('phone-new-to');
 const Key newMessageBodyKey = ValueKey<String>('phone-new-body');
 const Key newMessageSendKey = ValueKey<String>('phone-new-send');
-
-/// How long typing pauses before the members are searched.
-const Duration kRecipientSearchDelay = Duration(milliseconds: 250);
 
 /// Opens the sheet. Returns the number a message was sent to, or null.
 Future<String?> showNewMessageSheet(BuildContext context) {
@@ -61,10 +58,13 @@ class NewMessageSheet extends ConsumerStatefulWidget {
 class _NewMessageSheetState extends ConsumerState<NewMessageSheet> {
   final TextEditingController _to = TextEditingController();
   final TextEditingController _body = TextEditingController();
-  Timer? _debounce;
+  final SearchDebounce _debounce = SearchDebounce();
 
   /// What the members are being searched for; empty for nothing.
   String _term = '';
+
+  /// What the box now asks for. Ahead of [_term] while typing.
+  String _wanted = '';
   MemberOverview? _picked;
   String? _toError;
   String? _bodyError;
@@ -81,7 +81,7 @@ class _NewMessageSheetState extends ConsumerState<NewMessageSheet> {
 
   @override
   void dispose() {
-    _debounce?.cancel();
+    _debounce.cancel();
     _to.dispose();
     _body
       ..removeListener(_onBodyChanged)
@@ -94,25 +94,28 @@ class _NewMessageSheetState extends ConsumerState<NewMessageSheet> {
   }
 
   void _onToChanged(String value) {
-    _debounce?.cancel();
+    _debounce.cancel();
+    final String term = value.trim();
+    // A number is used as typed; only letters make it a name to look for.
+    final bool name = term.length >= 2 && !looksLikeNumber(term);
     setState(() {
       _picked = null;
       _toError = null;
-      _term = '';
+      _wanted = name ? term : '';
+      if (!name) _term = '';
     });
-    final String term = value.trim();
-    // A number is used as typed; only letters make it a name to look for.
-    if (term.length < 2 || looksLikeNumber(term)) return;
-    _debounce = Timer(kRecipientSearchDelay, () {
-      if (mounted) setState(() => _term = term);
+    if (!name || term == _term) return;
+    _debounce.run(term, (String next) {
+      if (mounted) setState(() => _term = next);
     });
   }
 
   void _pick(MemberOverview member) {
-    _debounce?.cancel();
+    _debounce.cancel();
     setState(() {
       _picked = member;
       _term = '';
+      _wanted = '';
       _toError = null;
       _to.text = '${member.fullName} (${member.phone})';
     });
@@ -157,10 +160,16 @@ class _NewMessageSheetState extends ConsumerState<NewMessageSheet> {
         body.trim().isNotEmpty &&
         (_picked != null || _to.text.trim().isNotEmpty);
 
-    final List<MemberOverview> matches = _term.isEmpty || _picked != null
+    // Watched while the box moves on, so typing back to it asks nothing.
+    final AsyncValue<List<MemberOverview>>? search = _term.isEmpty
+        ? null
+        : ref.watch(phoneRecipientSearchProvider(_term));
+    final bool searching =
+        _wanted.isNotEmpty &&
+        (_wanted != _term || (search?.isLoading ?? false));
+    final List<MemberOverview> matches = searching || _wanted.isEmpty
         ? const <MemberOverview>[]
-        : ref.watch(phoneRecipientSearchProvider(_term)).value ??
-              const <MemberOverview>[];
+        : search?.value ?? const <MemberOverview>[];
 
     return PopScope(
       canPop: !sending,
@@ -202,6 +211,7 @@ class _NewMessageSheetState extends ConsumerState<NewMessageSheet> {
                   errorText: _toError,
                 ),
               ),
+              if (searching) const SkeletonRows(count: 2, horizontalPadding: 0),
               if (matches.isNotEmpty)
                 Card(
                   margin: const EdgeInsets.only(top: Brand.spaceXs),

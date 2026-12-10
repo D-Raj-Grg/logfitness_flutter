@@ -57,6 +57,10 @@ final scanCardNumbersProvider = FutureProvider.autoDispose<Map<String, int>>((
 class CardMemberSearch extends Notifier<AsyncValue<List<MemberOverview>>> {
   int _generation = 0;
 
+  /// What the state is the answer to, or is being asked for.
+  String get term => _term;
+  String _term = '';
+
   @override
   AsyncValue<List<MemberOverview>> build() =>
       const AsyncValue<List<MemberOverview>>.data(<MemberOverview>[]);
@@ -65,6 +69,10 @@ class CardMemberSearch extends Notifier<AsyncValue<List<MemberOverview>>> {
   /// matches half the gym.
   Future<void> search(String term) async {
     final String trimmed = term.trim();
+    if (trimmed == _term && !state.hasError) {
+      return;
+    }
+    _term = trimmed;
     final int generation = ++_generation;
     if (trimmed.length < 2) {
       state = const AsyncValue<List<MemberOverview>>.data(<MemberOverview>[]);
@@ -82,6 +90,7 @@ class CardMemberSearch extends Notifier<AsyncValue<List<MemberOverview>>> {
   }
 
   void clear() {
+    _term = '';
     _generation++;
     state = const AsyncValue<List<MemberOverview>>.data(<MemberOverview>[]);
   }

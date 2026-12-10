@@ -16,6 +16,7 @@ import 'package:logfitness_flutter/data/plans/membership_plan.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/domain/validation/fee_form.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/docked_action.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
@@ -160,6 +161,7 @@ class _FeesScreenState extends ConsumerState<FeesScreen> {
             ),
           Expanded(
             child: AsyncValueView<List<Fee>>(
+              skeleton: const SkeletonRows(),
               value: fees,
               onRetry: () => ref.invalidate(feeCatalogueProvider),
               isEmpty: (List<Fee> f) => f.isEmpty,

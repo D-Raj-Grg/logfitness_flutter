@@ -12,7 +12,7 @@ import 'package:logfitness_flutter/data/cards/card_stock.dart';
 import 'package:logfitness_flutter/data/cards/card_stock_repository.dart';
 import 'package:logfitness_flutter/data/members/unassigned_card_scan.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
-import 'package:logfitness_flutter/features/cards/card_list_widgets.dart';
+import 'package:logfitness_flutter/features/common/search_view.dart';
 import 'package:logfitness_flutter/features/cards/card_stock_tab.dart';
 import 'package:logfitness_flutter/features/cards/cards_screen.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
@@ -184,7 +184,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(stock.stockQueries, hasLength(1));
 
-      await tester.pump(kCardSearchDebounce);
+      await tester.pump(kSearchDebounce);
       await tester.pumpAndSettle();
 
       expect(stock.stockQueries.last.q, '4');

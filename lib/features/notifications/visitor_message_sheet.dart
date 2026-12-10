@@ -26,6 +26,7 @@ import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/notifications/notification_previews.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/format/sms_segments.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/picker_field.dart';
@@ -160,6 +161,11 @@ class _VisitorMessageSheetState extends ConsumerState<VisitorMessageSheet> {
             const SizedBox(height: Brand.spaceMd),
 
             AsyncValueView<VisitorMessagePreview?>(
+              skeleton: const SkeletonBlocks(
+                count: 1,
+                height: 96,
+                padding: EdgeInsets.zero,
+              ),
               value: preview,
               onRetry: () => ref.invalidate(
                 visitorMessagePreviewProvider(widget.visitorId, _event),

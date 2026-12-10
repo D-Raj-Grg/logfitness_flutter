@@ -18,6 +18,7 @@ import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/notifications/sms_modem_repository.dart';
 import 'package:logfitness_flutter/data/notifications/sms_route.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/notifications/sms_route_controllers.dart';
 import 'package:logfitness_flutter/features/settings/notifications/sms/sms_common.dart';
 import 'package:logfitness_flutter/features/settings/notifications/sms/sms_modem_card.dart';
@@ -102,7 +103,7 @@ class _SendingState extends ConsumerState<_Sending>
                   message: mapError(modems.error!).message,
                   onRetry: () => ref.invalidate(smsModemDevicesProvider),
                 )
-              : const LinearProgressIndicator()
+              : const SkeletonRows(count: 1, horizontalPadding: 0)
         else if (devices.isEmpty)
           Text(
             'No device carries a SIM yet. Fit a SIM800L module to a door '
@@ -259,7 +260,7 @@ class _RouteControlState extends ConsumerState<_RouteControl> {
             onRetry: () => ref.invalidate(smsSendingStatusProvider),
           )
         else if (status == null)
-          const LinearProgressIndicator()
+          const SkeletonRows(count: 1, horizontalPadding: 0)
         else if (status.routeGuessed)
           _LoadFailed(
             message: 'Could not read how SMS is sent.',

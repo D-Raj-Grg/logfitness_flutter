@@ -26,6 +26,7 @@ import 'package:logfitness_flutter/data/notifications/notification_provider.dart
 import 'package:logfitness_flutter/data/notifications/sms_route.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
 import 'package:logfitness_flutter/features/notifications/notification_labels.dart';
@@ -204,6 +205,7 @@ class _Gateways extends ConsumerWidget {
 
     if (gateways.hasError) {
       return AsyncValueView<GatewaySettings>(
+        skeleton: const SkeletonRows(count: 3),
         value: gateways,
         onRetry: () => ref.invalidate(notificationGatewaysProvider),
         data: (GatewaySettings _) => const SizedBox.shrink(),
@@ -212,7 +214,7 @@ class _Gateways extends ConsumerWidget {
     // The rows decide whether SMS starts open once, when first built, so the
     // route has to be known (or have failed) by then.
     if (!gateways.hasValue || !(sending.hasValue || sending.hasError)) {
-      return const LoadingView();
+      return const SkeletonRows(count: 3);
     }
 
     final GatewaySettings settings = gateways.requireValue;

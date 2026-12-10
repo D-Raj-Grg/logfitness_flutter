@@ -21,6 +21,7 @@ import 'package:logfitness_flutter/data/plans/membership_plan.dart';
 import 'package:logfitness_flutter/data/plans/plans_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/members/register_member_screen.dart';
@@ -85,6 +86,7 @@ class VisitorDetailScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Walk-in')),
       body: AsyncValueView<Visitor?>(
+        skeleton: const SkeletonRows(count: 6),
         value: visitor,
         onRetry: () => ref.invalidate(visitorDetailProvider(visitorId)),
         isEmpty: (Visitor? row) => row == null,

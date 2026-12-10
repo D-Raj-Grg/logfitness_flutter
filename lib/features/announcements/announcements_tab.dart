@@ -24,6 +24,7 @@ import 'package:logfitness_flutter/features/announcements/announcement_live_refr
 import 'package:logfitness_flutter/features/announcements/send_announcement_controller.dart';
 import 'package:logfitness_flutter/features/announcements/widgets/announcement_tile.dart';
 import 'package:logfitness_flutter/features/announcements/widgets/cancel_announcement_dialog.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/docked_action.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
@@ -77,7 +78,12 @@ class _AnnouncementsTabState extends ConsumerState<AnnouncementsTab>
     // Fetch before the list ends, so a scroll does not stop dead waiting for a
     // round trip. `loadMore` is a no-op when there is nothing more or a fetch
     // is already running, so firing early is cheap.
-    if (remaining < 400) {
+    // Not on its own after "too many requests".
+    final AppFailure? failure = ref
+        .read(announcementListProvider)
+        .value
+        ?.appendFailure;
+    if (remaining < 400 && failure?.kind != FailureKind.rateLimited) {
       ref.read(announcementListProvider.notifier).loadMore();
     }
   }
@@ -123,6 +129,7 @@ class _AnnouncementsTabState extends ConsumerState<AnnouncementsTab>
               onRefresh: () =>
                   ref.read(announcementListProvider.notifier).refresh(),
               child: AsyncValueView<AnnouncementListState>(
+                skeleton: const SkeletonRows(count: 6),
                 value: listing,
                 isEmpty: (AnnouncementListState value) => value.rows.isEmpty,
                 emptyMessage:

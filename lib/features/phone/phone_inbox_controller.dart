@@ -19,6 +19,28 @@ import 'package:logfitness_flutter/features/phone/phone_unread_controller.dart';
 
 part 'phone_inbox_controller.g.dart';
 
+/// How many conversations one read asks for. Fewer back means they are all
+/// here, and the box can filter them itself.
+const int kPhoneConversationLimit = 50;
+
+/// `phone_conversations`' own search, over rows already loaded: part of the
+/// number by its digits, or part of the member's or walk-in's name.
+List<PhoneConversation> filterConversations(
+  List<PhoneConversation> rows,
+  String search,
+) {
+  final String term = search.trim().toLowerCase();
+  if (term.isEmpty) return rows;
+  final String digits = term.replaceAll(RegExp('[^0-9]'), '');
+  return <PhoneConversation>[
+    for (final PhoneConversation row in rows)
+      if ((digits.isNotEmpty && row.msisdn.contains(digits)) ||
+          (row.memberName?.toLowerCase().contains(term) ?? false) ||
+          (row.visitorName?.toLowerCase().contains(term) ?? false))
+        row,
+  ];
+}
+
 /// How many calls a page of the log holds. The console's `CALLS_PAGE_SIZE`.
 const int kPhoneCallsPageSize = 50;
 
@@ -51,7 +73,7 @@ class PhoneConversations extends _$PhoneConversations {
     final String search = ref.watch(phoneSearchProvider);
     return ref
         .watch(phoneRepositoryProvider)
-        .phoneConversations(search: search);
+        .phoneConversations(search: search, limit: kPhoneConversationLimit);
   }
 
   /// Re-reads the list. Returns the failure, or null on success.
@@ -60,7 +82,7 @@ class PhoneConversations extends _$PhoneConversations {
     try {
       final List<PhoneConversation> rows = await ref
           .read(phoneRepositoryProvider)
-          .phoneConversations(search: search);
+          .phoneConversations(search: search, limit: kPhoneConversationLimit);
       // A reply that arrives after the search moved on belongs to a list that
       // is no longer on screen.
       if (!ref.mounted || ref.read(phoneSearchProvider) != search) return null;

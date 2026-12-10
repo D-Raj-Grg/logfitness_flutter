@@ -23,6 +23,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/phone/phone_models.dart';
 import 'package:logfitness_flutter/domain/format/phone_numbers.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/phone/phone_polling.dart';
@@ -145,6 +146,7 @@ class PhoneThreadScreen extends ConsumerWidget {
           children: <Widget>[
             Expanded(
               child: AsyncValueView<PhoneThread>(
+                skeleton: const SkeletonBubbles(),
                 value: thread,
                 onRetry: () =>
                     ref.invalidate(phoneThreadControllerProvider(msisdn)),

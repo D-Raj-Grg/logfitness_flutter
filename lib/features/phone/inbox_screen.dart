@@ -26,15 +26,19 @@
 //     button, and kept current off screen by the shared badge refresh
 //     (`staff_badge_refresh.dart`), not by this screen.
 //
-// The list is searched on submit, as the console's is.
+// The list is searched as it is typed. With every conversation already loaded
+// (fewer than `kPhoneConversationLimit`) the phone filters them itself; past
+// that the database is asked once the typing stops.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/phone/phone_models.dart';
-import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/docked_action.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
+import 'package:logfitness_flutter/features/common/list_kit.dart';
+import 'package:logfitness_flutter/features/common/search_view.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/phone/calls_tab.dart';
 import 'package:logfitness_flutter/features/phone/new_message_sheet.dart';
 import 'package:logfitness_flutter/features/phone/opt_outs_tab.dart';
@@ -62,12 +66,16 @@ class PhoneInboxScreen extends ConsumerStatefulWidget {
 class _PhoneInboxScreenState extends ConsumerState<PhoneInboxScreen> {
   PhoneTab _tab = PhoneTab.messages;
   final TextEditingController _search = TextEditingController();
+  final SearchDebounce _debounce = SearchDebounce();
+  final SearchView<List<PhoneConversation>> _searchView =
+      SearchView<List<PhoneConversation>>();
 
   /// Whether Phone has ever been the destination on screen. See the header.
   bool _visited = false;
 
   @override
   void dispose() {
+    _debounce.cancel();
     _search.dispose();
     super.dispose();
   }
@@ -165,7 +173,11 @@ class _PhoneInboxScreenState extends ConsumerState<PhoneInboxScreen> {
               // Only the selected tab is built, so only its list is read and
               // watched; the others are gone until chosen.
               child: switch (_tab) {
-                PhoneTab.messages => _MessagesTab(search: _search),
+                PhoneTab.messages => _MessagesTab(
+                  search: _search,
+                  debounce: _debounce,
+                  searchView: _searchView,
+                ),
                 PhoneTab.calls => const CallsTab(),
                 PhoneTab.optOuts => const OptOutsTab(),
               },
@@ -228,26 +240,72 @@ class _TabLabel extends StatelessWidget {
   }
 }
 
-class _MessagesTab extends ConsumerWidget {
-  const _MessagesTab({required this.search});
+class _MessagesTab extends ConsumerStatefulWidget {
+  const _MessagesTab({
+    required this.search,
+    required this.debounce,
+    required this.searchView,
+  });
 
   final TextEditingController search;
 
-  Future<void> _refresh(BuildContext context, WidgetRef ref) async {
+  /// The screen's, as the box is: both outlive this tab.
+  final SearchDebounce debounce;
+  final SearchView<List<PhoneConversation>> searchView;
+
+  @override
+  ConsumerState<_MessagesTab> createState() => _MessagesTabState();
+}
+
+class _MessagesTabState extends ConsumerState<_MessagesTab> {
+  Future<void> _refresh() async {
     final failure = await ref
         .read(phoneConversationsProvider.notifier)
         .refresh();
-    if (failure != null && context.mounted) {
+    if (failure != null && mounted) {
       showFailureSnackBar(context, failure);
     }
   }
 
+  void _send(String value) {
+    if (mounted) ref.read(phoneSearchProvider.notifier).set(value);
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final AsyncValue<List<PhoneConversation>> conversations = ref.watch(
       phoneConversationsProvider,
     );
-    final String term = ref.watch(phoneSearchProvider);
+    final String applied = ref.watch(phoneSearchProvider);
+    final TextEditingController search = widget.search;
+    final String typed = search.text.trim();
+
+    final List<PhoneConversation>? loaded = conversations.value;
+    final bool allLoaded =
+        applied.isEmpty &&
+        loaded != null &&
+        loaded.length < kPhoneConversationLimit;
+
+    final AsyncValue<List<PhoneConversation>> shown;
+    if (allLoaded) {
+      widget.debounce.cancel();
+      shown = typed.isEmpty
+          ? conversations
+          : conversations.whenData(
+              (List<PhoneConversation> rows) =>
+                  filterConversations(rows, typed),
+            );
+    } else {
+      // Also picks up a term whose send was never scheduled.
+      if (typed.isNotEmpty && typed != applied && !widget.debounce.isPending) {
+        widget.debounce.run(typed, _send);
+      }
+      shown = widget.searchView.resolve(
+        value: conversations,
+        typed: typed,
+        applied: applied,
+      );
+    }
 
     return Column(
       children: <Widget>[
@@ -262,62 +320,60 @@ class _MessagesTab extends ConsumerWidget {
             key: phoneSearchKey,
             controller: search,
             textInputAction: TextInputAction.search,
-            onSubmitted: (String value) =>
-                ref.read(phoneSearchProvider.notifier).set(value),
+            onChanged: (String value) {
+              widget.debounce.cancel();
+              if (value.trim().isEmpty && applied.isNotEmpty) _send('');
+              setState(() {});
+            },
+            onSubmitted: (String value) {
+              if (allLoaded) return;
+              widget.debounce.cancel();
+              _send(value);
+            },
             decoration: InputDecoration(
               hintText: 'Name or number',
               prefixIcon: const Icon(Icons.search),
-              // Follows what is typed, not only what was submitted.
-              suffixIcon: ValueListenableBuilder<TextEditingValue>(
-                valueListenable: search,
-                builder: (BuildContext _, TextEditingValue typed, Widget? _) =>
-                    term.isEmpty && typed.text.isEmpty
-                    ? const SizedBox.shrink()
-                    : IconButton(
-                        icon: const Icon(Icons.clear),
-                        tooltip: 'Clear search',
-                        onPressed: () {
-                          search.clear();
-                          ref.read(phoneSearchProvider.notifier).set('');
-                        },
-                      ),
-              ),
+              suffixIcon: typed.isEmpty && applied.isEmpty
+                  ? null
+                  : IconButton(
+                      icon: const Icon(Icons.clear),
+                      tooltip: 'Clear search',
+                      onPressed: () {
+                        widget.debounce.cancel();
+                        search.clear();
+                        _send('');
+                        setState(() {});
+                      },
+                    ),
             ),
           ),
         ),
         Expanded(
-          child: AsyncValueView<List<PhoneConversation>>(
-            value: conversations,
-            onRetry: () => ref.invalidate(phoneConversationsProvider),
-            data: (List<PhoneConversation> rows) => RefreshIndicator(
-              onRefresh: () => _refresh(context, ref),
-              child: rows.isEmpty
-                  ? ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      children: <Widget>[
-                        EmptyView(
-                          icon: Icons.sms_outlined,
-                          message: term.isEmpty
-                              ? 'No messages yet. SMS sent to the gym SIM show '
-                                    'here. Start one with New message.'
-                              : 'No conversations match. Try a name or part '
-                                    'of the number.',
-                        ),
-                      ],
-                    )
-                  : ListView.separated(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      itemCount: rows.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (BuildContext context, int index) {
-                        final PhoneConversation row = rows[index];
-                        return ConversationTile(
-                          conversation: row,
-                          now: DateTime.now(),
-                          onTap: () => openPhoneThread(context, row.msisdn),
-                        );
-                      },
-                    ),
+          child: RefreshIndicator(
+            onRefresh: _refresh,
+            child: AsyncListView<List<PhoneConversation>>(
+              value: shown,
+              onRetry: () => ref.invalidate(phoneConversationsProvider),
+              isEmpty: (List<PhoneConversation> rows) => rows.isEmpty,
+              skeleton: const SkeletonRows(count: 7, leading: 40),
+              emptyIcon: Icons.sms_outlined,
+              emptyMessage: typed.isEmpty
+                  ? 'No messages yet. SMS sent to the gym SIM show here. '
+                        'Start one with New message.'
+                  : 'No conversations match. Try a name or part of the number.',
+              data: (List<PhoneConversation> rows) => ListView.separated(
+                physics: const AlwaysScrollableScrollPhysics(),
+                itemCount: rows.length,
+                separatorBuilder: (_, _) => const Divider(height: 1),
+                itemBuilder: (BuildContext context, int index) {
+                  final PhoneConversation row = rows[index];
+                  return ConversationTile(
+                    conversation: row,
+                    now: DateTime.now(),
+                    onTap: () => openPhoneThread(context, row.msisdn),
+                  );
+                },
+              ),
             ),
           ),
         ),

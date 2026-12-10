@@ -25,6 +25,7 @@ import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/plain_date.dart';
 import 'package:logfitness_flutter/domain/validation/holiday_form.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
@@ -145,6 +146,7 @@ class _WeeklyOffCard extends ConsumerWidget {
       description: 'The days the gym is closed every week. $_kHelper',
       children: <Widget>[
         AsyncValueView<List<int>?>(
+          skeleton: const SkeletonBlocks(count: 2, padding: EdgeInsets.zero),
           value: weeklyOff,
           onRetry: () => ref.invalidate(orgWeeklyOffProvider),
           isEmpty: (List<int>? days) => days == null,
@@ -418,6 +420,7 @@ class _HolidayList extends ConsumerWidget {
     final bool busy = ref.watch(scheduleActionsProvider);
 
     return AsyncValueView<List<OrgHoliday>>(
+      skeleton: const SkeletonRows(count: 3, horizontalPadding: 0),
       value: holidays,
       onRetry: () => ref.invalidate(orgHolidaysProvider),
       isEmpty: (List<OrgHoliday> rows) => rows.isEmpty,

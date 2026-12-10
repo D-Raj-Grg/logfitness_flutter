@@ -52,6 +52,10 @@ class CheckInSearch extends Notifier<AsyncValue<List<MemberOverview>>> {
   /// Counts questions, so an answer to anything but the latest is dropped.
   int _latest = 0;
 
+  /// What the state is the answer to, or is being asked for.
+  String get term => _term;
+  String _term = '';
+
   @override
   AsyncValue<List<MemberOverview>> build() =>
       const AsyncValue<List<MemberOverview>>.data(<MemberOverview>[]);
@@ -63,6 +67,13 @@ class CheckInSearch extends Notifier<AsyncValue<List<MemberOverview>>> {
       return;
     }
 
+    // Already asked and not failed: the answer on screen, or on its way, is
+    // this one.
+    if (trimmed == _term && !state.hasError) {
+      return;
+    }
+
+    _term = trimmed;
     final int request = ++_latest;
     state = const AsyncValue<List<MemberOverview>>.loading();
     final answer = await AsyncValue.guard(
@@ -75,6 +86,7 @@ class CheckInSearch extends Notifier<AsyncValue<List<MemberOverview>>> {
   }
 
   void clear() {
+    _term = '';
     _latest++;
     state = const AsyncValue<List<MemberOverview>>.data(<MemberOverview>[]);
   }

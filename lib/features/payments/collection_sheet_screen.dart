@@ -31,6 +31,7 @@ import 'package:logfitness_flutter/data/payments/payment_rpc_results.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/day_range_bar.dart';
 import 'package:logfitness_flutter/features/common/list_kit.dart';
 import 'package:logfitness_flutter/features/payments/collection_range.dart';
@@ -207,6 +208,7 @@ class _CollectionSheetScreenState extends ConsumerState<CollectionSheetScreen> {
               onRefresh: () async =>
                   ref.invalidate(dailyCollectionProvider(query)),
               child: AsyncListView<List<DailyCollectionRow>>(
+                skeleton: const SkeletonRows(),
                 value: sheet,
                 onRetry: () => ref.invalidate(dailyCollectionProvider(query)),
                 isEmpty: (List<DailyCollectionRow> rows) => rows.isEmpty,

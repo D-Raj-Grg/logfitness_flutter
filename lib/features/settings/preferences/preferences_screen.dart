@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/validation/org_preferences.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/docked_action.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
@@ -26,6 +27,7 @@ class PreferencesScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Preferences')),
       body: AsyncValueView<OrgPreferences?>(
+        skeleton: const SkeletonBlocks(count: 5),
         value: prefs,
         onRetry: () => ref.invalidate(orgPreferencesProvider),
         isEmpty: (OrgPreferences? p) => p == null,

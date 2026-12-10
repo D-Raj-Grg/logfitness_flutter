@@ -38,6 +38,7 @@ import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/format/placeholders.dart';
 import 'package:logfitness_flutter/domain/format/sms_segments.dart';
 import 'package:logfitness_flutter/domain/validation/app_invite_pin.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/notifications/notification_labels.dart';
@@ -256,6 +257,7 @@ class _TemplateSlotState extends ConsumerState<_TemplateSlot> {
       dense: true,
       title: Text(notificationEventLabel(event)),
       subtitle: AsyncValueView<NotificationTemplatePreview?>(
+        skeleton: const SkeletonRows(count: 1, horizontalPadding: 0),
         value: preview,
         onRetry: () =>
             ref.invalidate(notificationTemplatePreviewProvider(event)),

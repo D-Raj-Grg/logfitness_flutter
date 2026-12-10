@@ -39,6 +39,7 @@ import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/list_filter_menu.dart';
 import 'package:logfitness_flutter/features/common/list_kit.dart';
 import 'package:logfitness_flutter/features/common/motion.dart';
+import 'package:logfitness_flutter/features/common/search_view.dart';
 import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
@@ -92,9 +93,7 @@ class CheckInScreenState extends ConsumerState<CheckInScreen> {
   CheckInResult? _lastResult;
   final ValueNotifier<bool> _fabExtended = ValueNotifier<bool>(true);
 
-  /// The last answer to the search box, kept on screen while the next one is
-  /// on its way.
-  List<MemberOverview>? _answered;
+  final SearchDebounce _debounce = SearchDebounce();
 
   Timer? _timer;
   bool _foreground = true;
@@ -155,6 +154,7 @@ class CheckInScreenState extends ConsumerState<CheckInScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _debounce.cancel();
     _active.close();
     _tab.close();
     _lifecycle.dispose();
@@ -190,16 +190,14 @@ class CheckInScreenState extends ConsumerState<CheckInScreen> {
     // trusted, and the screen is today's screen.
     final bool trackCheckOut = ref.watch(trackCheckOutProvider).value ?? false;
 
-    final bool searching = _search.text.trim().isNotEmpty;
-    if (!searching) {
-      _answered = null;
-    } else if (!results.isLoading && !results.hasError) {
-      _answered = results.value;
-    }
-    final List<MemberOverview>? stale =
-        results.isLoading && (_answered?.isNotEmpty ?? false)
-        ? _answered
-        : null;
+    final String typed = _search.text.trim();
+    final bool searching = typed.isNotEmpty;
+    // A term nobody has asked for yet is already loading: the last term's
+    // members are not an answer to this one, and must not be checked in.
+    final AsyncValue<List<MemberOverview>> shown =
+        typed == ref.read(checkInSearchProvider.notifier).term
+        ? results
+        : const AsyncValue<List<MemberOverview>>.loading();
 
     // The History tab's own gate (`checkin.view`). Watched while searching too, so
     // clearing the box returns to a list that is already there.
@@ -247,10 +245,15 @@ class CheckInScreenState extends ConsumerState<CheckInScreen> {
             onChanged: (String value) {
               _fabExtended.value = true;
               setState(() {});
-              ref.read(checkInSearchProvider.notifier).search(value);
+              _debounce.run(value, (String term) {
+                if (mounted) {
+                  ref.read(checkInSearchProvider.notifier).search(term);
+                }
+              });
             },
             onClear: () {
               _fabExtended.value = true;
+              _debounce.cancel();
               ref.read(checkInSearchProvider.notifier).clear();
               setState(() => _lastResult = null);
             },
@@ -275,42 +278,39 @@ class CheckInScreenState extends ConsumerState<CheckInScreen> {
             child: FabScrollListener(
               extended: _fabExtended,
               child: searching
-                  ? RefetchLine(
-                      active: stale != null,
-                      child: AsyncListView<List<MemberOverview>>(
-                        value: stale == null
-                            ? results
-                            : AsyncData<List<MemberOverview>>(stale),
-                        isEmpty: (List<MemberOverview> rows) => rows.isEmpty,
-                        emptyMessage: 'Nobody matches that.',
-                        emptyIcon: Icons.search_off,
-                        skeleton: const SkeletonRows(count: 4, leading: 44),
-                        data: (List<MemberOverview> rows) => ListView.separated(
-                          // Scrolling the results is the other way the desk says
-                          // it is done typing.
-                          keyboardDismissBehavior:
-                              ScrollViewKeyboardDismissBehavior.onDrag,
-                          padding: const EdgeInsets.fromLTRB(
-                            Brand.spaceMd,
-                            Brand.spaceSm,
-                            Brand.spaceMd,
-                            // Clear of the Scan button.
-                            kListFabClearance,
-                          ),
-                          itemCount: rows.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: Brand.spaceSm),
-                          itemBuilder: (BuildContext context, int index) {
-                            final MemberOverview member = rows[index];
-                            return _MemberCard(
-                              member: member,
-                              // Not on a card that may be about to be replaced.
-                              busy: busy || stale != null,
-                              large: rows.length == 1,
-                              onCheckIn: () => _checkIn(member),
-                            );
-                          },
+                  ? AsyncListView<List<MemberOverview>>(
+                      value: shown,
+                      onRetry: () => ref
+                          .read(checkInSearchProvider.notifier)
+                          .search(_search.text),
+                      isEmpty: (List<MemberOverview> rows) => rows.isEmpty,
+                      emptyMessage: 'Nobody matches that.',
+                      emptyIcon: Icons.search_off,
+                      skeleton: const SkeletonRows(count: 4, leading: 44),
+                      data: (List<MemberOverview> rows) => ListView.separated(
+                        // Scrolling the results is the other way the desk says
+                        // it is done typing.
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: const EdgeInsets.fromLTRB(
+                          Brand.spaceMd,
+                          Brand.spaceSm,
+                          Brand.spaceMd,
+                          // Clear of the Scan button.
+                          kListFabClearance,
                         ),
+                        itemCount: rows.length,
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: Brand.spaceSm),
+                        itemBuilder: (BuildContext context, int index) {
+                          final MemberOverview member = rows[index];
+                          return _MemberCard(
+                            member: member,
+                            busy: busy,
+                            large: rows.length == 1,
+                            onCheckIn: () => _checkIn(member),
+                          );
+                        },
                       ),
                     )
                   : TodayCheckIns(

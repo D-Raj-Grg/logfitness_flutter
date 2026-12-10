@@ -23,6 +23,7 @@ import 'package:logfitness_flutter/data/staff/staff_role.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/validation/staff_form.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/reason_dialog.dart';
@@ -56,6 +57,7 @@ class StaffDetailScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(target.value?.fullName ?? 'Staff')),
       body: AsyncValueView<(StaffMember?, CurrentStaff?)>(
+        skeleton: const SkeletonRows(count: 6),
         value: switch ((target, actor)) {
           (
             AsyncData(value: final StaffMember? t),
@@ -798,6 +800,7 @@ class StaffAttendanceTab extends ConsumerWidget {
           ),
           const SizedBox(height: Brand.spaceSm),
           AsyncValueView<StaffShiftPage>(
+            skeleton: const SkeletonRows(count: 3, horizontalPadding: 0),
             value: shifts,
             onRetry: () => ref.invalidate(staffShiftsProvider(query)),
             isEmpty: (StaffShiftPage p) => p.rows.isEmpty,

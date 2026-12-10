@@ -18,6 +18,7 @@ import 'package:logfitness_flutter/data/branches/branches_repository.dart';
 import 'package:logfitness_flutter/data/staff/staff_member.dart';
 import 'package:logfitness_flutter/data/staff/staff_role.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/staff/staff_identity.dart';
@@ -134,6 +135,7 @@ class StaffListTab extends ConsumerWidget {
           return ref.refresh(staffListProvider.future);
         },
         child: AsyncValueView<List<StaffMember>>(
+          skeleton: const SkeletonRows(leading: 40),
           value: staff,
           onRetry: () => ref.invalidate(staffListProvider),
           isEmpty: (List<StaffMember> rows) => rows.isEmpty,

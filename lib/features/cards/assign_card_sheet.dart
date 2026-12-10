@@ -19,8 +19,6 @@
 // A refusal -- the card is in someone's hand, a branch-scoped manager handing
 // out another branch's member's card (`42501`) -- is shown inside the sheet in
 // the database's own words, and nothing on the list behind it moves.
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -37,6 +35,8 @@ import 'package:logfitness_flutter/features/cards/card_uid_picker.dart';
 import 'package:logfitness_flutter/features/cards/card_widgets.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
+import 'package:logfitness_flutter/features/common/search_view.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/members/member_admin_controller.dart';
 
 /// Opens the sheet. Resolves to the success message when the card was
@@ -61,9 +61,6 @@ Future<String?> showAssignCardSheet(
   );
 }
 
-/// How long the desk stops typing before the search goes out.
-const Duration kMemberSearchDebounce = Duration(milliseconds: 250);
-
 /// The sheet's contents. Public so a test can pump it without a navigator.
 class AssignCardSheet extends ConsumerStatefulWidget {
   const AssignCardSheet({
@@ -82,18 +79,15 @@ class AssignCardSheet extends ConsumerStatefulWidget {
 class _AssignCardSheetState extends ConsumerState<AssignCardSheet> {
   final TextEditingController _term = TextEditingController();
   final TextEditingController _manual = TextEditingController();
-  Timer? _debounce;
+  final SearchDebounce _debounce = SearchDebounce();
   MemberOverview? _picked;
   bool _replace = false;
-  // The term the last search was sent for. Until the debounce fires the box
-  // says nothing: "No members match." for a name still being typed is wrong.
-  String? _searchedTerm;
   String? _choice;
   AppFailure? _failure;
 
   @override
   void dispose() {
-    _debounce?.cancel();
+    _debounce.cancel();
     _term.dispose();
     _manual.dispose();
     super.dispose();
@@ -104,12 +98,12 @@ class _AssignCardSheetState extends ConsumerState<AssignCardSheet> {
     setState(() {
       _picked = null;
       _replace = false;
-      _searchedTerm = null;
     });
-    _debounce?.cancel();
-    _debounce = Timer(kMemberSearchDebounce, () {
-      setState(() => _searchedTerm = value);
-      ref.read(cardMemberSearchProvider.notifier).search(value);
+    _debounce.run(value, (String term) {
+      if (mounted) {
+        ref.read(cardMemberSearchProvider.notifier).search(term);
+        setState(() {});
+      }
     });
   }
 
@@ -214,11 +208,7 @@ class _AssignCardSheetState extends ConsumerState<AssignCardSheet> {
                   }),
           )
         else
-          _Hits(
-            term: _term.text,
-            searched: _searchedTerm == _term.text,
-            onPick: busy ? null : _pick,
-          ),
+          _Hits(term: _term.text, onPick: busy ? null : _pick),
         if (widget.needsChip) ...<Widget>[
           const SizedBox(height: Brand.spaceMd),
           CardUidPicker(
@@ -297,36 +287,32 @@ String _memberLine(MemberOverview member) => <String>[
   if (member.cardNo != null) 'holds ${cardLabel(member.cardNo!)}',
 ].join(' · ');
 
-/// The member search's answer: hits, "No members match.", or nothing yet.
+/// The member search's answer: hits, "No members match.", or on its way.
 class _Hits extends ConsumerWidget {
-  const _Hits({
-    required this.term,
-    required this.searched,
-    required this.onPick,
-  });
+  const _Hits({required this.term, required this.onPick});
 
   final String term;
-
-  /// Whether the search has been sent for [term]. Watched either way, so the
-  /// provider is alive for the answer to land in.
-  final bool searched;
   final ValueChanged<MemberOverview>? onPick;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Watched first, so the provider is alive for the answer to land in.
+    final AsyncValue<List<MemberOverview>> hits = ref.watch(
+      cardMemberSearchProvider,
+    );
     // Nothing to say until there is enough to search for.
     if (term.trim().length < 2) {
       return const SizedBox.shrink();
     }
-    final AsyncValue<List<MemberOverview>> hits = ref.watch(
-      cardMemberSearchProvider,
-    );
-    if (!searched) {
-      return const SizedBox.shrink();
+    const Widget skeleton = SkeletonRows(count: 3, horizontalPadding: 0);
+    // "No members match." for a name still being typed would be wrong.
+    if (ref.read(cardMemberSearchProvider.notifier).term != term.trim()) {
+      return skeleton;
     }
 
     return AsyncValueView<List<MemberOverview>>(
       value: hits,
+      skeleton: skeleton,
       onRetry: () => ref.read(cardMemberSearchProvider.notifier).search(term),
       isEmpty: (List<MemberOverview> rows) => rows.isEmpty,
       emptyMessage: 'No members match.',

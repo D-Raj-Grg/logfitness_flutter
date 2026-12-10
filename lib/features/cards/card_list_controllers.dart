@@ -111,7 +111,12 @@ abstract class _PagedCardList<T, Q> extends AsyncNotifier<CardListState<T>> {
   /// queue five identical requests.
   Future<void> loadMore() async {
     final CardListState<T>? current = state.value;
-    if (current == null || !current.hasMore || current.loadingMore) {
+    // `isLoading`: the rows on screen are the last filter's while a new one is
+    // being answered.
+    if (state.isLoading ||
+        current == null ||
+        !current.hasMore ||
+        current.loadingMore) {
       return;
     }
 

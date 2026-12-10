@@ -30,8 +30,10 @@ import 'package:logfitness_flutter/data/notifications/notification_message.dart'
 import 'package:logfitness_flutter/data/notifications/notification_queries.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
-import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
+import 'package:logfitness_flutter/features/common/list_kit.dart';
+import 'package:logfitness_flutter/features/common/search_view.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/notifications/notification_actions_controller.dart';
 import 'package:logfitness_flutter/features/notifications/notification_labels.dart';
 import 'package:logfitness_flutter/features/notifications/notification_live_refresh.dart';
@@ -68,6 +70,15 @@ class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen>
     with DestinationVisibility<NotificationLogScreen> {
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
+  final SearchDebounce _debounce = SearchDebounce();
+  final SearchView<NotificationLogState> _searchView =
+      SearchView<NotificationLogState>();
+
+  void _applySearch(String value) {
+    if (mounted) {
+      ref.read(notificationFilterProvider.notifier).setQuery(value);
+    }
+  }
 
   @override
   String get destinationId => 'notifications';
@@ -95,6 +106,7 @@ class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen>
     _scroll
       ..removeListener(_onScroll)
       ..dispose();
+    _debounce.cancel();
     _search.dispose();
     super.dispose();
   }
@@ -106,7 +118,13 @@ class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen>
     // Fetch before the list actually ends, so a scroll does not stop dead
     // waiting for a round trip. `loadMore` is itself a no-op when there is
     // nothing more or a fetch is already running, so firing early is cheap.
-    if (remaining < 400) {
+    // Not on its own after "too many requests": a scroll would ask again with
+    // every pixel.
+    final AppFailure? failure = ref
+        .read(notificationLogProvider)
+        .value
+        ?.appendFailure;
+    if (remaining < 400 && failure?.kind != FailureKind.rateLimited) {
       ref.read(notificationLogProvider.notifier).loadMore();
     }
   }
@@ -114,8 +132,16 @@ class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen>
   @override
   Widget build(BuildContext context) {
     final NotificationListFilter filter = ref.watch(notificationFilterProvider);
-    final AsyncValue<NotificationLogState> listing = ref.watch(
-      notificationLogProvider,
+    final AsyncValue<NotificationLogState> listing = _searchView.resolve(
+      value: ref.watch(notificationLogProvider),
+      typed: _search.text,
+      applied: filter.query ?? '',
+      scope: (
+        filter.branchIds?.join(','),
+        filter.status,
+        filter.event,
+        filter.channel,
+      ),
     );
     // Read so the poller is alive for as long as this screen is. Nothing else
     // instantiates it, and a notifier nobody watches never builds its timer.
@@ -141,7 +167,10 @@ class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen>
       NotificationListFilter? previous,
       NotificationListFilter next,
     ) {
-      if (next.query == null && _search.text.isNotEmpty) {
+      if (previous?.query != null &&
+          next.query == null &&
+          _search.text.isNotEmpty) {
+        _debounce.cancel();
         _search.clear();
       }
     });
@@ -175,8 +204,15 @@ class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen>
           _SearchRow(
             controller: _search,
             filterCount: _extraFilterCount(filter),
-            onSubmitted: (String value) =>
-                ref.read(notificationFilterProvider.notifier).setQuery(value),
+            onChanged: (String value) {
+              setState(() {});
+              _debounce.run(value, _applySearch);
+            },
+            onSubmitted: (String value) {
+              setState(() {});
+              _debounce.cancel();
+              _applySearch(value);
+            },
             onOpenFilters: () => showNotificationFilterSheet(context),
           ),
           const _StatusFilterRow(),
@@ -195,8 +231,9 @@ class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen>
                   ..invalidate(smsModemDevicesProvider);
                 return ref.read(notificationLogProvider.notifier).refresh();
               },
-              child: AsyncValueView<NotificationLogState>(
+              child: AsyncListView<NotificationLogState>(
                 value: listing,
+                skeleton: const SkeletonRows(leading: 40),
                 onRetry: () => ref.invalidate(notificationLogProvider),
                 isEmpty: (NotificationLogState state) => state.rows.isEmpty,
                 // Two different sentences, because they are two different
@@ -450,12 +487,14 @@ class _SearchRow extends StatelessWidget {
   const _SearchRow({
     required this.controller,
     required this.filterCount,
+    required this.onChanged,
     required this.onSubmitted,
     required this.onOpenFilters,
   });
 
   final TextEditingController controller;
   final int filterCount;
+  final ValueChanged<String> onChanged;
   final ValueChanged<String> onSubmitted;
   final VoidCallback onOpenFilters;
 
@@ -506,6 +545,7 @@ class _SearchRow extends StatelessWidget {
                         ),
                 ),
               ),
+              onChanged: onChanged,
               onSubmitted: onSubmitted,
             ),
           ),

@@ -14,6 +14,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/phone/phone_models.dart';
 import 'package:logfitness_flutter/domain/format/phone_numbers.dart';
+import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/phone/phone_inbox_controller.dart';
@@ -50,7 +52,10 @@ class _CallsTabState extends ConsumerState<CallsTab> {
     // Fetch before the list actually ends, so a scroll does not stop dead
     // waiting for a round trip. `loadMore` is a no-op when there is nothing
     // more or a fetch is running.
-    if (_scroll.position.maxScrollExtent - _scroll.position.pixels < 400) {
+    // Not on its own after "too many requests".
+    final failure = ref.read(phoneCallsProvider).value?.appendFailure;
+    if (failure?.kind != FailureKind.rateLimited &&
+        _scroll.position.maxScrollExtent - _scroll.position.pixels < 400) {
       ref.read(phoneCallsProvider.notifier).loadMore();
     }
   }
@@ -83,6 +88,7 @@ class _CallsTabState extends ConsumerState<CallsTab> {
     });
 
     return AsyncValueView<PhoneCallsState>(
+      skeleton: const SkeletonRows(leading: 36),
       value: calls,
       onRetry: () => ref.invalidate(phoneCallsProvider),
       data: (PhoneCallsState state) => RefreshIndicator(

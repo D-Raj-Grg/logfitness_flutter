@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/staff/team_role.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
@@ -70,6 +71,7 @@ class RoleEditorScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: AsyncValueView<List<PermissionDef>>(
+        skeleton: const SkeletonBlocks(count: 6),
         value: catalogue,
         onRetry: () => ref.invalidate(permissionCatalogueProvider),
         data: (List<PermissionDef> permissions) => _RoleForm(

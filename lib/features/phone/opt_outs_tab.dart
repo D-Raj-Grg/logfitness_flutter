@@ -15,6 +15,7 @@ import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/phone/phone_models.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/phone_numbers.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/phone/phone_actions_controller.dart';
@@ -93,6 +94,7 @@ class _OptOutsTabState extends ConsumerState<OptOutsTab> {
     final AsyncValue<List<SmsOptOut>> rows = ref.watch(phoneOptOutsProvider);
 
     return AsyncValueView<List<SmsOptOut>>(
+      skeleton: const SkeletonRows(),
       value: rows,
       onRetry: () => ref.invalidate(phoneOptOutsProvider),
       data: (List<SmsOptOut> list) => RefreshIndicator(
