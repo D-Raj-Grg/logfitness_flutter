@@ -43,11 +43,15 @@
 // are the reason to revisit this; they are not needed yet.
 //
 // Role filtering here is UX only. See `staff_capabilities.dart`.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/features/auth/auth_controller.dart';
+import 'package:logfitness_flutter/features/common/motion.dart';
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/branch_switcher.dart';
@@ -154,6 +158,11 @@ class StaffShell extends ConsumerWidget {
     void select(StaffDestination destination) => ref
         .read(activeStaffDestinationProvider.notifier)
         .select(destination.id);
+    // The bar and the menu answer a tap in the hand.
+    void tapped(StaffDestination destination) {
+      unawaited(HapticFeedback.selectionClick());
+      select(destination);
+    }
 
     // Badge counts refresh when the menu opens, on resume and on a slow
     // poll (`staff_badge_refresh.dart`); the screens' own polls only run
@@ -178,7 +187,7 @@ class StaffShell extends ConsumerWidget {
           destinations: visible,
           selected: selected,
           // The drawer has already started closing by the time this runs.
-          onSelected: select,
+          onSelected: tapped,
           onSignOut: signOut,
         ),
         // IndexedStack rather than a single child so a half-typed member search
@@ -186,36 +195,41 @@ class StaffShell extends ConsumerWidget {
         // keeps every visited screen alive; that is the point, and it is also
         // the thing to watch if a screen turns out to hold something heavy.
         body: SafeArea(
-          child: IndexedStack(
-            index: index,
-            children: <Widget>[
-              for (final (int i, StaffDestination destination)
-                  in visible.indexed)
-                // Only the destination on screen may own a Hero.
-                //
-                // IndexedStack keeps every visited destination mounted, which is
-                // what makes a half-typed search survive a trip to Collection --
-                // but it also puts every destination's Scaffold in one route
-                // subtree at once. Two of them with a FloatingActionButton then
-                // carry the same default hero tag, and Flutter asserts
-                // "multiple heroes share the same tag". It throws in the running
-                // app, not only under test.
-                //
-                // Three screens hit this independently and each fixed it with
-                // its own `heroTag`, which works and does not scale: the fourth
-                // screen to grow a FAB would hit it again, and the failure is a
-                // hard assert rather than a visual glitch. Disabling heroes in
-                // the destinations that are not on screen fixes it once, for
-                // every screen, including ones not written yet. The explicit
-                // tags stay as they are -- they cost nothing and they document
-                // the intent at the call site.
-                HeroMode(
-                  enabled: i == index,
-                  child:
-                      destination.builder?.call() ??
-                      StaffPlaceholderScreen(destination: destination),
-                ),
-            ],
+          // Fades the arriving screen in. Only opacity changes: the stack and
+          // every screen in it stay as they were.
+          child: FadeIn(
+            trigger: selected.id,
+            child: IndexedStack(
+              index: index,
+              children: <Widget>[
+                for (final (int i, StaffDestination destination)
+                    in visible.indexed)
+                  // Only the destination on screen may own a Hero.
+                  //
+                  // IndexedStack keeps every visited destination mounted, which is
+                  // what makes a half-typed search survive a trip to Collection --
+                  // but it also puts every destination's Scaffold in one route
+                  // subtree at once. Two of them with a FloatingActionButton then
+                  // carry the same default hero tag, and Flutter asserts
+                  // "multiple heroes share the same tag". It throws in the running
+                  // app, not only under test.
+                  //
+                  // Three screens hit this independently and each fixed it with
+                  // its own `heroTag`, which works and does not scale: the fourth
+                  // screen to grow a FAB would hit it again, and the failure is a
+                  // hard assert rather than a visual glitch. Disabling heroes in
+                  // the destinations that are not on screen fixes it once, for
+                  // every screen, including ones not written yet. The explicit
+                  // tags stay as they are -- they cost nothing and they document
+                  // the intent at the call site.
+                  HeroMode(
+                    enabled: i == index,
+                    child:
+                        destination.builder?.call() ??
+                        StaffPlaceholderScreen(destination: destination),
+                  ),
+              ],
+            ),
           ),
         ),
         bottomNavigationBar: !showBar
@@ -223,7 +237,7 @@ class StaffShell extends ConsumerWidget {
             : NavigationBar(
                 key: staffNavigationBarKey,
                 selectedIndex: primary.indexOf(selected),
-                onDestinationSelected: (int tapped) => select(primary[tapped]),
+                onDestinationSelected: (int i) => tapped(primary[i]),
                 destinations: <Widget>[
                   for (final StaffDestination destination in primary)
                     NavigationDestination(
@@ -285,14 +299,22 @@ class _StaffAppBar extends ConsumerWidget implements PreferredSizeWidget {
     // and say nothing of it themselves, so without the label a manager of
     // several branches cannot tell whose members they are reading. When there
     // is no choice -- a single-branch gym -- the gym's own name is shown.
-    final String? subtitle = ref.watch(branchSwitcherOfferedProvider)
+    final bool offered = ref.watch(branchSwitcherOfferedProvider);
+    final display = offered || role == null
+        ? null
+        : ref.watch(staffDisplayProvider);
+    String? subtitle = offered
         ? branchScopeLabel(
             ref.watch(branchScopeProvider),
             ref.watch(branchNamesProvider),
           )
-        : role == null
-        ? null
-        : ref.watch(staffDisplayProvider).value?.orgName;
+        : display?.value?.orgName;
+    // Hold the line while the name is on its way, so the title does not jump
+    // up when it lands.
+    if ((subtitle == null || subtitle.isEmpty) &&
+        (role == null || (display?.isLoading ?? false))) {
+      subtitle = ' ';
+    }
 
     const Widget menuIcon = Icon(Icons.menu);
     return AppBar(
