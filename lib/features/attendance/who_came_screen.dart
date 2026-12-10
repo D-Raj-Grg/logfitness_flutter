@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/attendance/attendance_detail.dart';
+import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/day_range.dart';
@@ -103,6 +104,10 @@ class _WhoCameScreenState extends ConsumerState<WhoCameScreen> {
 
     // Every branch the caller covers, unless it is exactly one.
     final bool showBranch = scope.effectiveBranchIds?.length != 1;
+    // The console's Out column, said only when the gym records check-out
+    // (`track_check_out`). Off until the setting is read: off is what an unset
+    // key means.
+    final bool trackCheckOut = ref.watch(trackCheckOutProvider).value ?? false;
 
     return Scaffold(
       body: Column(
@@ -150,6 +155,7 @@ class _WhoCameScreenState extends ConsumerState<WhoCameScreen> {
                         visit: visit,
                         showBranch: showBranch,
                         showDate: _window.isSpan,
+                        showOut: trackCheckOut,
                       ),
                       const Divider(height: 1),
                     ],
@@ -265,11 +271,13 @@ class _VisitTile extends StatelessWidget {
     required this.visit,
     required this.showBranch,
     required this.showDate,
+    required this.showOut,
   });
 
   final AttendanceDetail visit;
   final bool showBranch;
   final bool showDate;
+  final bool showOut;
 
   @override
   Widget build(BuildContext context) {
@@ -333,7 +341,7 @@ class _VisitTile extends StatelessWidget {
                       if (showBranch && visit.branchName != null)
                         visit.branchName!,
                       visit.checkedInByLabel,
-                      if (out != null) 'Out ${formatTime(out)}',
+                      if (showOut && out != null) 'Out ${formatTime(out)}',
                     ].join(' · '),
                     style: muted,
                   ),

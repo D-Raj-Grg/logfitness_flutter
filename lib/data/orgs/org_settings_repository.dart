@@ -41,6 +41,15 @@ class OrgSettingsRepository {
           '_value': values.cancellationWindowMinutes,
         },
       );
+      // The owner's check-out switch. `set_org_setting` takes a boolean for it
+      // and refuses anything else (`20261104120000_track_check_out_setting.sql`).
+      await _client.rpc<dynamic>(
+        'set_org_setting',
+        params: <String, dynamic>{
+          '_key': 'track_check_out',
+          '_value': values.trackCheckOut,
+        },
+      );
       await _client.rpc<dynamic>(
         'set_org_setting',
         params: <String, dynamic>{

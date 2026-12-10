@@ -12,6 +12,7 @@ import 'package:logfitness_flutter/data/attendance/attendance_detail.dart';
 import 'package:logfitness_flutter/data/attendance/attendance_repository.dart';
 import 'package:logfitness_flutter/data/branches/branch.dart';
 import 'package:logfitness_flutter/data/branches/branches_repository.dart';
+import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
@@ -116,6 +117,7 @@ Future<void> _pump(
   _FakeAttendanceRepository repo, {
   StaffRole role = StaffRole.frontDesk,
   List<String> branchIds = const <String>['branch-1'],
+  bool trackCheckOut = false,
 }) async {
   final AppClaims claims = AppClaims(
     orgId: 'org-1',
@@ -129,6 +131,7 @@ Future<void> _pump(
         attendanceRepositoryProvider.overrideWithValue(repo),
         branchesRepositoryProvider.overrideWithValue(_FakeBranchesRepository()),
         claimsProvider.overrideWithValue(claims),
+        trackCheckOutProvider.overrideWith((ref) async => trackCheckOut),
         principalProvider.overrideWithValue(
           AsyncValue<Principal>.data(Principal.staff(claims)),
         ),
@@ -304,7 +307,24 @@ void main() {
     expect(find.text('Dues then'), findsNothing);
   });
 
-  testWidgets('a check-out time shows when there is one', (tester) async {
+  testWidgets('a check-out time shows when the gym records it', (tester) async {
+    await _pump(
+      tester,
+      _FakeAttendanceRepository(
+        rows: <AttendanceDetail>[
+          _visit(1, out: DateTime.utc(2026, 12, 10, 6, 30)),
+        ],
+      ),
+      trackCheckOut: true,
+    );
+
+    // 06:30 UTC is 12:15 in Kathmandu.
+    expect(find.textContaining('Out 12:15'), findsOneWidget);
+  });
+
+  testWidgets('no check-out time when the gym does not record check-out', (
+    tester,
+  ) async {
     await _pump(
       tester,
       _FakeAttendanceRepository(
@@ -314,8 +334,7 @@ void main() {
       ),
     );
 
-    // 06:30 UTC is 12:15 in Kathmandu.
-    expect(find.textContaining('Out 12:15'), findsOneWidget);
+    expect(find.textContaining('Out 12:15'), findsNothing);
   });
 
   testWidgets('a single-branch desk is not told which branch', (tester) async {

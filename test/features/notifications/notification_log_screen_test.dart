@@ -10,10 +10,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/notifications/notification_message.dart';
 import 'package:logfitness_flutter/data/notifications/notification_queries.dart';
 import 'package:logfitness_flutter/data/notifications/notifications_repository.dart';
+import 'package:logfitness_flutter/data/notifications/sms_route.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
+import 'package:logfitness_flutter/features/notifications/notification_actions_controller.dart';
 import 'package:logfitness_flutter/features/notifications/notification_live_refresh.dart';
 import 'package:logfitness_flutter/features/notifications/notification_log_screen.dart';
+import 'package:logfitness_flutter/features/notifications/sms_route_controllers.dart';
 import 'package:logfitness_flutter/features/notifications/widgets/notification_tile.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
@@ -22,12 +26,19 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 NotificationMessage _row(
   String id, {
   NotificationStatus status = NotificationStatus.sent,
+  NotificationEvent event = NotificationEvent.renewalReminder,
+  NotificationProviderKind? provider,
+  String? route,
+  String? deviceId,
 }) => NotificationMessage(
   id: id,
   orgId: 'org-1',
   branchId: 'branch-1',
   channel: NotificationChannel.sms,
-  event: NotificationEvent.renewalReminder,
+  event: event,
+  provider: provider,
+  route: route,
+  deviceId: deviceId,
   toAddress: '9800000000',
   body: 'Your membership ends on Friday.',
   status: status,
@@ -105,6 +116,9 @@ Future<void> _pump(
   Set<StaffCapability> capabilities = const <StaffCapability>{
     StaffCapability.viewNotificationLog,
   },
+  List<SmsModemDevice> readers = const <SmsModemDevice>[],
+  SmsSendingStatus? routeStatus,
+  SendNewPinCallback? onSendNewPin,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -113,6 +127,10 @@ Future<void> _pump(
       overrides: [
         notificationsRepositoryProvider.overrideWithValue(repository),
         staffCapabilitiesProvider.overrideWithValue(capabilities),
+        // The SIM readers and the route status come from their own
+        // repositories; the log screen only ever sees them through these.
+        smsModemDevicesProvider.overrideWith((ref) async => readers),
+        smsSendingStatusProvider.overrideWith((ref) async => routeStatus),
         branchScopeProvider.overrideWithValue(
           const BranchScope(
             options: <String>['branch-1'],
@@ -127,7 +145,9 @@ Future<void> _pump(
           const Duration(hours: 1),
         ),
       ],
-      child: const MaterialApp(home: NotificationLogScreen()),
+      child: MaterialApp(
+        home: NotificationLogScreen(onSendNewPin: onSendNewPin),
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -214,10 +234,7 @@ void main() {
 
       // The second sentence is the console's, and it is the half that tells an
       // owner what to do next, so it is asserted rather than tolerated.
-      expect(
-        find.textContaining('Nothing has been sent yet'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('Nothing has been sent yet'), findsOneWidget);
       expect(
         find.textContaining('gateway is set up in Settings'),
         findsOneWidget,
@@ -378,6 +395,274 @@ void main() {
 
       expect(repository.cancelled, <String>['n-1']);
       expect(find.text('Cancelled. It will not be sent.'), findsOneWidget);
+    });
+
+    group('a PIN text', () {
+      // Forgot PIN and the three app invites are scrubbed once final, and
+      // `retry_notification` raises "A PIN text cannot be sent again" for them
+      // in every state. The menu must not offer what the database refuses.
+      testWidgets('is never offered Send again, and the menu says why', (
+        WidgetTester tester,
+      ) async {
+        final _FakeNotificationsRepository repository =
+            _FakeNotificationsRepository(
+              rows: <NotificationMessage>[
+                _row(
+                  'n-1',
+                  status: NotificationStatus.failed,
+                  event: NotificationEvent.pinReset,
+                ),
+              ],
+            );
+        await _pump(tester, repository);
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('notification-actions-n-1')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Send again'), findsNothing);
+        expect(
+          find.text(
+            'A PIN text cannot be sent again. Send the member a new PIN '
+            'instead.',
+          ),
+          findsOneWidget,
+        );
+        // No hook yet, so no button for the new-PIN path either.
+        expect(find.text('Send new PIN'), findsNothing);
+        expect(find.text('Send new invite'), findsNothing);
+        expect(repository.retried, isEmpty);
+      });
+
+      testWidgets('offers Send new PIN when a host wires the hook', (
+        WidgetTester tester,
+      ) async {
+        final List<String> asked = <String>[];
+        final _FakeNotificationsRepository repository =
+            _FakeNotificationsRepository(
+              rows: <NotificationMessage>[
+                _row(
+                  'n-1',
+                  status: NotificationStatus.failed,
+                  event: NotificationEvent.pinReset,
+                ),
+              ],
+            );
+        await _pump(
+          tester,
+          repository,
+          onSendNewPin: (NotificationMessage message) async {
+            asked.add(message.id);
+            return const NotificationActionSucceeded(
+              'A new PIN is on its way.',
+            );
+          },
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('notification-actions-n-1')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Send new PIN'), findsOneWidget);
+        expect(find.text('Send again'), findsNothing);
+
+        await tester.tap(find.text('Send new PIN'));
+        await tester.pumpAndSettle();
+
+        // The hook ran, the RPC behind "Send again" did not, and the hook's
+        // answer reached the screen.
+        expect(asked, <String>['n-1']);
+        expect(repository.retried, isEmpty);
+        expect(find.text('A new PIN is on its way.'), findsOneWidget);
+      });
+
+      testWidgets('an app invite says invite, whichever link it carried', (
+        WidgetTester tester,
+      ) async {
+        for (final NotificationEvent event in <NotificationEvent>[
+          NotificationEvent.appInvite,
+          NotificationEvent.appInviteIos,
+          NotificationEvent.appInviteAndroid,
+        ]) {
+          await _pump(
+            tester,
+            _FakeNotificationsRepository(
+              rows: <NotificationMessage>[
+                _row('n-1', status: NotificationStatus.cancelled, event: event),
+              ],
+            ),
+            onSendNewPin: (NotificationMessage message) async =>
+                const NotificationActionSucceeded('Sent.'),
+          );
+
+          await tester.tap(
+            find.byKey(const ValueKey<String>('notification-actions-n-1')),
+          );
+          await tester.pumpAndSettle();
+
+          expect(
+            find.text('Send new invite'),
+            findsOneWidget,
+            reason: '$event',
+          );
+          expect(find.text('Send new PIN'), findsNothing, reason: '$event');
+          expect(find.text('Send again'), findsNothing, reason: '$event');
+        }
+      });
+
+      testWidgets('a refusal from the hook reaches the screen as a refusal', (
+        WidgetTester tester,
+      ) async {
+        await _pump(
+          tester,
+          _FakeNotificationsRepository(
+            rows: <NotificationMessage>[
+              _row(
+                'n-1',
+                status: NotificationStatus.failed,
+                event: NotificationEvent.pinReset,
+              ),
+            ],
+          ),
+          onSendNewPin: (NotificationMessage message) async =>
+              const NotificationActionFailed(
+                AppFailure(FailureKind.refused, 'Only an owner or manager.'),
+              ),
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('notification-actions-n-1')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Send new PIN'));
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Only an owner or manager.'), findsWidgets);
+      });
+
+      testWidgets('one that went out has no menu at all', (
+        WidgetTester tester,
+      ) async {
+        await _pump(
+          tester,
+          _FakeNotificationsRepository(
+            rows: <NotificationMessage>[
+              _row('n-1', event: NotificationEvent.pinReset),
+            ],
+          ),
+          onSendNewPin: (NotificationMessage message) async =>
+              const NotificationActionSucceeded('Sent.'),
+        );
+
+        expect(
+          find.byKey(const ValueKey<String>('notification-actions-n-1')),
+          findsNothing,
+        );
+      });
+
+      testWidgets('an ordinary failed reminder still gets Send again', (
+        WidgetTester tester,
+      ) async {
+        await _pump(
+          tester,
+          _FakeNotificationsRepository(
+            rows: <NotificationMessage>[
+              _row('n-1', status: NotificationStatus.failed),
+            ],
+          ),
+          onSendNewPin: (NotificationMessage message) async =>
+              const NotificationActionSucceeded('Sent.'),
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('notification-actions-n-1')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Send again'), findsOneWidget);
+        expect(find.textContaining('PIN'), findsNothing);
+      });
+    });
+
+    group('the SIM route', () {
+      testWidgets('a SIM row names the reader it went out from', (
+        WidgetTester tester,
+      ) async {
+        await _pump(
+          tester,
+          _FakeNotificationsRepository(
+            rows: <NotificationMessage>[
+              _row(
+                'n-1',
+                provider: NotificationProviderKind.deviceSim,
+                route: 'sim',
+                deviceId: 'device-1',
+              ),
+            ],
+          ),
+          readers: const <SmsModemDevice>[
+            SmsModemDevice(
+              id: 'device-1',
+              name: 'Front gate',
+              branchId: 'branch-1',
+              status: 'active',
+            ),
+          ],
+        );
+
+        expect(find.text('Via SIM'), findsOneWidget);
+        expect(find.text('Front gate'), findsOneWidget);
+      });
+
+      testWidgets('the owner is told when SMS has nothing to go out on', (
+        WidgetTester tester,
+      ) async {
+        await _pump(
+          tester,
+          _FakeNotificationsRepository(),
+          capabilities: const <StaffCapability>{
+            StaffCapability.viewNotificationLog,
+            StaffCapability.configureNotifications,
+          },
+          routeStatus: const SmsSendingStatus(
+            route: SmsRoute.gateway,
+            canSend: false,
+            simConfigured: false,
+            simOffline: false,
+          ),
+        );
+
+        expect(
+          find.text('SMS goes through a gateway, but none is connected'),
+          findsOneWidget,
+        );
+        // The log's own idle sentence, the console's.
+        expect(
+          find.textContaining('nothing goes out until it can'),
+          findsOneWidget,
+        );
+      });
+
+      testWidgets('a manager is told nothing, however the route stands', (
+        WidgetTester tester,
+      ) async {
+        // The read behind the banner is owner-only under RLS and comes back
+        // empty for a manager, which would read as "no gateway".
+        await _pump(
+          tester,
+          _FakeNotificationsRepository(),
+          routeStatus: const SmsSendingStatus(
+            route: SmsRoute.gateway,
+            canSend: false,
+            simConfigured: false,
+            simOffline: false,
+          ),
+        );
+
+        expect(find.textContaining('SMS goes through'), findsNothing);
+      });
     });
 
     testWidgets('no capability, no row menu — and still the rows', (

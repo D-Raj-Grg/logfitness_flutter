@@ -28,6 +28,8 @@ import 'package:logfitness_flutter/data/branches/branch.dart';
 import 'package:logfitness_flutter/data/branches/branches_repository.dart';
 import 'package:logfitness_flutter/data/members/member_list_query.dart';
 import 'package:logfitness_flutter/data/members/members_repository.dart';
+import 'package:logfitness_flutter/data/phone/phone_models.dart';
+import 'package:logfitness_flutter/data/phone/phone_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/auth/auth_controller.dart';
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
@@ -41,6 +43,9 @@ import 'package:logfitness_flutter/features/visitors/visitor_log_screen.dart';
 import 'package:logfitness_flutter/supabase/app_claims.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../phone/phone_fakes.dart';
+import 'badge_test_fakes.dart';
 
 /// Every member throws except the two the shell actually calls, so an
 /// unexpected network read surfaces immediately instead of hanging.
@@ -203,6 +208,7 @@ Future<_FakeAuthRepository> _pumpShell(
   List<String> branchIds = const <String>['branch-1'],
   Map<String, String> branchNames = const <String, String>{},
   CurrentStaff? staff,
+  FakePhoneRepository? phone,
   List<dynamic> extraOverrides = const <dynamic>[],
 }) async {
   _sizeTo(tester, size);
@@ -226,6 +232,11 @@ Future<_FakeAuthRepository> _pumpShell(
         branchNamesProvider.overrideWithValue(branchNames),
         authRepositoryProvider.overrideWithValue(repository),
         membersRepositoryProvider.overrideWithValue(_FakeMembersRepository()),
+        // The Phone entry's badge reads unread counts whenever the menu is
+        // open, so a fake stands in or the read would go looking for a client.
+        phoneRepositoryProvider.overrideWithValue(
+          phone ?? FakePhoneRepository(),
+        ),
         ...extraOverrides,
       ],
       child: MaterialApp(theme: appLightTheme, home: const StaffShell()),
@@ -297,6 +308,8 @@ void main() {
       'visitors',
       'collection',
       'notifications',
+      // Task 4.1 (2026-12-10): member requests, desk and up.
+      'requests',
       'settings',
     });
   });
@@ -340,6 +353,10 @@ void main() {
       'collection',
       'reports',
       'notifications',
+      // Staff administration, 2026-12-10 (Task 3.3): owner and manager.
+      'staff',
+      'phone',
+      'requests',
       'settings',
     });
   });
@@ -360,6 +377,10 @@ void main() {
       'collection',
       'reports',
       'notifications',
+      // Staff administration, 2026-12-10 (Task 3.3): owner and manager.
+      'staff',
+      'phone',
+      'requests',
       'settings',
     });
   });
@@ -489,11 +510,110 @@ void main() {
       'visitors',
       'collection',
       'check-in',
+      'requests',
       'reports',
       'notifications',
+      'phone',
       'who-came',
+      'staff',
       'settings',
     ]);
+  });
+
+  testWidgets('the Phone entry wears unread texts plus unseen calls', (
+    tester,
+  ) async {
+    final phone = FakePhoneRepository(
+      counts: const PhoneUnreadCounts(sms: 2, calls: 1),
+    );
+    await _pumpShell(tester, StaffRole.manager, phone: phone);
+    await _openMenu(tester);
+
+    final tile = find.byKey(staffDrawerItemKey('phone'));
+    expect(tile, findsOneWidget);
+    final badge = find.descendant(of: tile, matching: find.byType(Badge));
+    expect(badge, findsOneWidget);
+    expect(tester.widget<Badge>(badge).label, isA<Text>());
+    expect(
+      find.descendant(of: badge, matching: find.text('3')),
+      findsOneWidget,
+    );
+    // One round trip for both counts.
+    expect(phone.count('phoneUnreadCounts'), 1);
+  });
+
+  testWidgets('the Phone dot and badge follow the count: on moving to another '
+      'screen and on coming back to the app', (tester) async {
+    final phone = FakePhoneRepository(
+      counts: const PhoneUnreadCounts(sms: 2, calls: 1),
+    );
+    await _pumpShell(tester, StaffRole.manager, phone: phone);
+    final dot = find.descendant(
+      of: find.byKey(staffMenuButtonKey),
+      matching: find.byType(Badge),
+    );
+    // Phone is menu-only, so the menu button says something is waiting.
+    expect(dot, findsOneWidget);
+
+    // Dealt with elsewhere (another phone, the console). The next move to
+    // another screen reads the count again.
+    phone.counts = PhoneUnreadCounts.none;
+    await _chooseFromMenu(tester, 'visitors');
+    expect(dot, findsNothing);
+
+    // A new text arrives while the app is in the background.
+    for (final state in <AppLifecycleState>[
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    phone.counts = const PhoneUnreadCounts(sms: 1, calls: 0);
+    final before = phone.count('phoneUnreadCounts');
+    await tester.pump(const Duration(minutes: 5));
+    expect(
+      phone.count('phoneUnreadCounts'),
+      before,
+      reason: 'nothing polls the count',
+    );
+    for (final state in <AppLifecycleState>[
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pumpAndSettle();
+    expect(dot, findsOneWidget);
+  });
+
+  testWidgets('Phone is not read, or badged, for a role not offered it', (
+    tester,
+  ) async {
+    final phone = FakePhoneRepository(
+      counts: const PhoneUnreadCounts(sms: 2, calls: 1),
+    );
+    await _pumpShell(tester, StaffRole.frontDesk, phone: phone);
+    await _openMenu(tester);
+
+    expect(find.byKey(staffDrawerItemKey('phone')), findsNothing);
+    expect(phone.log, isEmpty);
+  });
+
+  testWidgets('the Phone inbox reads nothing until Phone is opened', (
+    tester,
+  ) async {
+    final phone = FakePhoneRepository();
+    await _pumpShell(tester, StaffRole.owner, phone: phone);
+
+    // Every destination is mounted at launch; the heavy conversation list is
+    // not read until the screen has been on show once.
+    expect(phone.count('phoneConversations'), 0);
+
+    await _chooseFromMenu(tester, 'phone');
+    expect(_activeDestination(tester), 'phone');
+    expect(phone.count('phoneConversations'), 1);
   });
 
   testWidgets('choosing an item closes the menu, then shows that screen', (
@@ -1126,6 +1246,45 @@ void main() {
     expect(
       find.byType(FloatingActionButton, skipOffstage: false),
       findsNWidgets(2),
+    );
+  });
+
+  // Fix round 1 of Tasks 4.1-4.3: trigger (a) of the badge refresh. The menu
+  // dot keeps both badge providers alive for the session, so opening the menu
+  // is what re-reads them; resume and the slow poll are in
+  // `staff_badge_refresh_test.dart`.
+  testWidgets('opening the menu re-reads the Requests and Visitors badges', (
+    tester,
+  ) async {
+    final reads = BadgeReads();
+    await _pumpShell(
+      tester,
+      StaffRole.frontDesk,
+      extraOverrides: [...badgeOverrides(reads)],
+    );
+    final int renewals = reads.renewals;
+    final int visitors = reads.visitors;
+    expect(renewals, greaterThan(0), reason: 'the menu dot reads the badge');
+
+    await _openMenu(tester);
+
+    expect(reads.renewals, renewals + 1);
+    expect(reads.pins, greaterThan(0));
+    expect(reads.visitors, visitors + 1);
+    // Requests: 2 renewals + 1 PIN reset; Visitors: 4 app bookings.
+    expect(
+      find.descendant(
+        of: find.byKey(staffDrawerItemKey('requests')),
+        matching: find.text('3'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(staffDrawerItemKey('visitors')),
+        matching: find.text('4'),
+      ),
+      findsOneWidget,
     );
   });
 }

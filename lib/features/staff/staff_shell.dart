@@ -50,6 +50,7 @@ import 'package:logfitness_flutter/features/auth/auth_controller.dart';
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/branch_switcher.dart';
+import 'package:logfitness_flutter/features/staff/staff_badge_refresh.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/staff/staff_destinations.dart';
 import 'package:logfitness_flutter/features/staff/staff_drawer.dart';
@@ -125,75 +126,84 @@ class StaffShell extends ConsumerWidget {
         .read(activeStaffDestinationProvider.notifier)
         .select(destination.id);
 
-    return Scaffold(
-      appBar: _StaffAppBar(title: selected.label, menuHasCount: menuHasCount),
-      drawer: StaffDrawer(
-        destinations: visible,
-        selected: selected,
-        // The drawer has already started closing by the time this runs.
-        onSelected: select,
-        onSignOut: signOut,
-      ),
-      // IndexedStack rather than a single child so a half-typed member search
-      // survives a trip to Collection and back. At ~19 destinations this
-      // keeps every visited screen alive; that is the point, and it is also
-      // the thing to watch if a screen turns out to hold something heavy.
-      body: SafeArea(
-        child: IndexedStack(
-          index: index,
-          children: <Widget>[
-            for (final (int i, StaffDestination destination) in visible.indexed)
-              // Only the destination on screen may own a Hero.
-              //
-              // IndexedStack keeps every visited destination mounted, which is
-              // what makes a half-typed search survive a trip to Collection --
-              // but it also puts every destination's Scaffold in one route
-              // subtree at once. Two of them with a FloatingActionButton then
-              // carry the same default hero tag, and Flutter asserts
-              // "multiple heroes share the same tag". It throws in the running
-              // app, not only under test.
-              //
-              // Three screens hit this independently and each fixed it with
-              // its own `heroTag`, which works and does not scale: the fourth
-              // screen to grow a FAB would hit it again, and the failure is a
-              // hard assert rather than a visual glitch. Disabling heroes in
-              // the destinations that are not on screen fixes it once, for
-              // every screen, including ones not written yet. The explicit
-              // tags stay as they are -- they cost nothing and they document
-              // the intent at the call site.
-              HeroMode(
-                enabled: i == index,
-                child:
-                    destination.builder?.call() ??
-                    StaffPlaceholderScreen(destination: destination),
-              ),
-          ],
+    // Badge counts refresh when the menu opens, on resume and on a slow
+    // poll (`staff_badge_refresh.dart`); the screens' own polls only run
+    // while they are on screen.
+    return StaffBadgeRefresher(
+      child: Scaffold(
+        onDrawerChanged: (bool opened) {
+          if (opened) refreshStaffBadges(ref);
+        },
+        appBar: _StaffAppBar(title: selected.label, menuHasCount: menuHasCount),
+        drawer: StaffDrawer(
+          destinations: visible,
+          selected: selected,
+          // The drawer has already started closing by the time this runs.
+          onSelected: select,
+          onSignOut: signOut,
         ),
+        // IndexedStack rather than a single child so a half-typed member search
+        // survives a trip to Collection and back. At ~19 destinations this
+        // keeps every visited screen alive; that is the point, and it is also
+        // the thing to watch if a screen turns out to hold something heavy.
+        body: SafeArea(
+          child: IndexedStack(
+            index: index,
+            children: <Widget>[
+              for (final (int i, StaffDestination destination)
+                  in visible.indexed)
+                // Only the destination on screen may own a Hero.
+                //
+                // IndexedStack keeps every visited destination mounted, which is
+                // what makes a half-typed search survive a trip to Collection --
+                // but it also puts every destination's Scaffold in one route
+                // subtree at once. Two of them with a FloatingActionButton then
+                // carry the same default hero tag, and Flutter asserts
+                // "multiple heroes share the same tag". It throws in the running
+                // app, not only under test.
+                //
+                // Three screens hit this independently and each fixed it with
+                // its own `heroTag`, which works and does not scale: the fourth
+                // screen to grow a FAB would hit it again, and the failure is a
+                // hard assert rather than a visual glitch. Disabling heroes in
+                // the destinations that are not on screen fixes it once, for
+                // every screen, including ones not written yet. The explicit
+                // tags stay as they are -- they cost nothing and they document
+                // the intent at the call site.
+                HeroMode(
+                  enabled: i == index,
+                  child:
+                      destination.builder?.call() ??
+                      StaffPlaceholderScreen(destination: destination),
+                ),
+            ],
+          ),
+        ),
+        bottomNavigationBar: !showBar
+            ? null
+            : NavigationBar(
+                key: staffNavigationBarKey,
+                selectedIndex: primary.indexOf(selected),
+                onDestinationSelected: (int tapped) => select(primary[tapped]),
+                destinations: <Widget>[
+                  for (final StaffDestination destination in primary)
+                    NavigationDestination(
+                      key: staffDestinationKey(destination.id),
+                      icon: staffDestinationIcon(
+                        ref,
+                        destination,
+                        destination.icon,
+                      ),
+                      selectedIcon: staffDestinationIcon(
+                        ref,
+                        destination,
+                        destination.selectedIcon,
+                      ),
+                      label: destination.label,
+                    ),
+                ],
+              ),
       ),
-      bottomNavigationBar: !showBar
-          ? null
-          : NavigationBar(
-              key: staffNavigationBarKey,
-              selectedIndex: primary.indexOf(selected),
-              onDestinationSelected: (int tapped) => select(primary[tapped]),
-              destinations: <Widget>[
-                for (final StaffDestination destination in primary)
-                  NavigationDestination(
-                    key: staffDestinationKey(destination.id),
-                    icon: staffDestinationIcon(
-                      ref,
-                      destination,
-                      destination.icon,
-                    ),
-                    selectedIcon: staffDestinationIcon(
-                      ref,
-                      destination,
-                      destination.selectedIcon,
-                    ),
-                    label: destination.label,
-                  ),
-              ],
-            ),
     );
   }
 }

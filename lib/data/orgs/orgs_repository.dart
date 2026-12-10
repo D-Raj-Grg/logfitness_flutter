@@ -68,6 +68,22 @@ class OrgsRepository {
     });
   }
 
+  /// Does the gym text a new PIN by itself when a member taps "Forgot your
+  /// PIN?" -- `settings.pin_reset_auto_sms === true`, off when absent.
+  /// Mirrors the console's `getPinResetAutoSms`; only the PIN request list's
+  /// wording reads it.
+  Future<bool> getPinResetAutoSms(String orgId) {
+    return guardFailures(() async {
+      final Map<String, dynamic>? row = await _client
+          .from(_table)
+          .select('settings')
+          .eq('id', orgId)
+          .maybeSingle();
+      final Object? settings = row?['settings'];
+      return settings is Map && settings['pin_reset_auto_sms'] == true;
+    });
+  }
+
   /// The letterhead row, or null when RLS hides it.
   Future<OrgProfile?> profile(String orgId) {
     return guardFailures(() async {
@@ -77,6 +93,23 @@ class OrgsRepository {
           .eq('id', orgId)
           .maybeSingle();
       return row == null ? null : OrgProfile.fromRow(row);
+    });
+  }
+
+  /// Does this gym record check-out? Off unless the owner turned it on -- no
+  /// stored value means off. Mirrors the console's `getTrackCheckOut`.
+  ///
+  /// Decides only what the desk is shown (the Check out button, the "In the
+  /// gym now" list, the Out and Duration columns): visits are recorded either
+  /// way. A row RLS hides reads as off, the same as an unset key.
+  Future<bool> getTrackCheckOut(String orgId) {
+    return guardFailures(() async {
+      final Map<String, dynamic>? row = await _client
+          .from(_table)
+          .select('settings')
+          .eq('id', orgId)
+          .maybeSingle();
+      return trackCheckOutFromSettings(row?['settings']);
     });
   }
 
@@ -177,4 +210,19 @@ class OrgsRepository {
 @riverpod
 OrgsRepository orgsRepository(Ref ref) {
   return OrgsRepository(ref.watch(supabaseClientProvider));
+}
+
+/// Whether this gym records check-out, loaded once and shared by every
+/// attendance surface.
+///
+/// Resolves to off for a session with no org claim -- there is nothing to read,
+/// and off is what an unset key means. The Preferences save invalidates it, so
+/// a switch the owner just flipped is not read from a stale answer.
+@riverpod
+Future<bool> trackCheckOut(Ref ref) async {
+  final String? orgId = ref.watch(claimsProvider)?.orgId;
+  if (orgId == null) {
+    return false;
+  }
+  return ref.watch(orgsRepositoryProvider).getTrackCheckOut(orgId);
 }

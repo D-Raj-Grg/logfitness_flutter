@@ -8,6 +8,7 @@
 //
 // Kept out of the widgets that use them for the same reason the console kept
 // them out of `notification-filters.tsx` -- three screens read them.
+import 'package:logfitness_flutter/data/notifications/notification_message.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 
 /// The long form, for a filter sheet.
@@ -75,6 +76,21 @@ String notificationEventShort(NotificationEvent event) => switch (event) {
   NotificationEvent.appInviteIos => 'App invite — iPhone link',
   NotificationEvent.appInviteAndroid => 'App invite — Android link',
   NotificationEvent.unknown => 'Other',
+};
+
+/// What the database says when `retry_notification` is aimed at a PIN text, and
+/// what the log says in its place. The console's sentence, which is the
+/// database's own (`20261210050200_app_invite_pin_isolation.sql`): once such a
+/// row is final its PIN is scrubbed from the body, so there is nothing left to
+/// send again.
+const String kPinTextCannotBeResent =
+    'A PIN text cannot be sent again. Send the member a new PIN instead.';
+
+/// The replacement for "Send again" on a PIN text that did not go out. The
+/// console's two button labels (`notification-row-actions.tsx`).
+String sendNewPinLabel(PinMessageKind kind) => switch (kind) {
+  PinMessageKind.invite => 'Send new invite',
+  PinMessageKind.reset => 'Send new PIN',
 };
 
 String notificationChannelLabel(NotificationChannel channel) =>

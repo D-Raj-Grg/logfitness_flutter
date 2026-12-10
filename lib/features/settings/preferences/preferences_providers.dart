@@ -3,6 +3,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/data/orgs/org_settings_repository.dart';
+import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/validation/org_preferences.dart';
 import 'package:logfitness_flutter/features/members/member_detail_controller.dart';
@@ -31,6 +32,9 @@ class PreferencesSaveController extends Notifier<bool> {
       _refresh();
       return mapError(error, stackTrace);
     } finally {
+      // The attendance surfaces cache this switch; whether the save landed or
+      // only half did, they must read it again rather than keep a stale answer.
+      ref.invalidate(trackCheckOutProvider);
       state = false;
     }
   }

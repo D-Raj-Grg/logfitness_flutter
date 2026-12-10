@@ -39,6 +39,13 @@ void main() {
         // `invite_member_to_app` on `jwt_can_serve_members()`, which is
         // {owner, manager, front_desk}; the console's `DESK_ROLES`.
         StaffCapability.inviteToApp,
+        // Added 2026-12-10 (Task 4.1). `handle_renewal_request` gates on
+        // `jwt_can_serve_members()` = {owner, manager, front_desk}, and the
+        // console's /members/requests is requireRole of the same three.
+        StaffCapability.handleMemberRequests,
+        // Added 2026-12-10 (Task 4.2). `member_pin_authorize` admits
+        // `jwt_can_serve_members()`.
+        StaffCapability.managePins,
       });
     });
 
@@ -117,14 +124,18 @@ void main() {
           // is owner-only, so the gym profile and preferences are the
           // owner's, not the manager's.
           StaffCapability.manageOrgProfile,
+          // And again: `phone_set_opt_out` raises 42501 for anyone but the
+          // owner, so the opt-out list is read by a manager and changed by
+          // the owner.
+          StaffCapability.managePhoneOptOuts,
           // `fees` INSERT and UPDATE require jwt_is_owner(): pricing the gym is
           // the owner's call. Every seller reads the catalogue to quote a
           // sale, which is why this gates the screen and not the data.
           StaffCapability.manageFees,
         },
         reason:
-            'an owner is a manager with reach, plus the gateway keys and the '
-            'gym profile',
+            'an owner is a manager with reach, plus the gateway keys, the '
+            'gym profile, the fees catalogue and the SIM opt-out list',
       );
     });
 
@@ -239,6 +250,79 @@ void main() {
       expect(holdersOf(StaffCapability.configureNotifications), <StaffRole>{
         StaffRole.owner,
       });
+      // The gym SIM's inbox: `phone_conversations`, `phone_thread` and
+      // `phone_send` are owner and manager (a front desk gets 42501), and
+      // `phone_set_opt_out` is the owner's alone.
+      expect(holdersOf(StaffCapability.usePhone), <StaffRole>{
+        StaffRole.owner,
+        StaffRole.manager,
+      });
+      expect(holdersOf(StaffCapability.managePhoneOptOuts), <StaffRole>{
+        StaffRole.owner,
+      });
+    });
+  });
+
+  test('manageStaff is owner and manager, as /staff requireRole', () {
+    expect(
+      StaffRole.values
+          .where(
+            (role) =>
+                capabilitiesFor(role).contains(StaffCapability.manageStaff),
+          )
+          .toSet(),
+      <StaffRole>{StaffRole.owner, StaffRole.manager},
+    );
+  });
+
+  test('manageStaffCards is owner and manager, as the card RPCs', () {
+    expect(
+      StaffRole.values
+          .where(
+            (role) => capabilitiesFor(
+              role,
+            ).contains(StaffCapability.manageStaffCards),
+          )
+          .toSet(),
+      <StaffRole>{StaffRole.owner, StaffRole.manager},
+    );
+  });
+
+  group('member requests (2026-12-10)', () {
+    Set<StaffRole> holdersOf(StaffCapability capability) => StaffRole.values
+        .where((role) => capabilitiesFor(role).contains(capability))
+        .toSet();
+
+    test('desk and up handle requests; a trainer does not', () {
+      expect(holdersOf(StaffCapability.handleMemberRequests), <StaffRole>{
+        StaffRole.owner,
+        StaffRole.manager,
+        StaffRole.frontDesk,
+      });
+    });
+
+    test('desk and up manage app PINs; a trainer never does', () {
+      expect(holdersOf(StaffCapability.managePins), <StaffRole>{
+        StaffRole.owner,
+        StaffRole.manager,
+        StaffRole.frontDesk,
+      });
+    });
+  });
+
+  group('the gym schedule (2026-12-10)', () {
+    test('owner and manager hold it, and nobody else', () {
+      // `add_org_holiday` and `remove_org_holiday` admit owner and manager,
+      // and `set_org_setting` admits a manager for the one key `weekly_off`.
+      final Set<StaffRole> holders = StaffRole.values
+          .where(
+            (role) => capabilitiesFor(
+              role,
+            ).contains(StaffCapability.manageGymSchedule),
+          )
+          .toSet();
+
+      expect(holders, <StaffRole>{StaffRole.owner, StaffRole.manager});
     });
   });
 }

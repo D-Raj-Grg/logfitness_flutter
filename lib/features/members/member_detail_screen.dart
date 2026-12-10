@@ -15,10 +15,12 @@ import 'package:logfitness_flutter/data/members/member.dart';
 import 'package:logfitness_flutter/data/members/member_overview.dart';
 import 'package:logfitness_flutter/data/memberships/membership.dart';
 import 'package:logfitness_flutter/data/memberships/membership_freeze.dart';
+import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
 import 'package:logfitness_flutter/data/payments/invoice.dart';
 import 'package:logfitness_flutter/data/payments/payment.dart';
 import 'package:logfitness_flutter/data/payments/payment_with_collector.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/format/attendance.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/last_visit.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
@@ -31,6 +33,7 @@ import 'package:logfitness_flutter/features/attendance/attendance_load_more.dart
 import 'package:logfitness_flutter/features/attendance/attendance_log_controller.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/members/member_admin_panel.dart';
+import 'package:logfitness_flutter/features/members/member_pin_sheet.dart';
 import 'package:logfitness_flutter/features/memberships/freeze_line.dart';
 import 'package:logfitness_flutter/features/memberships/membership_action_panel.dart';
 import 'package:logfitness_flutter/features/members/member_detail_controller.dart';
@@ -42,6 +45,7 @@ import 'package:logfitness_flutter/features/notifications/member_messages_tab.da
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/payments/record_payment_screen.dart';
 import 'package:logfitness_flutter/features/payments/renew_membership_screen.dart';
+import 'package:logfitness_flutter/features/requests/member_renewal_requests_panel.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 class MemberDetailScreen extends ConsumerWidget {
@@ -901,6 +905,12 @@ class _PaymentsTab extends ConsumerWidget {
 /// shipped as a stub for exactly as long as the repository was missing, because
 /// an empty attendance tab and a missing one look identical to a desk and only
 /// one of them is a claim about the member.
+///
+/// "Still inside", the Out time and the duration are the console's Out and
+/// Duration columns in a line, and are only said when the gym records
+/// check-out (`track_check_out`, off unless the owner turned it on). A gym with
+/// no exit reader never closes a visit, so every row would claim its member
+/// never left.
 class _AttendanceTab extends ConsumerWidget {
   const _AttendanceTab({required this.memberId});
 
@@ -915,6 +925,9 @@ class _AttendanceTab extends ConsumerWidget {
     final AsyncValue<AttendanceLogState> visits = ref.watch(
       attendanceLogProvider(filter),
     );
+    // Off until the setting is read: off is what an unset key means, and the
+    // visits are worth showing without waiting on it.
+    final bool trackCheckOut = ref.watch(trackCheckOutProvider).value ?? false;
 
     // An append that failed has to be said out loud: a list that silently
     // stops growing is indistinguishable from one that has ended.
@@ -971,7 +984,7 @@ class _AttendanceTab extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               const Divider(height: 1),
-              _visitRow(state.rows[index - 1]),
+              _visitRow(state.rows[index - 1], trackCheckOut: trackCheckOut),
             ],
           );
         },
@@ -979,33 +992,39 @@ class _AttendanceTab extends ConsumerWidget {
     );
   }
 
-  Widget _visitRow(AttendanceDetail visit) => _HistoryRow(
-    title: visit.attendedOn == null
-        ? 'Visit'
-        : formatPlainDate(visit.attendedOn!),
-    lines: <String>[
-      <String>[
-        if (visit.branchName != null) visit.branchName!,
-        if (visit.checkedInAt != null) formatTime(visit.checkedInAt!),
-        if (visit.isOpen) 'still inside',
-      ].join(' · '),
-      // Who let them in -- a person, or the card reader that took the tap.
-      visit.checkedInByLabel,
-    ],
-    // The row a manager looks for when a month's numbers do not add up:
-    // someone let in despite the membership saying no.
-    callout: visit.wasOverridden
-        ? Tooltip(
-            message: visit.overrideReason ?? 'Let in on an override',
-            child: _Callout(
-              icon: Icons.report_gmailerrorred_outlined,
-              text: visit.overrideReason == null
-                  ? 'Let in on an override'
-                  : 'Let in on an override: ${visit.overrideReason}',
-            ),
-          )
-        : null,
-  );
+  Widget _visitRow(AttendanceDetail visit, {required bool trackCheckOut}) =>
+      _HistoryRow(
+        title: visit.attendedOn == null
+            ? 'Visit'
+            : formatPlainDate(visit.attendedOn!),
+        lines: <String>[
+          <String>[
+            if (visit.branchName != null) visit.branchName!,
+            if (visit.checkedInAt != null) formatTime(visit.checkedInAt!),
+            if (trackCheckOut && visit.isOpen) 'still inside',
+            // The console's Out and Duration columns.
+            if (trackCheckOut && visit.checkedOutAt != null)
+              'out ${formatTime(visit.checkedOutAt!)}',
+            if (trackCheckOut && visit.minutesIn != null)
+              formatMinutesIn(visit.minutesIn!),
+          ].join(' · '),
+          // Who let them in -- a person, or the card reader that took the tap.
+          visit.checkedInByLabel,
+        ],
+        // The row a manager looks for when a month's numbers do not add up:
+        // someone let in despite the membership saying no.
+        callout: visit.wasOverridden
+            ? Tooltip(
+                message: visit.overrideReason ?? 'Let in on an override',
+                child: _Callout(
+                  icon: Icons.report_gmailerrorred_outlined,
+                  text: visit.overrideReason == null
+                      ? 'Let in on an override'
+                      : 'Let in on an override: ${visit.overrideReason}',
+                ),
+              )
+            : null,
+      );
 }
 
 /// Everything a desk can *do* to this member, in one scrolling column.
@@ -1052,6 +1071,12 @@ class _ActionsTab extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(Brand.spaceMd),
       children: <Widget>[
+        // A renewal asked for on the balance page sits right above the Renew
+        // that answers it (the console's order). Nothing when there is none.
+        MemberRenewalRequestsPanel(
+          memberId: profile.member.id,
+          fullName: profile.overview.fullName,
+        ),
         MembershipActionPanel(
           member: profile.member,
           membership: current,
@@ -1074,6 +1099,12 @@ class _ActionsTab extends ConsumerWidget {
           },
         ),
         MemberAdminPanel(member: profile.member),
+        // The member's LOG Fitness app PIN; nothing for a trainer.
+        MemberPinTile(
+          memberId: profile.member.id,
+          fullName: profile.overview.fullName,
+          phone: profile.overview.phone,
+        ),
       ],
     );
   }
