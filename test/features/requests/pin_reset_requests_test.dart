@@ -8,6 +8,8 @@
 //
 // `Override` is not exported by flutter_riverpod 3.1.0, so every overrides
 // list stays an untyped literal.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -53,6 +55,7 @@ class _FakePinResets implements PinResetRequestsRepository {
 
   List<PendingPinResetRequest> rows;
   Object? smsError;
+  Completer<void>? smsGate;
   Object? dismissError;
   Object? countError;
   int listCalls = 0;
@@ -82,6 +85,7 @@ class _FakePinResets implements PinResetRequestsRepository {
 
   @override
   Future<String> sendMemberPinSms(String memberId) async {
+    await smsGate?.future;
     if (smsError != null) throw smsError!;
     texted.add(memberId);
     return '98000xxxxx';
@@ -156,6 +160,28 @@ Future<void> _textIt(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('the SMS dialog stays until the answer lands', (tester) async {
+    final _FakePinResets resets = _FakePinResets(<PendingPinResetRequest>[
+      _row(),
+    ])..smsGate = Completer<void>();
+    await _pumpPinTab(tester, resets);
+    await tester.tap(find.byKey(const ValueKey<String>('pin-reset-sms-p-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('pin-reset-sms-confirm')),
+    );
+    await tester.pump();
+
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Send Hari Thapa a new PIN?'), findsOneWidget);
+
+    resets.smsGate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Send Hari Thapa a new PIN?'), findsNothing);
+    expect(resets.texted, hasLength(1));
+  });
+
   testWidgets('a row says who, which card, which phone, and how often', (
     tester,
   ) async {

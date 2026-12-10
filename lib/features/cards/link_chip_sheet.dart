@@ -30,7 +30,10 @@ Future<String?> showLinkChipSheet(BuildContext context, {required int cardNo}) {
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    showDragHandle: true,
+    // Not draggable: a drag ends in `Navigator.pop`, which `PopScope` does not
+    // see, so a swipe mid-save would lose the result.
+    showDragHandle: false,
+    enableDrag: false,
     builder: (BuildContext sheetContext) => LinkChipSheet(cardNo: cardNo),
   );
 }
@@ -85,6 +88,7 @@ class _LinkChipSheetState extends ConsumerState<LinkChipSheet> {
     final String label = cardLabel(widget.cardNo);
 
     return CardSheetFrame(
+      busy: busy,
       title: 'Link the chip in $label',
       description:
           'Tap $label on a reader, then pick that tap below. From then on the '

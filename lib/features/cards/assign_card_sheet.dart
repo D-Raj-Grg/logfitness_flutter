@@ -52,7 +52,10 @@ Future<String?> showAssignCardSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    showDragHandle: true,
+    // Not draggable: a drag ends in `Navigator.pop`, which `PopScope` does not
+    // see, so a swipe mid-save would lose the result.
+    showDragHandle: false,
+    enableDrag: false,
     builder: (BuildContext sheetContext) =>
         AssignCardSheet(cardNo: cardNo, needsChip: needsChip),
   );
@@ -179,6 +182,7 @@ class _AssignCardSheetState extends ConsumerState<AssignCardSheet> {
         (!holdsCard || _replace);
 
     return CardSheetFrame(
+      busy: busy,
       title: 'Assign $label',
       description:
           'Find the member who is taking this card.'

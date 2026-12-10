@@ -4,6 +4,8 @@
 // must hold is that the chip they see chosen is the chip that is sent, and
 // that "That chip is card 0007" -- the one sentence that stops two plastic
 // cards sharing a chip -- reaches the screen as the database wrote it.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/cards/card_stock.dart';
@@ -50,6 +52,59 @@ FilledButton _button(WidgetTester tester) =>
     tester.widget<FilledButton>(find.byKey(_k('link-chip-submit')));
 
 void main() {
+  testWidgets('cannot be dismissed while linking, so a refusal is not lost', (
+    tester,
+  ) async {
+    final FakeCardStockRepository stock = FakeCardStockRepository()
+      ..gate = Completer<void>()
+      ..writeError = const PostgrestException(
+        message: 'That chip is card 0007',
+        code: '23514',
+      );
+    final SheetResult result = await _open(
+      tester,
+      stock: stock,
+      scans: <UnassignedCardScan>[scan('s1', '04A31B2C')],
+    );
+    final Finder button = find.byKey(_k('link-chip-submit'));
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pump();
+
+    // The barrier, and a swipe down: neither closes it.
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.fling(
+      find.text('Link the chip in NO. 0004'),
+      const Offset(0, 600),
+      2000,
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(result.closed, isFalse);
+
+    stock.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('That chip is card 0007'), findsOneWidget);
+  });
+
+  testWidgets('a slow link still closes the sheet', (tester) async {
+    final FakeCardStockRepository stock = FakeCardStockRepository()
+      ..gate = Completer<void>();
+    final SheetResult result = await _open(
+      tester,
+      stock: stock,
+      scans: <UnassignedCardScan>[scan('s1', '04A31B2C')],
+    );
+    final Finder button = find.byKey(_k('link-chip-submit'));
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pump();
+    stock.gate!.complete();
+    await tester.pumpAndSettle();
+
+    expect(result.message, 'Chip linked to NO. 0004.');
+  });
+
   testWidgets('names the card and what to do with it', (tester) async {
     await _open(tester, stock: FakeCardStockRepository());
 

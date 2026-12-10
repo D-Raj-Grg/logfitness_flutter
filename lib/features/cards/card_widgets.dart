@@ -90,6 +90,7 @@ class CardSheetFrame extends StatelessWidget {
   const CardSheetFrame({
     required this.title,
     required this.children,
+    required this.busy,
     this.description,
     super.key,
   });
@@ -98,38 +99,49 @@ class CardSheetFrame extends StatelessWidget {
   final String? description;
   final List<Widget> children;
 
+  /// A write is in flight: the sheet cannot be dismissed, so its result,
+  /// a refusal above all, is not lost.
+  final bool busy;
+
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
 
-    return Padding(
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom,
-      ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(
-          Brand.spaceMd,
-          0,
-          Brand.spaceMd,
-          Brand.spaceMd,
+    return PopScope(
+      canPop: !busy,
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(title, style: theme.textTheme.titleLarge),
-            if (description != null) ...<Widget>[
-              const SizedBox(height: Brand.spaceXs),
-              Text(
-                description!,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            Brand.spaceMd,
+            Brand.spaceLg,
+            Brand.spaceMd,
+            Brand.spaceMd,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(title, style: theme.textTheme.titleLarge),
+              if (description != null) ...<Widget>[
+                const SizedBox(height: Brand.spaceXs),
+                Text(
+                  description!,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
+              ],
+              const SizedBox(height: Brand.spaceMd),
+              ...children,
+              TextButton(
+                onPressed: busy ? null : () => Navigator.of(context).pop(),
+                child: const Text('Cancel'),
               ),
             ],
-            const SizedBox(height: Brand.spaceMd),
-            ...children,
-          ],
+          ),
         ),
       ),
     );

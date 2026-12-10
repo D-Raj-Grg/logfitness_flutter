@@ -85,7 +85,10 @@ Future<String?> showStockStatusSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    showDragHandle: true,
+    // Not draggable: a drag ends in `Navigator.pop`, which `PopScope` does not
+    // see, so a swipe mid-save would lose the result.
+    showDragHandle: false,
+    enableDrag: false,
     builder: (BuildContext sheetContext) =>
         StockStatusSheet(cardNo: cardNo, status: status),
   );
@@ -145,6 +148,7 @@ class _StockStatusSheetState extends ConsumerState<StockStatusSheet> {
     final ColorScheme scheme = Theme.of(context).colorScheme;
 
     return CardSheetFrame(
+      busy: busy,
       title: copy.title(cardLabel(widget.cardNo)),
       description: copy.body,
       children: <Widget>[
@@ -182,10 +186,6 @@ class _StockStatusSheetState extends ConsumerState<StockStatusSheet> {
               ? null
               : _submit,
           child: Text(busy ? copy.busy : copy.confirm),
-        ),
-        TextButton(
-          onPressed: busy ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
         ),
       ],
     );

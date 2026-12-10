@@ -257,6 +257,12 @@ class _SendPinSmsDialogState extends ConsumerState<_SendPinSmsDialog> {
   @override
   Widget build(BuildContext context) {
     final bool busy = ref.watch(requestActionsProvider);
+    // Held open while the RPC runs, so neither the barrier nor Back can drop
+    // its answer.
+    return PopScope(canPop: !busy, child: _dialog(context, busy));
+  }
+
+  Widget _dialog(BuildContext context, bool busy) {
     return AlertDialog(
       title: Text('Send ${widget.fullName} a new PIN?'),
       content: Column(

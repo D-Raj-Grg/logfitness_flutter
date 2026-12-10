@@ -4,6 +4,8 @@
 // the project's rule -- so a method a test did not expect to be called fails
 // loudly instead of returning null. `Override` is not exported by
 // flutter_riverpod 3.1.0, so overrides stay untyped literals at the call site.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -149,6 +151,9 @@ class FakeCardStockRepository implements CardStockRepository {
   Object? writeError;
   Object? readError;
 
+  /// When set, the writes wait for it, as on a real network.
+  Completer<void>? gate;
+
   final List<CardStockListQuery> stockQueries = <CardStockListQuery>[];
   final List<CardHolderListQuery> holderQueries = <CardHolderListQuery>[];
   final List<Map<String, Object?>> links = <Map<String, Object?>>[];
@@ -223,6 +228,7 @@ class FakeCardStockRepository implements CardStockRepository {
     required String cardUid,
   }) async {
     links.add(<String, Object?>{'cardNo': cardNo, 'cardUid': cardUid});
+    await gate?.future;
     if (writeError != null) {
       throw writeError!;
     }
@@ -242,6 +248,7 @@ class FakeCardStockRepository implements CardStockRepository {
       'cardUid': cardUid,
       'replace': replace,
     });
+    await gate?.future;
     if (writeError != null) {
       throw writeError!;
     }
@@ -265,6 +272,7 @@ class FakeCardStockRepository implements CardStockRepository {
       'status': status,
       'reason': reason,
     });
+    await gate?.future;
     if (writeError != null) {
       throw writeError!;
     }

@@ -51,7 +51,10 @@ Future<String?> showMemberCardSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    showDragHandle: true,
+    // Not draggable: a drag ends in `Navigator.pop`, which `PopScope` does not
+    // see, so a swipe mid-save would lose the result.
+    showDragHandle: false,
+    enableDrag: false,
     builder: (BuildContext sheetContext) => MemberCardSheet(
       memberId: memberId,
       fullName: fullName,
@@ -189,6 +192,7 @@ class _MemberCardSheetState extends ConsumerState<MemberCardSheet> {
     );
 
     return CardSheetFrame(
+      busy: busy,
       title: _replacing ? 'Replace their card' : 'Assign a card',
       description:
           'Type the number printed on the card. If it has not been tapped on '

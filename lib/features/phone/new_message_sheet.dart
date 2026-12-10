@@ -23,8 +23,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/members/member_overview.dart';
+import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/validation/phone_send.dart';
-import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
+import 'package:logfitness_flutter/features/common/failure_view.dart';
 import 'package:logfitness_flutter/features/phone/phone_actions_controller.dart';
 import 'package:logfitness_flutter/features/phone/phone_recipients_controller.dart';
 import 'package:logfitness_flutter/features/phone/widgets/sms_counter.dart';
@@ -42,7 +43,10 @@ Future<String?> showNewMessageSheet(BuildContext context) {
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    showDragHandle: true,
+    // Not draggable: a drag ends in `Navigator.pop`, which `PopScope` does not
+    // see, so a swipe mid-save would lose the result.
+    showDragHandle: false,
+    enableDrag: false,
     builder: (BuildContext _) => const NewMessageSheet(),
   );
 }
@@ -64,6 +68,10 @@ class _NewMessageSheetState extends ConsumerState<NewMessageSheet> {
   MemberOverview? _picked;
   String? _toError;
   String? _bodyError;
+
+  /// Why the last send did not land. On the sheet, not in a snackbar: that
+  /// would sit behind it.
+  AppFailure? _failure;
 
   @override
   void initState() {
@@ -111,6 +119,7 @@ class _NewMessageSheetState extends ConsumerState<NewMessageSheet> {
   }
 
   Future<void> _send() async {
+    setState(() => _failure = null);
     final PhoneActionResult result = await ref
         .read(phoneActionsProvider.notifier)
         .sendNew(to: _picked?.phone ?? _to.text, body: _body.text);
@@ -132,7 +141,7 @@ class _NewMessageSheetState extends ConsumerState<NewMessageSheet> {
         });
       case PhoneActionFailed(:final failure):
         // Verbatim, and the sheet stays open with what was typed.
-        showFailureSnackBar(context, failure);
+        setState(() => _failure = failure);
     }
   }
 
@@ -153,87 +162,98 @@ class _NewMessageSheetState extends ConsumerState<NewMessageSheet> {
         : ref.watch(phoneRecipientSearchProvider(_term)).value ??
               const <MemberOverview>[];
 
-    return Padding(
-      // The keyboard's height, so the editor and Send stay above it.
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom,
-      ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(
-          Brand.spaceMd,
-          0,
-          Brand.spaceMd,
-          Brand.spaceMd,
+    return PopScope(
+      canPop: !sending,
+      child: Padding(
+        // The keyboard's height, so the editor and Send stay above it.
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text('New message', style: theme.textTheme.titleLarge),
-            const SizedBox(height: Brand.spaceXs),
-            Text(
-              'It is queued first, then sent.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: Brand.spaceMd),
-            TextField(
-              key: newMessageToKey,
-              controller: _to,
-              enabled: !sending,
-              keyboardType: TextInputType.phone,
-              autocorrect: false,
-              onChanged: _onToChanged,
-              decoration: InputDecoration(
-                labelText: 'To',
-                hintText: "98XXXXXXXX or a member's name",
-                errorText: _toError,
-              ),
-            ),
-            if (matches.isNotEmpty)
-              Card(
-                margin: const EdgeInsets.only(top: Brand.spaceXs),
-                child: Column(
-                  children: <Widget>[
-                    for (final MemberOverview member in matches)
-                      ListTile(
-                        dense: true,
-                        title: Text(
-                          member.fullName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: Text(member.phone),
-                        onTap: () => _pick(member),
-                      ),
-                  ],
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            Brand.spaceMd,
+            Brand.spaceLg,
+            Brand.spaceMd,
+            Brand.spaceMd,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text('New message', style: theme.textTheme.titleLarge),
+              const SizedBox(height: Brand.spaceXs),
+              Text(
+                'It is queued first, then sent.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-            const SizedBox(height: Brand.spaceMd),
-            TextField(
-              key: newMessageBodyKey,
-              controller: _body,
-              enabled: !sending,
-              minLines: 4,
-              maxLines: 8,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: InputDecoration(
-                labelText: 'Message',
-                alignLabelWithHint: true,
-                errorText: _bodyError ?? (tooLong ? kTooLongMessage : null),
+              const SizedBox(height: Brand.spaceMd),
+              TextField(
+                key: newMessageToKey,
+                controller: _to,
+                enabled: !sending,
+                keyboardType: TextInputType.phone,
+                autocorrect: false,
+                onChanged: _onToChanged,
+                decoration: InputDecoration(
+                  labelText: 'To',
+                  hintText: "98XXXXXXXX or a member's name",
+                  errorText: _toError,
+                ),
               ),
-            ),
-            const SizedBox(height: Brand.spaceXs),
-            SmsCounter(body: body),
-            const SizedBox(height: Brand.spaceMd),
-            FilledButton.icon(
-              key: newMessageSendKey,
-              onPressed: canSend ? _send : null,
-              icon: const Icon(Icons.send_outlined),
-              label: Text(sending ? 'Sending…' : 'Send'),
-            ),
-          ],
+              if (matches.isNotEmpty)
+                Card(
+                  margin: const EdgeInsets.only(top: Brand.spaceXs),
+                  child: Column(
+                    children: <Widget>[
+                      for (final MemberOverview member in matches)
+                        ListTile(
+                          dense: true,
+                          title: Text(
+                            member.fullName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: Text(member.phone),
+                          onTap: () => _pick(member),
+                        ),
+                    ],
+                  ),
+                ),
+              const SizedBox(height: Brand.spaceMd),
+              TextField(
+                key: newMessageBodyKey,
+                controller: _body,
+                enabled: !sending,
+                minLines: 4,
+                maxLines: 8,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: InputDecoration(
+                  labelText: 'Message',
+                  alignLabelWithHint: true,
+                  errorText: _bodyError ?? (tooLong ? kTooLongMessage : null),
+                ),
+              ),
+              const SizedBox(height: Brand.spaceXs),
+              SmsCounter(body: body),
+              const SizedBox(height: Brand.spaceMd),
+              if (_failure != null) ...<Widget>[
+                FailureView(failure: _failure!),
+                const SizedBox(height: Brand.spaceMd),
+              ],
+              FilledButton.icon(
+                key: newMessageSendKey,
+                onPressed: canSend ? _send : null,
+                icon: const Icon(Icons.send_outlined),
+                label: Text(sending ? 'Sending…' : 'Send'),
+              ),
+              TextButton(
+                onPressed: sending ? null : () => Navigator.of(context).pop(),
+                child: const Text('Cancel'),
+              ),
+            ],
+          ),
         ),
       ),
     );
