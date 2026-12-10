@@ -14,6 +14,8 @@ import 'package:logfitness_flutter/features/notifications/messages_screen.dart';
 import 'package:logfitness_flutter/features/settings/settings_screen.dart';
 import 'package:logfitness_flutter/features/payments/arrears_screen.dart';
 import 'package:logfitness_flutter/features/payments/collection_sheet_screen.dart';
+import 'package:logfitness_flutter/features/phone/inbox_screen.dart';
+import 'package:logfitness_flutter/features/phone/phone_unread_controller.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_log_screen.dart';
 
@@ -193,6 +195,23 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     },
     builder: _messagesScreen,
   ),
+  // The gym SIM as a phone: the SMS members text back, the calls nobody
+  // answered, the numbers that get no offers. It is not "Messages" above, which
+  // is what the gym *sent*; this is what came *in*, and the reply box. Drawer
+  // only, by ordering (declared after the bar's four), owner and manager only
+  // (`usePhone`). The badge is unread texts plus unseen calls, read when the
+  // menu opens -- see `phoneBadge`.
+  StaffDestination(
+    id: kPhoneDestinationId,
+    label: 'Phone',
+    icon: Icons.phone_outlined,
+    selectedIcon: Icons.phone,
+    group: StaffDestinationGroup.insight,
+    description: 'Texts and calls to the gym SIM',
+    requires: StaffCapability.usePhone,
+    badge: phoneBadge,
+    builder: _phoneScreen,
+  ),
   // Side menu only, by ordering: this is declared after the first four
   // destinations every role is offered, so it never takes a bar slot and
   // never becomes the shell's landing screen. The counter's phone is not the
@@ -253,6 +272,10 @@ Widget _reportsScreen() => const ArrearsScreen();
 /// The delivery log, sub-project H's screen. A top-level function rather than
 /// a closure so [staffDestinations] can stay `const`.
 Widget _messagesScreen() => const MessagesScreen();
+
+/// The SIM inbox, Task 5.3's screen. A top-level function rather than a
+/// closure so [staffDestinations] can stay `const`.
+Widget _phoneScreen() => const PhoneInboxScreen();
 
 /// How many destinations the bottom bar shows; every other destination is
 /// reached from the side menu, which lists all of them.

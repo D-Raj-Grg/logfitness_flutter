@@ -26,6 +26,8 @@ import 'package:logfitness_flutter/data/auth/auth_repository.dart';
 import 'package:logfitness_flutter/data/auth/current_staff.dart';
 import 'package:logfitness_flutter/data/members/member_list_query.dart';
 import 'package:logfitness_flutter/data/members/members_repository.dart';
+import 'package:logfitness_flutter/data/phone/phone_models.dart';
+import 'package:logfitness_flutter/data/phone/phone_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/auth/auth_controller.dart';
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
@@ -39,6 +41,8 @@ import 'package:logfitness_flutter/features/visitors/visitor_log_screen.dart';
 import 'package:logfitness_flutter/supabase/app_claims.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../phone/phone_fakes.dart';
 
 /// Every member throws except the two the shell actually calls, so an
 /// unexpected network read surfaces immediately instead of hanging.
@@ -149,6 +153,7 @@ Future<_FakeAuthRepository> _pumpShell(
   List<String> branchIds = const <String>['branch-1'],
   Map<String, String> branchNames = const <String, String>{},
   CurrentStaff? staff,
+  FakePhoneRepository? phone,
 }) async {
   _sizeTo(tester, size);
   final claims = _claimsFor(role, branchIds: branchIds);
@@ -171,6 +176,11 @@ Future<_FakeAuthRepository> _pumpShell(
         branchNamesProvider.overrideWithValue(branchNames),
         authRepositoryProvider.overrideWithValue(repository),
         membersRepositoryProvider.overrideWithValue(_FakeMembersRepository()),
+        // The Phone entry's badge reads unread counts whenever the menu is
+        // open, so a fake stands in or the read would go looking for a client.
+        phoneRepositoryProvider.overrideWithValue(
+          phone ?? FakePhoneRepository(),
+        ),
       ],
       child: MaterialApp(theme: appLightTheme, home: const StaffShell()),
     ),
@@ -282,6 +292,7 @@ void main() {
       'collection',
       'reports',
       'notifications',
+      'phone',
       'settings',
     });
   });
@@ -301,6 +312,7 @@ void main() {
       'collection',
       'reports',
       'notifications',
+      'phone',
       'settings',
     });
   });
@@ -432,8 +444,59 @@ void main() {
       'check-in',
       'reports',
       'notifications',
+      'phone',
       'settings',
     ]);
+  });
+
+  testWidgets('the Phone entry wears unread texts plus unseen calls', (
+    tester,
+  ) async {
+    final phone = FakePhoneRepository(
+      counts: const PhoneUnreadCounts(sms: 2, calls: 1),
+    );
+    await _pumpShell(tester, StaffRole.manager, phone: phone);
+    await _openMenu(tester);
+
+    final tile = find.byKey(staffDrawerItemKey('phone'));
+    expect(tile, findsOneWidget);
+    final badge = find.descendant(of: tile, matching: find.byType(Badge));
+    expect(badge, findsOneWidget);
+    expect(tester.widget<Badge>(badge).label, isA<Text>());
+    expect(
+      find.descendant(of: badge, matching: find.text('3')),
+      findsOneWidget,
+    );
+    // One round trip for both counts.
+    expect(phone.count('phoneUnreadCounts'), 1);
+  });
+
+  testWidgets('Phone is not read, or badged, for a role not offered it', (
+    tester,
+  ) async {
+    final phone = FakePhoneRepository(
+      counts: const PhoneUnreadCounts(sms: 2, calls: 1),
+    );
+    await _pumpShell(tester, StaffRole.frontDesk, phone: phone);
+    await _openMenu(tester);
+
+    expect(find.byKey(staffDrawerItemKey('phone')), findsNothing);
+    expect(phone.log, isEmpty);
+  });
+
+  testWidgets('the Phone inbox reads nothing until Phone is opened', (
+    tester,
+  ) async {
+    final phone = FakePhoneRepository();
+    await _pumpShell(tester, StaffRole.owner, phone: phone);
+
+    // Every destination is mounted at launch; the heavy conversation list is
+    // not read until the screen has been on show once.
+    expect(phone.count('phoneConversations'), 0);
+
+    await _chooseFromMenu(tester, 'phone');
+    expect(_activeDestination(tester), 'phone');
+    expect(phone.count('phoneConversations'), 1);
   });
 
   testWidgets('choosing an item closes the menu, then shows that screen', (
