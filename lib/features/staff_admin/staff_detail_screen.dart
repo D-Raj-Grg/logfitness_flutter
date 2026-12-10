@@ -244,12 +244,13 @@ class StaffRecordHeader extends ConsumerWidget {
     final ThemeData theme = Theme.of(context);
     final bool busy = ref.watch(staffAdminProvider);
     final bool isSelf = staff.id == actor.staffId;
+    final bool mayEditStaff = ref
+        .watch(staffCapabilitiesProvider)
+        .contains(StaffCapability.editStaff);
     // The console's `canEdit`: `staff.edit`, not yourself, and within the
     // role ceiling.
     final bool canEdit =
-        ref
-            .watch(staffCapabilitiesProvider)
-            .contains(StaffCapability.editStaff) &&
+        mayEditStaff &&
         !isSelf &&
         assignableRoles(actor.role).contains(staff.role);
 
@@ -309,15 +310,18 @@ class StaffRecordHeader extends ConsumerWidget {
                         : 'Reset password',
                   ),
                 ),
-              OutlinedButton(
-                key: const ValueKey<String>('staff-status-toggle'),
-                onPressed: busy ? null : () => _toggleStatus(context, ref),
-                child: Text(
-                  staff.status == StaffStatus.inactive
-                      ? 'Reactivate'
-                      : 'Deactivate',
+              // `staff.edit` too, but not the role ceiling: the action itself
+              // refuses that, as on the console.
+              if (mayEditStaff)
+                OutlinedButton(
+                  key: const ValueKey<String>('staff-status-toggle'),
+                  onPressed: busy ? null : () => _toggleStatus(context, ref),
+                  child: Text(
+                    staff.status == StaffStatus.inactive
+                        ? 'Reactivate'
+                        : 'Deactivate',
+                  ),
                 ),
-              ),
             ],
           ),
       ],

@@ -179,6 +179,7 @@ Future<void> _pump(
   List<StaffCard> cards = const <StaffCard>[],
   StaffAttendanceSummary? summary,
   List<StaffShift> shifts = const <StaffShift>[],
+  Set<StaffCapability>? capabilities,
 }) async {
   // Tall enough that the whole record, door card included, is laid out.
   tester.view
@@ -189,6 +190,8 @@ Future<void> _pump(
     ProviderScope(
       overrides: [
         staffRoleProvider.overrideWithValue(role),
+        if (capabilities != null)
+          staffCapabilitiesProvider.overrideWithValue(capabilities),
         staffDisplayProvider.overrideWith((ref) async => _me(role)),
         staffRepositoryProvider.overrideWithValue(_FakeStaffRepository(rows)),
         staffCardsRepositoryProvider.overrideWithValue(
@@ -268,6 +271,20 @@ void main() {
       findsNothing,
     );
     expect(find.byKey(const ValueKey<String>('staff-edit')), findsNothing);
+  });
+
+  testWidgets('without staff.edit there is no Deactivate', (tester) async {
+    await _pump(
+      tester,
+      const StaffDetailScreen(staffId: 'fd'),
+      role: StaffRole.manager,
+      rows: <StaffMember>[_staff('fd')],
+      capabilities: <StaffCapability>{StaffCapability.manageStaff},
+    );
+    expect(
+      find.byKey(const ValueKey<String>('staff-status-toggle')),
+      findsNothing,
+    );
   });
 
   testWidgets('a manager may toggle but not edit an owner', (tester) async {
