@@ -80,6 +80,23 @@ class OrgsRepository {
     });
   }
 
+  /// Does this gym record check-out? Off unless the owner turned it on -- no
+  /// stored value means off. Mirrors the console's `getTrackCheckOut`.
+  ///
+  /// Decides only what the desk is shown (the Check out button, the "In the
+  /// gym now" list, the Out and Duration columns): visits are recorded either
+  /// way. A row RLS hides reads as off, the same as an unset key.
+  Future<bool> getTrackCheckOut(String orgId) {
+    return guardFailures(() async {
+      final Map<String, dynamic>? row = await _client
+          .from(_table)
+          .select('settings')
+          .eq('id', orgId)
+          .maybeSingle();
+      return trackCheckOutFromSettings(row?['settings']);
+    });
+  }
+
   /// Public URL for a logo object. Built, not signed: the bucket is public so a
   /// URL cannot expire while a document is being printed.
   String? logoUrl(String? path) {
@@ -177,4 +194,19 @@ class OrgsRepository {
 @riverpod
 OrgsRepository orgsRepository(Ref ref) {
   return OrgsRepository(ref.watch(supabaseClientProvider));
+}
+
+/// Whether this gym records check-out, loaded once and shared by every
+/// attendance surface.
+///
+/// Resolves to off for a session with no org claim -- there is nothing to read,
+/// and off is what an unset key means. The Preferences save invalidates it, so
+/// a switch the owner just flipped is not read from a stale answer.
+@riverpod
+Future<bool> trackCheckOut(Ref ref) async {
+  final String? orgId = ref.watch(claimsProvider)?.orgId;
+  if (orgId == null) {
+    return false;
+  }
+  return ref.watch(orgsRepositoryProvider).getTrackCheckOut(orgId);
 }

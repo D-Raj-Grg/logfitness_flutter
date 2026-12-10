@@ -13,9 +13,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/attendance/attendance_rpc_results.dart';
 import 'package:logfitness_flutter/data/members/member_overview.dart';
+import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/features/attendance/check_in_controller.dart';
+import 'package:logfitness_flutter/features/attendance/in_gym_controller.dart';
+import 'package:logfitness_flutter/features/attendance/in_gym_now_section.dart';
 import 'package:logfitness_flutter/features/attendance/scan_check_in_screen.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/members/widgets/member_avatar.dart';
@@ -61,6 +64,10 @@ class _CheckInScreenState extends ConsumerState<CheckInScreen> {
   Widget build(BuildContext context) {
     final results = ref.watch(checkInSearchProvider);
     final busy = ref.watch(checkInControllerProvider);
+    // Whether this gym records check-out. Off until the setting is read, and
+    // off is what an unset key means: nobody is shown a roster that cannot be
+    // trusted, and the screen is today's screen.
+    final bool trackCheckOut = ref.watch(trackCheckOutProvider).value ?? false;
 
     final bool searching = _search.text.trim().isNotEmpty;
 
@@ -168,7 +175,19 @@ class _CheckInScreenState extends ConsumerState<CheckInScreen> {
                       },
                     ),
                   )
-                : _Recent(recent: _recent),
+                : _Recent(
+                    recent: _recent,
+                    trackCheckOut: trackCheckOut,
+                    onRefresh: () async {
+                      ref.invalidate(inGymNowProvider);
+                      try {
+                        await ref.read(inGymNowProvider.future);
+                      } catch (_) {
+                        // The roster shows its own failure, with its own
+                        // retry; a pull has nothing more to add.
+                      }
+                    },
+                  ),
           ),
         ],
       ),
@@ -487,18 +506,30 @@ class _MemberCard extends StatelessWidget {
   }
 }
 
-/// The desk's short memory, shown when the search box is empty.
+/// The desk's short memory, shown when the search box is empty -- and, for a
+/// gym that records check-out, who is in the gym now above it.
 class _Recent extends StatelessWidget {
-  const _Recent({required this.recent});
+  const _Recent({
+    required this.recent,
+    required this.trackCheckOut,
+    required this.onRefresh,
+  });
 
   final List<CheckInResult> recent;
+
+  /// Show "In the gym now". False is exactly the screen a gym with no exit
+  /// reader has always had.
+  final bool trackCheckOut;
+
+  /// Pull-to-refresh for the roster. Only wired when it is on screen.
+  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
 
-    if (recent.isEmpty) {
+    if (recent.isEmpty && !trackCheckOut) {
       return Padding(
         padding: const EdgeInsets.all(Brand.spaceXl),
         child: Column(
@@ -519,23 +550,27 @@ class _Recent extends StatelessWidget {
       );
     }
 
-    return ListView(
+    final Widget list = ListView(
+      // Short rosters still pull to refresh.
+      physics: trackCheckOut ? const AlwaysScrollableScrollPhysics() : null,
       padding: const EdgeInsets.only(bottom: 88),
       children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            Brand.spaceMd,
-            Brand.spaceSm,
-            Brand.spaceMd,
-            Brand.spaceXs,
-          ),
-          child: Text(
-            'Checked in this session',
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: scheme.onSurfaceVariant,
+        if (trackCheckOut) const InGymNowSection(),
+        if (recent.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              Brand.spaceMd,
+              Brand.spaceSm,
+              Brand.spaceMd,
+              Brand.spaceXs,
+            ),
+            child: Text(
+              'Checked in this session',
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
             ),
           ),
-        ),
         for (final CheckInResult r in recent)
           Builder(
             builder: (BuildContext context) {
@@ -602,6 +637,13 @@ class _Recent extends StatelessWidget {
           ),
       ],
     );
+
+    // Pull to refresh is the roster's way of catching up with a visit another
+    // desk or an exit reader closed; without the roster there is nothing to
+    // pull for, and the list is exactly today's.
+    return trackCheckOut
+        ? RefreshIndicator(onRefresh: onRefresh, child: list)
+        : list;
   }
 }
 

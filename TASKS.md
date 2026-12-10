@@ -708,6 +708,34 @@ Work is on branch `feat/v2`.
       app bar's subtitle now names the branch scope ("All my branches", a branch name) when
       there is more than one branch to choose from, followed by the role. The menu button
       carries a dot when a destination the bar is not showing has a count.
+- [x] **2.2 Check-out is a setting (`track_check_out`).** The owner's "Record when
+      members leave (check-out)" switch is in Preferences (label and help text
+      word for word from the console; `set_org_setting`, owner only). A missing
+      value is OFF, and only a stored `true` turns it on (`trackCheckOutFromSettings`,
+      `OrgsRepository.getTrackCheckOut`, `trackCheckOutProvider`; saving
+      Preferences re-reads it). The member profile's Attendance tab says "still
+      inside" (the console's Out/Duration "In the gym") only when the setting is
+      on, and the Check-in screen's "In the gym now" roster with its Check out
+      buttons (built in the same task, see the next item) appear only then.
+- [x] **Discovered (Task 2.2): the check-out surfaces the console gates did not exist
+      here; built, gated on `trackCheckOutProvider` (owner ruling 2026-12-10: full
+      parity).** The Check-in screen gains the console's "In the gym now": heading
+      and count, "Not yet checked out", and the roster newest first ("{code} · in
+      for 1 hr 15 min · since 06:30", "NPR 1,500 due"), each row with a Check out
+      button ("Saving..." while it runs; "They were already checked out." and any
+      database refusal show under that row). It reads `in_gym_now` through the new
+      `InGymRow` model (the RPC is not `attendance_detail`: `attendance_id`,
+      `minutes_in`; the old `inGymNow` decoded it as `AttendanceDetail`, which could
+      not have worked) and is scoped by `branchScopeProvider.effectiveBranchIds`.
+      Off: not shown and not even queried. Check out refuses with "Check-out is turned
+      off for this gym." when the setting is off, and re-reads the roster and the
+      member's visits. Pull to refresh, and a check-in (desk or scan) puts the person
+      on the list. The member Attendance tab shows "out HH:mm" and the stay
+      ("1 hr 15 min") on a closed visit, and "still inside" on an open one, when on.
+      The console has no Check out anywhere but this roster, so the member profile
+      has none. Not built: the console's "Latest check-ins" log table and its history
+      page (this app has no attendance log screen); when one is built it takes the
+      Out column from `trackCheckOutProvider` and `formatMinutesIn`.
 - [x] **Task 6.1 — Drop the member side of Gym Tross completely** (member-app TASKS
       "Gym Tross cleanup"). Deleted `lib/features/member/**`, the `/member` route,
       `current_member`, the member QR mint, and the member class-booking data layer;

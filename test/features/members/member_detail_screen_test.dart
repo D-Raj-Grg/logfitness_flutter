@@ -223,12 +223,18 @@ class _FakePaymentsRepository implements PaymentsRepository {
 }
 
 class _FakeOrgsRepository implements OrgsRepository {
-  _FakeOrgsRepository({this.freezeEnabled = true});
+  _FakeOrgsRepository({this.freezeEnabled = true, this.trackCheckOut = false});
 
   final bool freezeEnabled;
 
+  /// What the attendance tab reads the gym's check-out setting from.
+  final bool trackCheckOut;
+
   @override
   Future<bool> getFreezeEnabled(String orgId) async => freezeEnabled;
+
+  @override
+  Future<bool> getTrackCheckOut(String orgId) async => trackCheckOut;
 
   @override
   Never noSuchMethod(Invocation invocation) =>
@@ -260,17 +266,19 @@ class _FakeAttendanceRepository implements AttendanceRepository {
       throw UnimplementedError('${invocation.memberName} is not faked');
 }
 
-AttendanceDetail _visit({bool isOverride = false}) => AttendanceDetail(
-  id: 'a-1',
-  memberId: 'm-1',
-  orgId: 'org-1',
-  branchId: 'branch-1',
-  branchName: 'Thamel',
-  attendedOn: DateTime.utc(2026, 9, 9),
-  checkedInAt: DateTime.utc(2026, 9, 9, 0, 45),
-  isOverride: isOverride,
-  overrideReason: isOverride ? 'Manager waved through' : null,
-);
+AttendanceDetail _visit({bool isOverride = false, DateTime? checkedOutAt}) =>
+    AttendanceDetail(
+      id: 'a-1',
+      memberId: 'm-1',
+      orgId: 'org-1',
+      branchId: 'branch-1',
+      branchName: 'Thamel',
+      attendedOn: DateTime.utc(2026, 9, 9),
+      checkedInAt: DateTime.utc(2026, 9, 9, 0, 45),
+      checkedOutAt: checkedOutAt,
+      isOverride: isOverride,
+      overrideReason: isOverride ? 'Manager waved through' : null,
+    );
 
 List<dynamic> _overrides({
   required _FakeMembersRepository members,
@@ -279,6 +287,7 @@ List<dynamic> _overrides({
   _FakeAttendanceRepository? attendance,
   _FakeOrgsRepository? orgs,
   StaffRole role = StaffRole.frontDesk,
+  bool trackCheckOut = false,
 }) {
   final AppClaims claims = AppClaims(
     orgId: 'org-1',
@@ -298,7 +307,9 @@ List<dynamic> _overrides({
       attendance ?? _FakeAttendanceRepository(),
     ),
     branchesRepositoryProvider.overrideWithValue(_FakeBranchesRepository()),
-    orgsRepositoryProvider.overrideWithValue(orgs ?? _FakeOrgsRepository()),
+    orgsRepositoryProvider.overrideWithValue(
+      orgs ?? _FakeOrgsRepository(trackCheckOut: trackCheckOut),
+    ),
     claimsProvider.overrideWithValue(claims),
     principalProvider.overrideWithValue(
       AsyncValue<Principal>.data(Principal.staff(claims)),
@@ -664,6 +675,95 @@ void main() {
 
     // The row a manager looks for when a month's numbers do not add up.
     expect(find.byIcon(Icons.report_gmailerrorred_outlined), findsOneWidget);
+  });
+
+  group('a visit still open', () {
+    Future<void> openAttendance(
+      WidgetTester tester, {
+      required bool trackCheckOut,
+    }) async {
+      await _pump(
+        tester,
+        _overrides(
+          members: _FakeMembersRepository(),
+          attendance: _FakeAttendanceRepository(
+            rows: <AttendanceDetail>[_visit()],
+          ),
+          trackCheckOut: trackCheckOut,
+        ),
+      );
+      await tester.tap(find.text('Attendance'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('is marked "still inside" when the gym records check-out', (
+      WidgetTester tester,
+    ) async {
+      await openAttendance(tester, trackCheckOut: true);
+
+      expect(find.textContaining('still inside'), findsOneWidget);
+    });
+
+    testWidgets('is just a visit when the gym does not record check-out', (
+      WidgetTester tester,
+    ) async {
+      await openAttendance(tester, trackCheckOut: false);
+
+      // Without check-outs every visit looks open; saying so would tell the
+      // desk that everyone who ever came in is still in the building.
+      expect(find.textContaining('still inside'), findsNothing);
+      // The visit itself is still there, with its branch and time.
+      expect(find.text('09 Sep 2026'), findsOneWidget);
+      expect(find.textContaining('Thamel'), findsWidgets);
+    });
+  });
+
+  group('a visit that has ended', () {
+    Future<void> openAttendance(
+      WidgetTester tester, {
+      required bool trackCheckOut,
+    }) async {
+      await _pump(
+        tester,
+        _overrides(
+          members: _FakeMembersRepository(),
+          attendance: _FakeAttendanceRepository(
+            rows: <AttendanceDetail>[
+              // In at 00:45 UTC (06:30 in Kathmandu), out at 02:00 (07:45).
+              _visit(checkedOutAt: DateTime.utc(2026, 9, 9, 2)),
+            ],
+          ),
+          trackCheckOut: trackCheckOut,
+        ),
+      );
+      await tester.tap(find.text('Attendance'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('shows when they left and how long they stayed', (
+      WidgetTester tester,
+    ) async {
+      await openAttendance(tester, trackCheckOut: true);
+
+      // The console's Out and Duration columns, on the gym's own clock.
+      expect(
+        find.text('Thamel · 06:30 · out 07:45 · 1 hr 15 min'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('still inside'), findsNothing);
+    });
+
+    testWidgets('is just a visit when the gym does not record check-out', (
+      WidgetTester tester,
+    ) async {
+      await openAttendance(tester, trackCheckOut: false);
+
+      // A visit someone closed anyway (a card reader, an old setting) does not
+      // bring the Out and Duration columns back for a gym that hid them.
+      expect(find.text('Thamel · 06:30'), findsOneWidget);
+      expect(find.textContaining('out 07:45'), findsNothing);
+      expect(find.textContaining('1 hr 15 min'), findsNothing);
+    });
   });
 
   group('the freeze line on the Actions tab', () {
