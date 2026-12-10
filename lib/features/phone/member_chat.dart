@@ -61,6 +61,9 @@ final FutureProvider<bool> memberChatProvider =
       }
     });
 
+const String kOptOutUnknown =
+    'Could not check whether this member accepts messages. Try again.';
+
 /// What "Message" does for one member.
 enum MessageWay { chat, oneWay, none }
 
@@ -133,10 +136,24 @@ class _MemberMessageButtonState extends ConsumerState<MemberMessageButton> {
       );
       // `phone_send` does not check the opt-out, so it is checked before the
       // chat opens. The one-way sheet says why, or why it could not tell.
-      if (way == MessageWay.chat && !await _acceptsMessages()) {
-        way = MessageWay.oneWay;
+      if (way == MessageWay.chat) {
+        final bool? optOut = await _optOut();
+        if (!mounted) return;
+        if (optOut != false) {
+          way = _canSend ? MessageWay.oneWay : MessageWay.none;
+          if (way == MessageWay.none) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text(
+                    optOut == true ? kMemberOptOutBlocker : kOptOutUnknown,
+                  ),
+                ),
+              );
+          }
+        }
       }
-      if (!mounted) return;
       switch (way) {
         case MessageWay.chat:
           await openPhoneThread(
@@ -160,8 +177,8 @@ class _MemberMessageButtonState extends ConsumerState<MemberMessageButton> {
     }
   }
 
-  /// False for an opted-out member, and when that cannot be read.
-  Future<bool> _acceptsMessages() async {
+  /// Null when it cannot be read.
+  Future<bool?> _optOut() async {
     try {
       final MemberMessagePreview? preview = await ref
           .read(notificationsRepositoryProvider)
@@ -169,9 +186,9 @@ class _MemberMessageButtonState extends ConsumerState<MemberMessageButton> {
             widget.memberId,
             NotificationEvent.customMessage,
           );
-      return preview != null && !preview.optOut;
+      return preview?.optOut;
     } catch (_) {
-      return false;
+      return null;
     }
   }
 

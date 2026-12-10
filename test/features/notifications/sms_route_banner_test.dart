@@ -171,6 +171,23 @@ void main() {
       },
     );
 
+    testWidgets('a guessed route is not worded as fact', (
+      WidgetTester tester,
+    ) async {
+      await _pump(
+        tester,
+        status: () async => const SmsSendingStatus(
+          route: SmsRoute.sim,
+          routeGuessed: true,
+          canSend: false,
+          simConfigured: false,
+          simOffline: false,
+        ),
+      );
+
+      expect(find.byType(Text), findsNothing);
+    });
+
     testWidgets('an unknown org draws nothing', (WidgetTester tester) async {
       await _pump(tester, status: () async => null);
 

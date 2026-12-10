@@ -311,6 +311,28 @@ class SmsModemRepository {
       return row == null ? null : DeviceCommand.fromRow(row, kind: kind);
     });
   }
+
+  /// The newest test SMS the server still holds for [deviceId], if any. For a
+  /// screen opened, or a reply lost, while one may yet go out.
+  Future<DeviceCommand?> readPendingTestSms(String deviceId) {
+    return guardFailures(() async {
+      final Map<String, dynamic>? row = await _client
+          .from('device_commands')
+          .select(DeviceCommand.columns)
+          .eq('device_id', deviceId)
+          .eq('command', DeviceCommandKind.testSms.wire)
+          .inFilter('status', <String>[
+            DeviceCommandStatus.queued.name,
+            DeviceCommandStatus.picked.name,
+          ])
+          .order('created_at', ascending: false)
+          .limit(1)
+          .maybeSingle();
+      return row == null
+          ? null
+          : DeviceCommand.fromRow(row, kind: DeviceCommandKind.testSms);
+    });
+  }
 }
 
 final Provider<SmsModemRepository> smsModemRepositoryProvider =

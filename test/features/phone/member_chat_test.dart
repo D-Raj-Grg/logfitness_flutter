@@ -84,13 +84,17 @@ class _Preview implements NotificationsRepository {
 }
 
 /// Taps "Message" for an owner at a gym where chat is on.
-Future<void> _tapMessage(WidgetTester tester, _Preview repository) async {
+Future<void> _tapMessage(
+  WidgetTester tester,
+  _Preview repository, {
+  Set<StaffCapability>? capabilities,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       retry: (_, _) => null,
       overrides: [
         staffCapabilitiesProvider.overrideWithValue(
-          capabilitiesFor(StaffRole.owner),
+          capabilities ?? capabilitiesFor(StaffRole.owner),
         ),
         notificationsRepositoryProvider.overrideWithValue(repository),
         memberChatProvider.overrideWith((Ref ref) async => true),
@@ -109,6 +113,8 @@ Future<void> _tapMessage(WidgetTester tester, _Preview repository) async {
       ),
     ),
   );
+  // The button waits for the chat answer when it cannot send.
+  await tester.pumpAndSettle();
   await tester.tap(find.text('Message'));
   await tester.pumpAndSettle();
 }
@@ -195,6 +201,28 @@ void main() {
       await _tapMessage(tester, _Preview(fails: true));
       expect(find.byType(PhoneThreadScreen), findsNothing);
       expect(find.byType(MemberMessageSheet), findsOneWidget);
+    });
+
+    testWidgets('without the send permission the tap says why', (
+      WidgetTester tester,
+    ) async {
+      const Set<StaffCapability> phoneOnly = <StaffCapability>{
+        StaffCapability.usePhone,
+        StaffCapability.replyFromPhone,
+      };
+      await _tapMessage(
+        tester,
+        _Preview(optOut: true),
+        capabilities: phoneOnly,
+      );
+      expect(find.byType(MemberMessageSheet), findsNothing);
+      expect(find.byType(PhoneThreadScreen), findsNothing);
+      expect(find.text(kMemberOptOutBlocker), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _tapMessage(tester, _Preview(fails: true), capabilities: phoneOnly);
+      expect(find.byType(MemberMessageSheet), findsNothing);
+      expect(find.text(kOptOutUnknown), findsOneWidget);
     });
 
     testWidgets('anyone else still gets the chat', (WidgetTester tester) async {

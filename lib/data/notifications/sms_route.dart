@@ -283,7 +283,7 @@ class SmsSendingStatus {
   final SmsRoute route;
 
   /// `sms_route` could not be read and [route] is worked out from the rows.
-  /// Good enough for a hint, not to be shown or acted on as the setting.
+  /// Not to be shown or acted on as the setting.
   final bool routeGuessed;
 
   /// Whether an SMS queued now has something to go out on.

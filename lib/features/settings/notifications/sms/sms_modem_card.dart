@@ -54,6 +54,14 @@ class _SmsModemCardState extends ConsumerState<SmsModemCard> {
   bool _errorOpen = false;
 
   @override
+  void initState() {
+    super.initState();
+    // A test SMS queued before this screen was left can still go out.
+    _busy = true;
+    unawaited(_resume());
+  }
+
+  @override
   void dispose() {
     _poll?.cancel();
     super.dispose();
@@ -96,24 +104,56 @@ class _SmsModemCardState extends ConsumerState<SmsModemCard> {
           .queueDeviceCommand(widget.device.id, kind, to: to, body: body);
     } catch (error, stackTrace) {
       final AppFailure failure = mapError(error, stackTrace);
-      if (mounted) setState(() => _busy = false);
+      final bool mayHaveRun = smsWriteMayHaveRun(failure);
       smsToast(
         messenger,
-        smsWriteMayHaveRun(failure)
+        mayHaveRun
             ? '${kind.label}: no reply from the server, so it may have been '
                   'queued. Wait a minute before trying again.'
             : '${kind.label}: ${failure.message}',
       );
+      if (!mounted) return;
+      if (mayHaveRun && kind == DeviceCommandKind.testSms) {
+        await _resume();
+      } else {
+        setState(() => _busy = false);
+      }
       return;
     }
     smsToast(
       messenger,
       '${kind.label} queued. The device picks it up within a minute.',
     );
+    if (mounted) _follow(queued);
+  }
+
+  /// Follows the test SMS still pending on the server, else frees the actions.
+  Future<void> _resume() async {
+    DeviceCommand? pending;
+    try {
+      pending = await ref
+          .read(smsModemRepositoryProvider)
+          .readPendingTestSms(widget.device.id);
+    } catch (_) {
+      // Not knowing must not lock the SIM's actions for good.
+    }
     if (!mounted) return;
-    setState(() => _command = queued);
+    if (pending == null) {
+      setState(() => _busy = false);
+    } else {
+      _follow(pending);
+    }
+  }
+
+  /// Polls [command] until it is final, with the actions off meanwhile.
+  void _follow(DeviceCommand command) {
+    setState(() {
+      _busy = true;
+      _command = command;
+    });
     _attempts = 0;
     _queuedAt = ref.read(smsRouteClockProvider)();
+    _poll?.cancel();
     _poll = Timer.periodic(kSmsCommandPollInterval, (_) => _tick());
   }
 

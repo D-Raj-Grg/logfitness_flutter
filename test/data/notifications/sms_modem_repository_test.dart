@@ -157,6 +157,31 @@ void main() {
     expect(read!.status, DeviceCommandStatus.queued);
   });
 
+  test('the pending test SMS is the newest open one for the device', () async {
+    final _CannedHttp client = _CannedHttp(200, <Map<String, Object?>>[
+      <String, Object?>{
+        'id': 'c-9',
+        'status': 'queued',
+        'created_at': '2020-01-01T00:00:00Z',
+      },
+    ]);
+
+    final DeviceCommand? pending = await _repository(
+      client,
+    ).readPendingTestSms('d-1');
+
+    expect(pending!.id, 'c-9');
+    expect(pending.status, DeviceCommandStatus.queued);
+    final Uri url = client.requests.single.url;
+    expect(url.pathSegments.last, 'device_commands');
+    expect(url.queryParameters['device_id'], 'eq.d-1');
+    expect(url.queryParameters['command'], 'eq.test_sms');
+    expect(url.queryParameters['status'], contains('queued'));
+    expect(url.queryParameters['status'], contains('picked'));
+    expect(url.queryParameters['order'], startsWith('created_at.desc'));
+    expect(url.queryParameters['limit'], '1');
+  });
+
   test('a refusal keeps the database\'s sentence', () async {
     final SmsModemRepository repository = _repository(
       _CannedHttp(403, <String, Object?>{

@@ -3,11 +3,14 @@
 //
 // `Override` is not exported by flutter_riverpod 3.1.0, so the overrides list
 // stays an untyped literal.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/notifications/sms_modem_repository.dart';
 import 'package:logfitness_flutter/data/notifications/sms_route.dart';
+import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/notifications/sms_route_controllers.dart';
 import 'package:logfitness_flutter/features/settings/notifications/sms/sms_modem_card.dart';
 import 'package:logfitness_flutter/features/settings/notifications/sms/sms_sending_section.dart';
@@ -27,6 +30,17 @@ class _FakeModems implements SmsModemRepository {
   DeviceCommandStatus commandStatus = DeviceCommandStatus.done;
   int polls = 0;
   DateTime now = _now;
+
+  /// The test SMS the server still holds, and whether queueing loses its reply.
+  DeviceCommand? pending;
+  Completer<void>? pendingGate;
+  bool loseReply = false;
+
+  @override
+  Future<DeviceCommand?> readPendingTestSms(String deviceId) async {
+    await pendingGate?.future;
+    return pending;
+  }
 
   @override
   Future<List<SmsModemDevice>> listSmsModemDevices() async {
@@ -81,6 +95,14 @@ class _FakeModems implements SmsModemRepository {
     String? body,
   }) async {
     queued.add(kind);
+    if (loseReply) {
+      pending = DeviceCommand(
+        id: 'c-1',
+        kind: kind,
+        status: DeviceCommandStatus.queued,
+      );
+      throw const AppFailure(FailureKind.offline, 'Offline');
+    }
     return DeviceCommand(
       id: 'c-1',
       kind: kind,
@@ -109,6 +131,7 @@ class _FakeModems implements SmsModemRepository {
 
 Future<_FakeModems> _pump(
   WidgetTester tester, {
+  _FakeModems? fake,
   bool owner = true,
   bool canSend = true,
   bool routeGuessed = false,
@@ -118,7 +141,7 @@ Future<_FakeModems> _pump(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
 
-  final _FakeModems modems = _FakeModems();
+  final _FakeModems modems = fake ?? _FakeModems();
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -395,6 +418,59 @@ void main() {
     polls = modems.polls;
     await tester.pump(kSmsCommandSlowPollInterval);
     expect(modems.polls, polls);
+  });
+
+  testWidgets('coming back, a test SMS still waiting is picked up again', (
+    WidgetTester tester,
+  ) async {
+    final _FakeModems fake = _FakeModems()
+      ..commandStatus = DeviceCommandStatus.queued
+      ..pendingGate = Completer<void>()
+      ..pending = const DeviceCommand(
+        id: 'c-1',
+        kind: DeviceCommandKind.testSms,
+        status: DeviceCommandStatus.queued,
+      );
+    await _pump(tester, fake: fake);
+    PopupMenuButton<DeviceCommandKind> menu() =>
+        tester.widget(_key('sms-actions-d-1'));
+    expect(menu().enabled, isFalse, reason: 'not asked yet');
+
+    fake.pendingGate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Test SMS · Waiting for the device'), findsOneWidget);
+    expect(menu().enabled, isFalse);
+
+    fake.commandStatus = DeviceCommandStatus.done;
+    await tester.pump(kSmsCommandPollInterval);
+    await tester.pumpAndSettle();
+    expect(find.text('Test SMS · Done'), findsOneWidget);
+    expect(menu().enabled, isTrue);
+  });
+
+  testWidgets('a lost reply follows the test SMS that did get queued', (
+    WidgetTester tester,
+  ) async {
+    final _FakeModems modems = await _pump(tester);
+    modems
+      ..commandStatus = DeviceCommandStatus.queued
+      ..loseReply = true;
+    await tester.tap(_key('sms-actions-d-1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Send test SMS'));
+    await tester.pumpAndSettle();
+    await tester.enterText(_key('sms-test-to'), '9812345678');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Send test'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Test SMS · Waiting for the device'), findsOneWidget);
+    expect(
+      tester
+          .widget<PopupMenuButton<DeviceCommandKind>>(_key('sms-actions-d-1'))
+          .enabled,
+      isFalse,
+    );
   });
 
   testWidgets('restarting the device asks first', (WidgetTester tester) async {

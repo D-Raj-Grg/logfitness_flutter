@@ -170,6 +170,7 @@ class _DeviceCardState extends ConsumerState<DeviceCard> {
         if (key == null) {
           // No key: the modem was on already, perhaps from a call whose reply
           // was lost, and then the board still holds the old one.
+          if (!around.navigator.mounted) return;
           unawaited(
             showDialog<void>(
               context: around.navigator.context,

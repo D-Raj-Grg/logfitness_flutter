@@ -43,7 +43,8 @@ class SmsRouteBanner extends ConsumerWidget {
     // Loading and failed both draw nothing: the banner is a hint, and it must
     // never take the page down (the console's own words).
     final SmsSendingStatus? status = ref.watch(smsSendingStatusProvider).value;
-    if (status == null) return const SizedBox.shrink();
+    // A guessed route would be worded here as the owner's choice.
+    if (status == null || status.routeGuessed) return const SizedBox.shrink();
 
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
