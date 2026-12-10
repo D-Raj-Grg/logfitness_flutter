@@ -19,9 +19,9 @@
 // THE ROW MENU NEVER OFFERS "SEND AGAIN" ON A PIN TEXT. Forgot PIN and the app
 // invites scrub their PIN once final, so `retry_notification` refuses them with
 // "A PIN text cannot be sent again." The menu says that sentence instead, and
-// offers "Send new PIN" / "Send new invite" only when the host passes
-// [NotificationLogScreen.onSendNewPin] -- the RPC behind those is wired by a
-// later task, and until then there is no button to press.
+// offers "Send new PIN" / "Send new invite" when the host passes
+// [NotificationLogScreen.onSendNewPin]. `MessagesScreen` does, opening the
+// member's PIN sheet or the invite sheet.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -42,17 +42,15 @@ import 'package:logfitness_flutter/features/notifications/widgets/notification_t
 import 'package:logfitness_flutter/features/notifications/widgets/sms_route_banner.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
-/// Makes a new PIN and sends it, for a PIN text that did not go out.
+/// Makes a new PIN and sends it, for a PIN text that did not go out: "Send new
+/// PIN" / "Send new invite".
 ///
-/// **The hook for "Send new PIN" / "Send new invite".** Null today, so the row
-/// menu offers neither -- what it does offer on such a row is the reason
-/// ("A PIN text cannot be sent again..."). The task that wires the RPC passes
-/// one in from `MessagesScreen`; it returns the same sealed result the other two
-/// row actions do, so the snackbar for success and refusal is already here, and
-/// it is responsible for refreshing the log (`NotificationActions` does that
-/// for its own writes).
+/// A result is shown on a snackbar like the other two row actions'. Null means
+/// the host has already said what there was to say (it opened a sheet that
+/// reports for itself). The host is responsible for refreshing the log
+/// (`NotificationActions` does that for its own writes).
 typedef SendNewPinCallback =
-    Future<NotificationActionResult> Function(NotificationMessage message);
+    Future<NotificationActionResult?> Function(NotificationMessage message);
 
 class NotificationLogScreen extends ConsumerStatefulWidget {
   const NotificationLogScreen({this.onSendNewPin, super.key});
@@ -208,6 +206,7 @@ class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen> {
                 // is what a pull is for -- so the banner is asked again too,
                 // but not awaited: it must not hold the spinner.
                 ref
+                  ..invalidate(notificationStatusCountsProvider)
                   ..invalidate(smsSendingStatusProvider)
                   ..invalidate(smsModemDevicesProvider);
                 return ref.read(notificationLogProvider.notifier).refresh();
@@ -657,7 +656,7 @@ class _RowActions extends ConsumerWidget {
       notificationActionsProvider.notifier,
     );
     final SendNewPinCallback? sendNewPin = onSendNewPin;
-    final NotificationActionResult result;
+    final NotificationActionResult? result;
     if (action == _retry) {
       result = await actions.retry(message.id);
     } else if (action == _newPin && sendNewPin != null) {
@@ -668,7 +667,7 @@ class _RowActions extends ConsumerWidget {
       return;
     }
 
-    if (!context.mounted) return;
+    if (result == null || !context.mounted) return;
 
     switch (result) {
       case NotificationActionSucceeded(message: final String said):

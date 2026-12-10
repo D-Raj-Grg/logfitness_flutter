@@ -19,10 +19,6 @@ import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 /// Longest custom invite text the RPC accepts (`app_invite_render`).
 const int kAppInviteCustomMax = 480;
 
-/// Console copy for a custom text over [kAppInviteCustomMax].
-const String kAppInviteCustomTooLong =
-    'The invite text is too long (480 characters at most).';
-
 /// Shown when the wording fails [appInvitePinOk]. Verbatim from the console.
 const String kAppInvitePinMessage =
     'The invite must include {{pin}} on its own, with a space or punctuation '

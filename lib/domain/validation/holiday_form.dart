@@ -7,10 +7,6 @@
 /// `org_holidays_name_check`: 1 to 80 characters once trimmed.
 const int kMaxHolidayNameLength = 80;
 
-/// The earliest and latest date `add_org_holiday` accepts.
-final DateTime kEarliestHoliday = DateTime.utc(2000, 1, 1);
-final DateTime kLatestHoliday = DateTime.utc(2100, 12, 31);
-
 enum HolidayField { date, name }
 
 class HolidayValidation {

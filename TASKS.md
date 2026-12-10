@@ -868,8 +868,8 @@ Work is on branch `feat/v2`.
       A thread (`thread_screen.dart`) is marked read when opened, shows delivery state per
       message, STOP / START notes, and a reply box; a number that is not a Nepali mobile says
       it cannot be answered. The menu badge is unread texts plus unseen calls
-      (`phoneBadge`), read at launch and again on moving to another screen or returning to
-      the app (no background timer); the screen polls every 45 s only while Phone
+      (`phoneBadge`), read at launch and kept current by the shared badge refresh
+      (see the wiring task below); the screen polls every 45 s only while Phone
       is on screen, the app is in the foreground and nothing is pushed over it, and is not
       built until Phone has been opened once (the shell mounts every destination at launch).
       Send copy is the console's: "Enter a Nepali mobile number (98XXXXXXXX)", "Write a
@@ -945,13 +945,11 @@ Work is on branch `feat/v2`.
       (`pin_reset`, `app_invite*`) is never offered "Send again" -- the row menu
       says "A PIN text cannot be sent again. Send the member a new PIN instead."
       and offers "Send new PIN" / "Send new invite" only once a host passes
-      `NotificationLogScreen.onSendNewPin` (**the hook; unwired until a later task
-      builds the RPC behind it**). Owner-only read-only route banner
+      `NotificationLogScreen.onSendNewPin` (wired by the wiring task below). Owner-only read-only route banner
       (`SmsRouteBanner`, from `sms_route` + `org_can_send`) above the log; reusable
       on the announcements tab, which is not wired here. Also fixes
       `NotificationRule.isImmediate`, which left out `membership_renewed` (the
-      console lists five). Not done: the console's "Via" filter, and the log does not
-      show queued PIN texts (`pin_messages_waiting`) the way the console merges them in.
+      console lists five). Not done: the console's "Via" filter.
 - [x] **Task 4.1 — Renewal requests.** A "Requests" destination (Front desk group,
       side menu only, desk and up via `handleMemberRequests`) lists pending
       `renewal_requests` with the member's `member_overview` slice, as the console's
@@ -981,10 +979,8 @@ Work is on branch `feat/v2`.
       Dismiss (`handle_pin_reset_request`). The badge is renewals + PIN resets, each
       count failing to 0 on its own. A new PIN from the profile sheet refreshes the
       list and badge (it closes the request in the database).
-- [ ] **Discovered (Task 4.3):** wire the Task 2.5 delivery-log "Send new PIN" row action
-      to `showMemberPinSheet` once 2.5 and 4.3 are both on `feat/v2` (2.5 was not in the
-      4.3 worktree). `pin_messages_waiting` (console `lib/db/notifications.ts`) belongs
-      with the notifications repository / delivery log, not the requests repository.
+- [x] **Discovered (Task 4.3):** wire the Task 2.5 delivery-log "Send new PIN" row action
+      and merge `pin_messages_waiting` into the log (done by the wiring task below).
 - [x] **Tasks 4.1–4.3 fix round 1.** The PIN sheet is not draggable (a drag popped the
       reveal past `PopScope`) and cannot be dismissed while an action is in flight; a
       generate response without a PIN is a failure. Badge counts refresh through one
@@ -1031,6 +1027,22 @@ Work is on branch `feat/v2`.
       not a per-day breakdown) is unused. Pre-existing and left: `memberAttendanceProvider` /
       `listForMember` are now unused by any screen. Console's `/check-in/history` takes any staff
       role; here it follows Check-in (front desk and up) because a trainer's shell is classes only.
+
+- [x] **Wiring between the merged 2.0 tasks.** The delivery log's "Send new PIN" opens
+      the member's PIN sheet and "Send new invite" opens the invite sheet on the failed
+      row's link and channel (`MessagesScreen`). Queued app invites and Forgot PIN texts
+      (`pin_messages_waiting`, PIN masked) are merged into the log by time and into the
+      Waiting count, under the log's filters; if that read fails the log shows the table
+      rows only. Pull-to-refresh now re-reads the counts too. The Phone unread badge uses
+      the shared `StaffBadgeRefresher` (menu open, resume, 2-minute poll) and the inbox's
+      own off-screen refresh is gone. Three never-used constants deleted.
+- [ ] **Discovered (wiring task):** `staff_shell_test.dart` "the Phone dot and badge follow
+      the count" still expects the old refresh path (a re-read on changing screen, no
+      timer) and needs rewriting in the testing pass.
+- [ ] **Discovered (wiring task):** `member_lookup_panel.dart` / `member_lookup_controller.dart`
+      (and the controller's test) have no caller; they were already orphaned on `main`.
+- [ ] **Discovered (wiring task):** remove `memberAttendanceProvider` if Task 2.3 leaves it
+      without a caller (2.3 was not merged at the time of the wiring task).
 
 ## Open questions
 

@@ -198,6 +198,7 @@ org_notification_locale              notification_has_credential
 set_notification_credential          clear_notification_credential
 request_notification_gateway_balance read_notification_gateway_balance
 sms_route(p_org_id)                  org_can_send(p_org_id, p_channel)
+pin_messages_waiting(p_branch_ids default null)
 
 announcement_audience_count          send_announcement
 send_announcement_test               cancel_announcement

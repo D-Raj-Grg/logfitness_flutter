@@ -143,6 +143,26 @@ class NotificationsRepository {
     });
   }
 
+  /// App invites and Forgot PIN texts still queued or sending, PIN masked by
+  /// the database. RLS hides these rows from the log until they are final
+  /// (the body holds the PIN), so without this a bulk invite looks as if
+  /// nothing happened. Org and branch scope are the RPC's own.
+  Future<List<NotificationMessage>> listPinMessagesWaiting(
+    List<String>? branchIds,
+  ) async {
+    return guardFailures(() async {
+      final List<dynamic> rows = await _client.rpc<List<dynamic>>(
+        'pin_messages_waiting',
+        params: rpcParams(<String, dynamic>{'p_branch_ids': branchIds}),
+      );
+
+      return rows
+          .cast<Map<String, dynamic>>()
+          .map(pinWaitingAsRow)
+          .toList(growable: false);
+    });
+  }
+
   // ------------------------------------------------------------------
   // gateways -- owner only, and the refusal comes from RLS
   // ------------------------------------------------------------------

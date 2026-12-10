@@ -112,7 +112,7 @@ final class NotificationLogProvider
   NotificationLog create() => NotificationLog();
 }
 
-String _$notificationLogHash() => r'c6fff15ec782c2c2b9ac6076399279f72e317f4a';
+String _$notificationLogHash() => r'0fd98eeb2cae4c8baa79e74dcff84309a5c2281c';
 
 abstract class _$NotificationLog extends $AsyncNotifier<NotificationLogState> {
   FutureOr<NotificationLogState> build();
@@ -197,4 +197,4 @@ final class NotificationStatusCountsProvider
 }
 
 String _$notificationStatusCountsHash() =>
-    r'f31e6ff1195a64a421244aa404af5e9879b21dc6';
+    r'0090aab7e1d4e1769f77e9a4b9093309ebeda629';
