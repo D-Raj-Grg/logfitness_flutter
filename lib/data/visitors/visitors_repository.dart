@@ -14,9 +14,12 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:logfitness_flutter/data/repository_guard.dart';
 import 'package:logfitness_flutter/data/visitors/visitor.dart';
+import 'package:logfitness_flutter/data/visitors/visitor_booking.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/domain/format/msisdn.dart';
 import 'package:logfitness_flutter/domain/format/plain_date.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 
@@ -54,6 +57,7 @@ class VisitorListFilter {
     this.branchIds,
     this.status,
     this.kind,
+    this.source,
     this.query,
     this.visitedFrom,
     this.visitedTo,
@@ -68,6 +72,13 @@ class VisitorListFilter {
 
   final VisitorStatusFilter? status;
   final VisitorKind? kind;
+
+  /// [kVisitorSourceApp] = bookings made in the members' app, or `null` for
+  /// every source. Mirrors `source?: 'app'` in the console.
+  ///
+  /// They are listed soonest day first: the desk is looking ahead at who is
+  /// coming, not back at who came.
+  final String? source;
 
   /// Free text over name and phone.
   final String? query;
@@ -131,6 +142,39 @@ String? visitorSearchFilter(String? term) {
     return null;
   }
   return 'full_name.ilike.%$escaped%,phone.ilike.$escaped%';
+}
+
+/// One column of the log's sort.
+typedef VisitorSortKey = ({String column, bool ascending, bool nullsFirst});
+
+/// The log's sort, newest visit first -- or, under the app filter, who is still
+/// to come first.
+///
+/// The last key is `id` either way, and that is what makes paging safe: rows
+/// written in one transaction share `created_at`, and without a unique final
+/// sort key a row can land on two pages while another lands on none.
+///
+/// Under the app filter an un-arrived booking has a null `arrived_at`, and
+/// nulls lead a descending sort, so the waiting rows come first, soonest day
+/// first; then the ones who did arrive, latest arrival first. Old no-shows
+/// still sort by their day among the waiting rows, which is the desk's cue to
+/// clear them. Mirrors the `source === 'app'` branch of `listVisitors` in the
+/// console. A pure list rather than a builder chain so the order can be tested
+/// without a client.
+List<VisitorSortKey> visitorSortKeys({required String? source}) {
+  if (source == kVisitorSourceApp) {
+    return const <VisitorSortKey>[
+      (column: 'arrived_at', ascending: false, nullsFirst: true),
+      (column: 'visited_on', ascending: true, nullsFirst: false),
+      (column: 'created_at', ascending: true, nullsFirst: false),
+      (column: 'id', ascending: true, nullsFirst: false),
+    ];
+  }
+  return const <VisitorSortKey>[
+    (column: 'visited_on', ascending: false, nullsFirst: false),
+    (column: 'created_at', ascending: false, nullsFirst: false),
+    (column: 'id', ascending: false, nullsFirst: false),
+  ];
 }
 
 /// The row a walk-in insert sends.
@@ -224,6 +268,34 @@ Map<String, dynamic> visitorUpdateValues({
   return values;
 }
 
+/// How [VisitorsRepository.markVisitorArrived] reports a failure.
+///
+/// `mark_visitor_arrived` raises sentences written for a person, and the
+/// console shows the database's own `message` for every one of them. Two arrive
+/// as `check_violation` -- "Only a visit booked in the app can be marked
+/// arrived" and "That visitor has already been marked arrived", the latter a
+/// double tap from two desks -- and [mapError] already passes those through
+/// as they are written.
+///
+/// The third, "You cannot change a visitor logged at another branch", arrives
+/// as `42501`, and [mapError] replaces every `42501` with one generic refusal.
+/// Here the sentence is the answer, so it is kept: still a
+/// [FailureKind.refused] -- the screen styles it as a refusal and offers no
+/// retry -- carrying the database's own words.
+AppFailure markVisitorArrivedFailure(Object error, [StackTrace? stackTrace]) {
+  if (error is PostgrestException &&
+      error.code == '42501' &&
+      error.message.trim().isNotEmpty) {
+    return AppFailure(
+      FailureKind.refused,
+      error.message,
+      cause: error,
+      code: error.code,
+    );
+  }
+  return mapError(error, stackTrace);
+}
+
 /// Reads and writes `public.visitors`.
 ///
 /// **RLS is the tenant boundary, not this class.** Read is org-wide by policy
@@ -246,6 +318,9 @@ class VisitorsRepository {
   final SupabaseClient _client;
 
   static const _table = 'visitors';
+
+  /// Numbers per hint lookup: each one is a `phone.ilike` clause in a URL.
+  static const _hintChunk = 20;
 
   /// The log, newest visit first.
   ///
@@ -274,6 +349,11 @@ class VisitorsRepository {
         request = request.eq('kind', kind.toDb());
       }
 
+      final source = filter.source;
+      if (source != null) {
+        request = request.eq('source', source);
+      }
+
       final visitedFrom = filter.visitedFrom;
       if (visitedFrom != null) {
         request = request.gte('visited_on', plainDateToWire(visitedFrom));
@@ -289,13 +369,15 @@ class VisitorsRepository {
       }
 
       final from = (filter.page - 1) * filter.pageSize;
-      final response = await request
-          .order('visited_on', ascending: false)
-          .order('created_at', ascending: false)
-          // The last tiebreak is what makes paging safe: rows written in one
-          // transaction share created_at, and without a unique final sort key
-          // a row can land on two pages while another lands on none.
-          .order('id', ascending: false)
+      PostgrestTransformBuilder<PostgrestList> ordered = request;
+      for (final key in visitorSortKeys(source: source)) {
+        ordered = ordered.order(
+          key.column,
+          ascending: key.ascending,
+          nullsFirst: key.nullsFirst,
+        );
+      }
+      final response = await ordered
           .range(from, from + filter.pageSize - 1)
           .count(CountOption.exact);
 
@@ -453,6 +535,119 @@ class VisitorsRepository {
       );
     } catch (error, stackTrace) {
       throw mapError(error, stackTrace);
+    }
+  }
+
+  /// How many app bookings nobody has acted on yet -- the Visitors badge:
+  /// `source = 'app' and status = 'new'` ("not yet actioned"). Mirrors
+  /// `countNewAppBookings` in the console.
+  ///
+  /// [branchIds] is the shell's branch scope (`null` = every branch RLS
+  /// allows), so the count agrees with the list it points at. A head-only
+  /// count: it moves no rows.
+  Future<int> countNewAppBookings([List<String>? branchIds]) {
+    return guardFailures(() async {
+      var request = _client
+          .from(_table)
+          .count(CountOption.exact)
+          .eq('source', kVisitorSourceApp)
+          .eq('status', VisitorStatus.isNew.toDb());
+      if (branchIds != null) {
+        request = request.inFilter('branch_id', branchIds);
+      }
+      return request;
+    });
+  }
+
+  /// The desk taps Arrived when someone who booked in the app walks in.
+  ///
+  /// The RPC dates the visit today, moves `new` to `contacted` and sends the
+  /// welcome SMS if the gym's rule is on -- the first text this person ever
+  /// gets. It refuses anything but an app booking not yet marked arrived, in a
+  /// sentence worth showing; see [markVisitorArrivedFailure] for how each one
+  /// reaches the screen.
+  Future<void> markVisitorArrived(String visitorId) async {
+    try {
+      await _client.rpc<void>(
+        'mark_visitor_arrived',
+        params: <String, dynamic>{'p_visitor_id': visitorId},
+      );
+    } catch (error, stackTrace) {
+      Error.throwWithStackTrace(
+        markVisitorArrivedFailure(error, stackTrace),
+        stackTrace,
+      );
+    }
+  }
+
+  /// Hints for the app bookings in [rows], keyed by visitor id (other rows get
+  /// no entry). Mirrors `listAppBookingHints` in the console.
+  ///
+  /// Both lookups run as the signed-in staff member, so RLS decides what they
+  /// may see: a member of another branch the caller cannot read is no hint.
+  /// The database narrows with a loose pattern per number, then [appBookingHints]
+  /// normalises each candidate and compares exactly.
+  ///
+  /// **The one place in this class that swallows an error, on purpose** -- the
+  /// console does the same and says why: a failed lookup returns no hints
+  /// rather than taking the visitor list down. They are a courtesy; the list is
+  /// the work, and the list's own query reports a refusal or an expired
+  /// session loudly. Nothing a person acts on is decided from a hint.
+  Future<Map<String, AppBookingHint>> listAppBookingHints(
+    List<Visitor> rows,
+  ) async {
+    final phones = <String>{
+      for (final row in rows)
+        if (row.isAppBooking) ?normaliseMsisdn(row.phone),
+    }.toList(growable: false);
+    if (phones.isEmpty) {
+      return const <String, AppBookingHint>{};
+    }
+
+    try {
+      final lookups = <Future<(List<dynamic>, List<dynamic>)>>[];
+      for (var at = 0; at < phones.length; at += _hintChunk) {
+        final filter = phones
+            .skip(at)
+            .take(_hintChunk)
+            .map((phone) => 'phone.ilike.${looseMsisdnPattern(phone)}')
+            .join(',');
+        lookups.add(
+          (
+            _client.from('members').select('id, member_code, phone').or(filter),
+            _client
+                .from(_table)
+                .select('id, phone, created_at, source, arrived_at')
+                .or(filter),
+          ).wait,
+        );
+      }
+
+      final members = <HintMemberRow>[];
+      final others = <HintVisitorRow>[];
+      for (final (memberRows, visitorRows) in await Future.wait(lookups)) {
+        for (final row in memberRows.cast<Map<String, dynamic>>()) {
+          members.add((
+            id: row['id'] as String,
+            memberCode: row['member_code'] as String,
+            phone: row['phone'] as String,
+          ));
+        }
+        for (final row in visitorRows.cast<Map<String, dynamic>>()) {
+          final arrivedAt = row['arrived_at'] as String?;
+          others.add((
+            id: row['id'] as String,
+            phone: row['phone'] as String,
+            createdAt: DateTime.parse(row['created_at'] as String),
+            source: row['source'] as String,
+            arrivedAt: arrivedAt == null ? null : DateTime.parse(arrivedAt),
+          ));
+        }
+      }
+
+      return appBookingHints(rows: rows, members: members, others: others);
+    } catch (_) {
+      return const <String, AppBookingHint>{};
     }
   }
 }
