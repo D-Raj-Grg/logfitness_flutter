@@ -182,7 +182,11 @@ void main() {
     final ProviderContainer container = ProviderScope.containerOf(
       tester.element(find.byType(PreferencesScreen)),
     );
-    // A member profile has already read it once and keeps the answer.
+    // A member profile has already read it once and keeps the answer. The
+    // listener is what keeps the auto-dispose provider cached, as the mounted
+    // screens do; without it the provider is gone by the time the save
+    // finishes and the last read builds a fresh one, whatever the save did.
+    container.listen<AsyncValue<bool>>(trackCheckOutProvider, (_, _) {});
     expect(await container.read(trackCheckOutProvider.future), isFalse);
 
     await tester.ensureVisible(find.byKey(_checkOutSwitch));
