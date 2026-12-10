@@ -389,6 +389,10 @@ Shipped by sub-projects C, D and E; ticked 2026-09-11 against the code.
 
 <!-- Format: - [ ] **YYYY-MM-DD** What was found and what to do about it -->
 
+- [ ] **2026-12-10** `AsyncValueView` still spins through Riverpod's automatic retries (about
+      40 s) before showing a refusal; `AsyncListView` now shows it at once. Give it the same
+      `retrying` rule, or turn retry off for refusals app-wide.
+
 - [x] **2026-12-10** Polish pass on Members, Visitors, Check-in, Collection, Reports and the
       shell (`features/common/motion.dart`, `skeleton.dart`, `list_kit.dart`). `flutter analyze`
       clean; **tests not run and nothing seen on a device**.

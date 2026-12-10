@@ -199,7 +199,9 @@ class AsyncListView<T> extends StatelessWidget {
         value.isLoading && !value.hasError && rows != null && !isEmpty(rows);
     final _Phase phase = keep
         ? _Phase.data
-        : value.isLoading
+        // A failed read Riverpod is retrying on its own is "loading" with an
+        // error: say the failure now, not after the last attempt.
+        : value.isLoading && !value.retrying
         ? _Phase.loading
         : value.hasError
         ? _Phase.failed
