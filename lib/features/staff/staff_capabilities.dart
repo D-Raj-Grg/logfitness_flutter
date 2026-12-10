@@ -89,9 +89,14 @@ enum StaffCapability {
   /// standing there when a member asks for a card, or hands one back.
   manageCards,
 
-  // --- manager (PLANNING.md §4, `manager` row) ----------------------------
-  /// Editing a member record, archiving, restoring.
+  /// `archive_member` / `restore_member` -- `members.edit`.
+  ///
+  /// Front desk and up where the gym role carries the key (owner decision
+  /// 2026-12-10), as on the console. Both RPCs are `security invoker`, so RLS
+  /// admits `jwt_can_serve_members()` at the member's home branch.
   manageMembers,
+
+  // --- manager (PLANNING.md §4, `manager` row) ----------------------------
 
   /// `freeze_membership` / `unfreeze_membership` -- `memberships.freeze`.
   ///
@@ -403,7 +408,6 @@ const Set<StaffCapability> _frontDesk = <StaffCapability>{
   StaffCapability.renewMembership,
   StaffCapability.viewTodaysCollection,
   StaffCapability.lookUpMember,
-  StaffCapability.recordDeparture,
   StaffCapability.sendMemberMessage,
   StaffCapability.sendAnnouncement,
   StaffCapability.manageCards,
@@ -425,16 +429,16 @@ const Set<StaffCapability> _frontDesk = <StaffCapability>{
 /// they are unknown: a gym may well have unticked these for the desk, and the
 /// button would be one the server refuses.
 const Set<StaffCapability> _needsKnownPermissions = <StaffCapability>{
+  StaffCapability.recordDeparture,
+  StaffCapability.manageMembers,
   StaffCapability.freezeMembership,
   StaffCapability.cancelMembership,
   StaffCapability.refundPayment,
 };
 
-/// "Everything front desk can do, plus member management, freezes,
-/// cancellations, refunds, and branch reports."
+/// Everything front desk can do, plus branch reports, settings and staff.
 const Set<StaffCapability> _manager = <StaffCapability>{
   ..._frontDesk,
-  StaffCapability.manageMembers,
   StaffCapability.viewBranchReports,
   StaffCapability.viewNotificationLog,
   StaffCapability.managePlans,

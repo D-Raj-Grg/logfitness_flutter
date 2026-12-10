@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/members/member.dart';
 import 'package:logfitness_flutter/data/members/member_card.dart';
+import 'package:logfitness_flutter/data/staff/permission_key.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/members/member_admin_panel.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
@@ -36,6 +37,8 @@ Future<void> _pump(
   WidgetTester tester, {
   int? cardNo,
   bool holdsCard = true,
+  Set<StaffCapability>? capabilities,
+  Set<String> writableBranchIds = const <String>{'branch-1'},
 }) async {
   usePhone(tester);
   await tester.pumpWidget(
@@ -45,7 +48,8 @@ Future<void> _pump(
             ? <String, MemberCard>{'m-7': _live}
             : const <String, MemberCard>{},
       ),
-      capabilities: capabilitiesFor(StaffRole.frontDesk),
+      capabilities: capabilities ?? capabilitiesFor(StaffRole.frontDesk),
+      writableBranchIds: writableBranchIds,
       child: SingleChildScrollView(
         child: MemberAdminPanel(member: _member, cardNo: cardNo),
       ),
@@ -55,6 +59,36 @@ Future<void> _pump(
 }
 
 void main() {
+  const Key archive = ValueKey<String>('member-archive');
+
+  testWidgets('a desk whose role edits members may archive', (tester) async {
+    await _pump(tester);
+
+    expect(find.byKey(archive), findsOneWidget);
+  });
+
+  testWidgets('no archive without the key, or before it is read', (
+    tester,
+  ) async {
+    for (final Set<PermissionKey>? keys in <Set<PermissionKey>?>[
+      null,
+      <PermissionKey>{PermissionKey.membersView},
+    ]) {
+      await _pump(
+        tester,
+        capabilities: capabilitiesWithPermissions(StaffRole.frontDesk, keys),
+      );
+
+      expect(find.byKey(archive), findsNothing);
+    }
+  });
+
+  testWidgets("no archive for another branch's member", (tester) async {
+    await _pump(tester, writableBranchIds: const <String>{'branch-2'});
+
+    expect(find.byKey(archive), findsNothing);
+  });
+
   testWidgets('a printed card shows its number before its chip', (
     tester,
   ) async {

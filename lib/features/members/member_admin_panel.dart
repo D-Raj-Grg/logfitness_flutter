@@ -23,6 +23,7 @@ import 'package:logfitness_flutter/features/members/member_admin_controller.dart
 import 'package:logfitness_flutter/features/members/member_app_access.dart';
 import 'package:logfitness_flutter/features/members/member_card_sheet.dart';
 import 'package:logfitness_flutter/features/members/member_edit_screen.dart';
+import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// Actions for one member.
@@ -46,7 +47,12 @@ class MemberAdminPanel extends ConsumerWidget {
 
     // UX only. RLS is the boundary and refuses independently; a hidden button
     // is a courtesy, never an access control (CLAUDE.md).
-    final canManage = capabilities.contains(StaffCapability.manageMembers);
+    // Archive and restore: the console's `members.edit`, and only at the
+    // member's home branch, which is where RLS lets the RPCs write.
+    final Set<String>? branches = ref.watch(writableBranchIdsProvider);
+    final canManage =
+        capabilities.contains(StaffCapability.manageMembers) &&
+        (branches == null || branches.contains(member.homeBranchId));
     // Front desk and up; the console's `members.edit` (`updateMember`).
     final canEdit = capabilities.contains(StaffCapability.editMembers);
     // A card is a way of checking in, so whoever may check a member in may

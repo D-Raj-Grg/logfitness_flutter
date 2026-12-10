@@ -19,6 +19,7 @@ import 'package:logfitness_flutter/data/members/unassigned_card_scan.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/members/member_admin_controller.dart';
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
+import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// A printed card as the overview view returns it.
@@ -395,6 +396,7 @@ Widget cardsApp({
   FakeMembersSearch? members,
   List<UnassignedCardScan> scans = const <UnassignedCardScan>[],
   Set<StaffCapability>? capabilities,
+  Set<String> writableBranchIds = const <String>{'branch-1'},
 }) {
   return ProviderScope(
     retry: (int retryCount, Object error) => null,
@@ -412,6 +414,7 @@ Widget cardsApp({
       staffCapabilitiesProvider.overrideWithValue(
         capabilities ?? capabilitiesFor(StaffRole.frontDesk),
       ),
+      writableBranchIdsProvider.overrideWithValue(writableBranchIds),
       activeStaffDestinationProvider.overrideWith(FakeActiveDestination.new),
     ],
     child: MaterialApp(

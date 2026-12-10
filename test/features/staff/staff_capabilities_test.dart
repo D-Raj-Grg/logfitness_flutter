@@ -24,6 +24,8 @@ void main() {
         // allows it, so refusing it here hid the action from the only person
         // who learns that someone has left.
         StaffCapability.recordDeparture,
+        // 2026-12-10 owner decision: archive and restore, from `members.edit`.
+        StaffCapability.manageMembers,
         // Added 2026-09-12 with the notification surfaces. Transcribed from
         // `member_message_target`, which gates on {owner, manager, front_desk}
         // itself: the desk is who chases dues, and the member standing at the
@@ -56,6 +58,27 @@ void main() {
         StaffCapability.cancelMembership,
         StaffCapability.refundPayment,
       });
+    });
+
+    test('a desk gets departure and archive only from members.edit', () {
+      const record = <StaffCapability>{
+        StaffCapability.recordDeparture,
+        StaffCapability.manageMembers,
+      };
+
+      expect(
+        capabilitiesWithPermissions(
+          StaffRole.frontDesk,
+          null,
+        ).intersection(record),
+        isEmpty,
+      );
+      expect(
+        capabilitiesWithPermissions(StaffRole.frontDesk, <PermissionKey>{
+          PermissionKey.membersEdit,
+        }).intersection(record),
+        record,
+      );
     });
 
     test('a desk gets freeze, cancel and refund only from its keys', () {
@@ -207,7 +230,6 @@ void main() {
       const destructive = <StaffCapability>[
         StaffCapability.adjustMembership,
         StaffCapability.reversePayment,
-        StaffCapability.manageMembers,
         StaffCapability.viewBranchReports,
         StaffCapability.accessAllBranches,
       ];

@@ -1168,8 +1168,9 @@ gate was `build_runner` + `flutter analyze` (clean).
 - [x] Front desk refund, freeze and cancel: follow the role's keys.
 - [x] Account -> Staff: opens on Staff.
 - [x] Classes: hidden for 2.0.
-- [ ] Archive / restore a member is still manager-and-up here; the console gives it to
-      anyone with `members.edit` (front desk included).
+- [x] Archive / restore a member follows `members.edit`, front desk included, at the
+      member's home branch only; mark-as-left / reactivate likewise stay hidden
+      while a desk's keys are unknown.
 - [ ] The bottom bar is hidden on menu-only screens. Keep?
 
 ### Deferred minor findings
