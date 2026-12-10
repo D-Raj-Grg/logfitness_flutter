@@ -20,6 +20,7 @@ import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
+import 'package:logfitness_flutter/features/common/list_kit.dart';
 import 'package:logfitness_flutter/features/payments/payment_queries.dart';
 import 'package:logfitness_flutter/features/payments/record_payment_screen.dart';
 import 'package:logfitness_flutter/features/payments/renew_membership_screen.dart';
@@ -54,16 +55,16 @@ class _ArrearsScreenState extends ConsumerState<ArrearsScreen> {
     );
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Arrears')),
       body: RefreshIndicator(
         onRefresh: () async => ref.invalidate(arrearsProvider(query)),
-        child: AsyncValueView<List<ArrearsRow>>(
+        child: AsyncListView<List<ArrearsRow>>(
           value: report,
           onRetry: () => ref.invalidate(arrearsProvider(query)),
           // Empty means nobody owes at all. An empty *bucket* keeps the filter
           // row on screen so the desk can move to another one.
           isEmpty: (List<ArrearsRow> rows) => rows.isEmpty,
           emptyMessage: 'Nobody owes anything. Every invoice is settled.',
+          emptyIcon: Icons.task_alt,
           data: (List<ArrearsRow> rows) => _Body(
             all: rows,
             bucket: _bucket,
@@ -102,8 +103,19 @@ class _Body extends StatelessWidget {
     final int total = rows.fold(0, (int a, ArrearsRow r) => a + r.duePaisa);
 
     return ListView(
-      padding: const EdgeInsets.only(bottom: Brand.spaceXl),
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.only(bottom: kListBottomPadding),
       children: <Widget>[
+        // The shell's bar says "Reports"; this names which one.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            Brand.spaceMd,
+            Brand.spaceSm,
+            Brand.spaceMd,
+            0,
+          ),
+          child: Text('Arrears', style: theme.textTheme.titleLarge),
+        ),
         _BucketRow(all: all, selected: bucket, onSelect: onSelect),
         // One results line: who and how much, for the filter above.
         Padding(
@@ -119,9 +131,7 @@ class _Body extends StatelessWidget {
                 child: Text(
                   '${rows.length} ${rows.length == 1 ? 'member' : 'members'} '
                   'owing',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+                  style: ListCountLine.styleOf(context),
                 ),
               ),
               Text(
@@ -139,19 +149,17 @@ class _Body extends StatelessWidget {
         ),
         const Divider(height: 1),
         if (rows.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(Brand.spaceXl),
-            child: Text(
-              'Nobody is $bucket days behind.',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyLarge?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
+          EmptyView(
+            message: 'Nobody is $bucket days behind.',
+            icon: Icons.task_alt,
           ),
         for (final ArrearsRow row in rows) ...<Widget>[
           _ArrearsTile(row: row),
-          const Divider(height: 1, indent: Brand.spaceMd),
+          const Divider(
+            height: 1,
+            indent: Brand.spaceMd + 44 + Brand.spaceSm + Brand.spaceXs,
+            endIndent: Brand.spaceMd,
+          ),
         ],
       ],
     );
@@ -340,12 +348,12 @@ class _ArrearsTile extends ConsumerWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: Brand.spaceMd,
-          vertical: Brand.spaceSm + Brand.spaceXs,
+          vertical: kListRowVerticalPadding,
         ),
         child: Row(
           children: <Widget>[
             _AgeMark(days: row.ageDays),
-            const SizedBox(width: Brand.spaceMd),
+            const SizedBox(width: Brand.spaceSm + Brand.spaceXs),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

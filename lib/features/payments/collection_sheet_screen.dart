@@ -31,8 +31,8 @@ import 'package:logfitness_flutter/data/payments/payment_rpc_results.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
-import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/day_range_bar.dart';
+import 'package:logfitness_flutter/features/common/list_kit.dart';
 import 'package:logfitness_flutter/features/payments/collection_range.dart';
 import 'package:logfitness_flutter/features/payments/payment_formatting.dart';
 import 'package:logfitness_flutter/features/payments/payment_queries.dart';
@@ -206,11 +206,12 @@ class _CollectionSheetScreenState extends ConsumerState<CollectionSheetScreen> {
             child: RefreshIndicator(
               onRefresh: () async =>
                   ref.invalidate(dailyCollectionProvider(query)),
-              child: AsyncValueView<List<DailyCollectionRow>>(
+              child: AsyncListView<List<DailyCollectionRow>>(
                 value: sheet,
                 onRetry: () => ref.invalidate(dailyCollectionProvider(query)),
                 isEmpty: (List<DailyCollectionRow> rows) => rows.isEmpty,
                 emptyMessage: _emptyMessage(_range),
+                emptyIcon: Icons.payments_outlined,
                 data: (List<DailyCollectionRow> rows) =>
                     _Sheet(branches: groupCollection(rows)),
               ),
@@ -298,7 +299,14 @@ class _Sheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListView(
-      padding: const EdgeInsets.all(Brand.spaceMd),
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(
+        Brand.spaceMd,
+        Brand.spaceMd,
+        Brand.spaceMd,
+        // With the last card's own gap, the usual list bottom.
+        kListBottomPadding - Brand.spaceLg,
+      ),
       children: <Widget>[
         // The org-wide figure leads when more than one branch is in scope.
         if (branches.length > 1) ...<Widget>[
