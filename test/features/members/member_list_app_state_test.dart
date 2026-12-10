@@ -72,11 +72,22 @@ class _FakeMembersRepository implements MembersRepository {
       throw UnimplementedError('${invocation.memberName} is not faked');
 }
 
+class _OnMembers extends ActiveStaffDestination {
+  String _id = 'members';
+
+  @override
+  String build() => _id;
+
+  @override
+  void select(String id) => state = _id = id;
+}
+
 Future<void> _pump(
   WidgetTester tester, {
   required FakeAppInviteRepository invites,
   StaffRole role = StaffRole.owner,
   List<MemberOverview>? members,
+  bool onMembers = false,
 }) async {
   final AppClaims claims = AppClaims(
     orgId: 'org-1',
@@ -98,6 +109,9 @@ Future<void> _pump(
           ),
         ),
         appInviteRepositoryProvider.overrideWithValue(invites),
+        // Home is the first destination; some tests start on Members.
+        if (onMembers)
+          activeStaffDestinationProvider.overrideWith(_OnMembers.new),
         claimsProvider.overrideWithValue(claims),
         principalProvider.overrideWithValue(
           AsyncValue<Principal>.data(Principal.staff(claims)),
@@ -253,7 +267,7 @@ void main() {
     testWidgets('coming back to Members re-reads them; leaving does not', (
       tester,
     ) async {
-      await _pump(tester, invites: invites);
+      await _pump(tester, invites: invites, onMembers: true);
       final ProviderContainer container = ProviderScope.containerOf(
         tester.element(find.byType(MemberListScreen)),
       );

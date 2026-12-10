@@ -56,7 +56,7 @@ final class VisitorFilterProvider
   }
 }
 
-String _$visitorFilterHash() => r'cc81ed2a5c6c8f69c1904855ebf3780bf9bd7a36';
+String _$visitorFilterHash() => r'5b00891c8a4c5084eb68691b7993b241438f7ba4';
 
 /// The filter the log is currently showing.
 ///

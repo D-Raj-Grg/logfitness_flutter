@@ -159,8 +159,8 @@ void main() {
       await _unmount(tester);
     });
 
-    testWidgets('searching on submit asks for that term, and says when '
-        'nothing matches', (tester) async {
+    testWidgets('with every conversation loaded, search filters on the phone '
+        'and says when nothing matches', (tester) async {
       final phone = FakePhoneRepository(
         conversations: [conversation(_sita, memberName: 'Sita Rai')],
       );
@@ -171,7 +171,7 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
 
-      expect(phone.log, contains('phoneConversations(zzz)'));
+      expect(phone.log, isNot(contains('phoneConversations(zzz)')));
       expect(find.textContaining('No conversations match'), findsOneWidget);
       expect(
         find.textContaining('Try a name or part of the number'),
@@ -218,7 +218,7 @@ void main() {
         findsNothing,
         reason: 'the box says sita, so the list must be filtered to sita',
       );
-      expect(phone.log.last, 'phoneConversations(sita)');
+      expect(phone.log, isNot(contains('phoneConversations(sita)')));
 
       // And clearing still works from here.
       await tester.tap(find.byTooltip('Clear search'));

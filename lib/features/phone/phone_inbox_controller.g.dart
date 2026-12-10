@@ -119,7 +119,7 @@ final class PhoneConversationsProvider
 }
 
 String _$phoneConversationsHash() =>
-    r'da72b734d1deeb7c98530e36fe47d146fd17eebb';
+    r'4d0513a39ad4f28dff26efe56d3870bdd857376a';
 
 abstract class _$PhoneConversations
     extends $AsyncNotifier<List<PhoneConversation>> {
