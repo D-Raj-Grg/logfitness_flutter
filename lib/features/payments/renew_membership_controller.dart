@@ -14,6 +14,7 @@ import 'package:logfitness_flutter/data/memberships/membership_rpc_results.dart'
 import 'package:logfitness_flutter/data/memberships/memberships_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/features/payments/payment_queries.dart';
 
 /// What came back from a renewal attempt.
 ///
@@ -92,6 +93,7 @@ class RenewMembership extends Notifier<bool> {
             discountReason: discountReason,
             discountNote: discountNote,
           );
+      invalidateMoneyReads(ref);
       return RenewSucceeded(result);
     } catch (error, stackTrace) {
       // Never swallowed. A `42501` has to reach the person as a refusal --

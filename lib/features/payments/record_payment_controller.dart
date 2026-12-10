@@ -14,6 +14,7 @@ import 'package:logfitness_flutter/data/payments/payment_rpc_results.dart';
 import 'package:logfitness_flutter/data/payments/payments_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/features/payments/payment_queries.dart';
 
 /// What came back from a collection attempt.
 sealed class RecordPaymentOutcome {
@@ -79,6 +80,7 @@ class RecordPayment extends Notifier<bool> {
             referenceNo: referenceNo,
             notes: notes,
           );
+      invalidateMoneyReads(ref);
       return RecordPaymentSucceeded(result);
     } catch (error, stackTrace) {
       // Every failure reaches the person, verbatim. That includes the

@@ -18,6 +18,11 @@ import 'package:logfitness_flutter/data/payments/payments_repository.dart';
 import 'package:logfitness_flutter/data/plans/membership_plan.dart';
 import 'package:logfitness_flutter/data/plans/plans_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/features/dashboard/dashboard_providers.dart';
+import 'package:logfitness_flutter/features/members/member_detail_controller.dart'
+    as detail;
+import 'package:logfitness_flutter/features/members/member_list_controller.dart';
+import 'package:logfitness_flutter/features/reports/report_providers.dart';
 
 /// Compares two nullable branch-id lists by value.
 ///
@@ -167,3 +172,29 @@ final arrearsProvider = FutureProvider.family<List<ArrearsRow>, ArrearsQuery>((
       .watch(paymentsRepositoryProvider)
       .arrearsReport(branchIds: query.branchIds);
 });
+
+/// Throws away every read a money or membership write can have moved, so the
+/// screens still mounted behind the one that wrote re-read the database.
+///
+/// Whole families, because the writer does not know which branch, range or
+/// (for a refund) member the others are showing.
+void invalidateMoneyReads(Ref ref) {
+  ref
+    ..invalidate(dailyCollectionProvider)
+    ..invalidate(arrearsProvider)
+    ..invalidate(memberMembershipsProvider)
+    ..invalidate(memberInvoicesProvider)
+    ..invalidate(openInvoicesProvider)
+    ..invalidate(detail.memberProfileProvider)
+    ..invalidate(detail.memberMembershipsProvider)
+    ..invalidate(detail.memberInvoicesProvider)
+    ..invalidate(detail.memberPaymentsProvider)
+    ..invalidate(memberListProvider)
+    ..invalidate(memberStatusCountsProvider)
+    ..invalidate(dashboardSnapshotProvider)
+    ..invalidate(dashboardTodayProvider)
+    ..invalidate(dashboardOverviewProvider)
+    ..invalidate(dashboardActivityProvider)
+    ..invalidate(overviewProvider)
+    ..invalidate(revenueProvider);
+}

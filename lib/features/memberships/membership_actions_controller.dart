@@ -31,6 +31,7 @@ import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/features/memberships/freeze_line.dart';
+import 'package:logfitness_flutter/features/payments/payment_queries.dart';
 
 /// The result of one corrective write. A screen either shows what changed or
 /// shows why it did not; there is no third case, and in particular there is
@@ -415,7 +416,9 @@ class MembershipActions extends Notifier<bool> {
 
     state = true;
     try {
-      return MembershipActionSucceeded<T>(await action());
+      final T value = await action();
+      invalidateMoneyReads(ref);
+      return MembershipActionSucceeded<T>(value);
     } catch (error, stackTrace) {
       return MembershipActionFailed<T>(mapError(error, stackTrace));
     } finally {

@@ -13,6 +13,7 @@ import 'package:logfitness_flutter/data/members/members_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_actions_controller.dart';
+import 'package:logfitness_flutter/features/payments/payment_queries.dart';
 
 part 'register_member_controller.g.dart';
 
@@ -114,6 +115,8 @@ class RegisterMember extends _$RegisterMember {
             discountReason: discountReason,
             discountNote: discountNote,
           );
+
+      if (ref.mounted) invalidateMoneyReads(ref);
 
       if (visitorId == null) {
         return RegisterSucceeded(result);
