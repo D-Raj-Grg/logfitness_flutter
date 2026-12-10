@@ -15,14 +15,13 @@
 // the clock. `staff_shell.dart` solves the same problem for destinations with
 // an `IndexedStack`; this is that, with the swipe kept.
 //
-// EACH TAB OWNS ITS OWN `AppLifecycleListener`, and that is deliberate rather
-// than lazy. Hosting one listener here that poked both pollers reads better and
-// is wrong: `ref.read(announcementLiveRefreshProvider.notifier)` *builds* that
-// poller, whose `build` watches the announcements list, which fetches it -- so
-// a manager backgrounding their phone on the delivery log would issue a query
-// for a tab they never opened, and a log-only role would issue one for a tab
-// they do not have. A listener that lives with the thing it drives cannot do
-// that, because a tab that was never built never registers one.
+// EACH TAB WATCHES ITS OWN VISIBILITY (`destination_visibility.dart`), and that
+// is deliberate rather than lazy. Doing it once here and poking both pollers
+// reads better and is wrong: `ref.read(announcementLiveRefreshProvider.notifier)`
+// *builds* that poller, whose `build` watches the announcements list, which
+// fetches it -- so a manager backgrounding their phone on the delivery log would
+// issue a query for a tab they never opened, and a log-only role would issue one
+// for a tab they do not have.
 //
 // IT IS ALSO WHERE THE LOG MEETS THE MEMBER SHEETS. A PIN text cannot be sent
 // again, so the log's "Send new PIN" / "Send new invite" open the member's PIN

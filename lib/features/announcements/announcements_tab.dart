@@ -27,6 +27,7 @@ import 'package:logfitness_flutter/features/announcements/widgets/cancel_announc
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/docked_action.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
+import 'package:logfitness_flutter/features/staff/destination_visibility.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 class AnnouncementsTab extends ConsumerStatefulWidget {
@@ -36,43 +37,33 @@ class AnnouncementsTab extends ConsumerStatefulWidget {
   ConsumerState<AnnouncementsTab> createState() => _AnnouncementsTabState();
 }
 
-class _AnnouncementsTabState extends ConsumerState<AnnouncementsTab> {
+class _AnnouncementsTabState extends ConsumerState<AnnouncementsTab>
+    with DestinationVisibility<AnnouncementsTab> {
   final ScrollController _scroll = ScrollController();
 
-  /// The phone's answer to the console's `window.addEventListener('focus')`,
-  /// and this tab's own rather than the host's -- see `messages_screen.dart`
-  /// for why a shared one would fetch this list for somebody who never opened
-  /// the tab.
-  late final AppLifecycleListener _lifecycle;
+  @override
+  String get destinationId => 'notifications';
+
+  /// Polls only while the Messages destination is on screen, and re-reads once
+  /// on the way back to it. This lives with the tab it drives, not on
+  /// `MessagesScreen`: reading a poller builds it, and building it fetches a
+  /// list the reader may have no tab for.
+  @override
+  void onVisibilityChanged(bool visible, {required bool first}) {
+    final AnnouncementLiveRefresh poller = ref.read(
+      announcementLiveRefreshProvider.notifier,
+    );
+    visible ? poller.onResumed() : poller.onBackgrounded();
+  }
 
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
-    _lifecycle = AppLifecycleListener(
-      onStateChange: (AppLifecycleState lifecycleState) {
-        // `mounted` because a lifecycle callback can land after this route has
-        // been popped but before the listener is disposed.
-        if (!mounted) return;
-        final AnnouncementLiveRefresh poller = ref.read(
-          announcementLiveRefreshProvider.notifier,
-        );
-        switch (lifecycleState) {
-          case AppLifecycleState.resumed:
-            poller.onResumed();
-          case AppLifecycleState.inactive:
-          case AppLifecycleState.paused:
-          case AppLifecycleState.hidden:
-          case AppLifecycleState.detached:
-            poller.onBackgrounded();
-        }
-      },
-    );
   }
 
   @override
   void dispose() {
-    _lifecycle.dispose();
     _scroll
       ..removeListener(_onScroll)
       ..dispose();

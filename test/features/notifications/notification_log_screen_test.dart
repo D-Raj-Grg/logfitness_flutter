@@ -19,6 +19,7 @@ import 'package:logfitness_flutter/features/notifications/notification_live_refr
 import 'package:logfitness_flutter/features/notifications/notification_log_screen.dart';
 import 'package:logfitness_flutter/features/notifications/sms_route_controllers.dart';
 import 'package:logfitness_flutter/features/notifications/widgets/notification_tile.dart';
+import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -59,12 +60,14 @@ class _FakeNotificationsRepository implements NotificationsRepository {
   List<NotificationMessage> rows;
   Object? error;
   NotificationListFilter? lastFilter;
+  int listCalls = 0;
 
   @override
   Future<NotificationPage> listNotifications(
     NotificationListFilter filter,
   ) async {
     lastFilter = filter;
+    listCalls++;
     if (error != null) throw error!;
     return NotificationPage(
       rows: rows,
@@ -696,5 +699,75 @@ void main() {
         findsNothing,
       );
     });
+
+    testWidgets('polls only while Messages is on screen', (
+      WidgetTester tester,
+    ) async {
+      final repository = _FakeNotificationsRepository(
+        rows: <NotificationMessage>[
+          _row('n-1', status: NotificationStatus.queued),
+        ],
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            notificationsRepositoryProvider.overrideWithValue(repository),
+            staffCapabilitiesProvider.overrideWithValue(
+              const <StaffCapability>{StaffCapability.viewNotificationLog},
+            ),
+            smsModemDevicesProvider.overrideWith(
+              (ref) async => <SmsModemDevice>[],
+            ),
+            smsSendingStatusProvider.overrideWith((ref) async => null),
+            branchScopeProvider.overrideWithValue(
+              const BranchScope(
+                options: <String>['branch-1'],
+                selectedBranchId: 'branch-1',
+                isOrgWide: false,
+              ),
+            ),
+            activeStaffDestinationProvider.overrideWith(_Destination.new),
+          ],
+          child: const MaterialApp(home: NotificationLogScreen()),
+        ),
+      );
+      // Not `pumpAndSettle`: a queued row keeps a progress mark moving.
+      Future<void> settle() async {
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      Future<void> open(String id) async {
+        (ProviderScope.containerOf(
+                  tester.element(find.byType(NotificationLogScreen)),
+                ).read(activeStaffDestinationProvider.notifier)
+                as _Destination)
+            .show(id);
+        await settle();
+      }
+
+      await settle();
+      var calls = repository.listCalls;
+      await tester.pump(const Duration(minutes: 1));
+      expect(repository.listCalls, calls);
+
+      await open('notifications');
+      expect(repository.listCalls, calls + 1);
+      calls = repository.listCalls;
+      await tester.pump(const Duration(seconds: 9));
+      expect(repository.listCalls, greaterThan(calls));
+
+      await open('members');
+      calls = repository.listCalls;
+      await tester.pump(const Duration(minutes: 1));
+      expect(repository.listCalls, calls);
+    });
   });
+}
+
+class _Destination extends ActiveStaffDestination {
+  @override
+  String build() => 'members';
+
+  void show(String id) => state = id;
 }

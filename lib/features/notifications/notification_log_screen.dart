@@ -40,6 +40,7 @@ import 'package:logfitness_flutter/features/notifications/sms_route_controllers.
 import 'package:logfitness_flutter/features/notifications/widgets/notification_filter_sheet.dart';
 import 'package:logfitness_flutter/features/notifications/widgets/notification_tile.dart';
 import 'package:logfitness_flutter/features/notifications/widgets/sms_route_banner.dart';
+import 'package:logfitness_flutter/features/staff/destination_visibility.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// Makes a new PIN and sends it, for a PIN text that did not go out: "Send new
@@ -63,51 +64,34 @@ class NotificationLogScreen extends ConsumerStatefulWidget {
       _NotificationLogScreenState();
 }
 
-class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen> {
+class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen>
+    with DestinationVisibility<NotificationLogScreen> {
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
 
-  /// The phone's answer to the console's `window.addEventListener('focus')`.
-  ///
-  /// `AppLifecycleListener` (Flutter 3.13+), not `WidgetsBindingObserver`:
-  /// CLAUDE.md's "Flutter 3.38 / Dart 3.10 differ from training data" rule
-  /// names that older idiom specifically.
-  ///
-  /// It stayed here when this screen became one of two tabs (2026-09-18), and
-  /// `messages_screen.dart` records the attempt to hoist it: a host that poked
-  /// both pollers would *build* the announcements one, and building it fetches
-  /// a list the reader may have no tab for. A listener that lives with the
-  /// thing it drives cannot make that mistake.
-  late final AppLifecycleListener _lifecycle;
+  @override
+  String get destinationId => 'notifications';
+
+  /// Polls only while the Messages destination is on screen, and re-reads once
+  /// on the way back to it. This lives with the tab it drives, not on
+  /// `MessagesScreen`: reading a poller builds it, and building it fetches a
+  /// list the reader may have no tab for.
+  @override
+  void onVisibilityChanged(bool visible, {required bool first}) {
+    final NotificationLiveRefresh poller = ref.read(
+      notificationLiveRefreshProvider.notifier,
+    );
+    visible ? poller.onResumed() : poller.onBackgrounded();
+  }
 
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
-    _lifecycle = AppLifecycleListener(
-      onStateChange: (AppLifecycleState lifecycleState) {
-        // `mounted` because a lifecycle callback can land after this route has
-        // been popped but before the listener is disposed.
-        if (!mounted) return;
-        final NotificationLiveRefresh poller = ref.read(
-          notificationLiveRefreshProvider.notifier,
-        );
-        switch (lifecycleState) {
-          case AppLifecycleState.resumed:
-            poller.onResumed();
-          case AppLifecycleState.inactive:
-          case AppLifecycleState.paused:
-          case AppLifecycleState.hidden:
-          case AppLifecycleState.detached:
-            poller.onBackgrounded();
-        }
-      },
-    );
   }
 
   @override
   void dispose() {
-    _lifecycle.dispose();
     _scroll
       ..removeListener(_onScroll)
       ..dispose();

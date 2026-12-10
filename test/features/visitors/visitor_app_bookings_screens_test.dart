@@ -5,6 +5,8 @@
 // `send_visitor_notification` or `visitor_notification_preview` for one -- the
 // database now refuses both (`visitor_message_target`), so a button for them
 // can only fail. Every other test here is about what the desk is shown instead.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +16,7 @@ import 'package:logfitness_flutter/data/visitors/visitor_booking.dart';
 import 'package:logfitness_flutter/data/visitors/visitors_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/auth/auth_controller.dart';
+import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_detail_screen.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_list_controller.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_log_screen.dart';
@@ -70,6 +73,14 @@ Future<void> _pump(
       child: MaterialApp(home: child),
     ),
   );
+  await tester.pumpAndSettle();
+}
+
+/// What the shell does when a destination is picked.
+Future<void> _open(WidgetTester tester, String id) async {
+  ProviderScope.containerOf(
+    tester.element(find.byType(VisitorLogScreen, skipOffstage: false)),
+  ).read(activeStaffDestinationProvider.notifier).select(id);
   await tester.pumpAndSettle();
 }
 
@@ -452,6 +463,7 @@ void main() {
         FakeMessagingRepository(),
         pollEvery: const Duration(seconds: 45),
       );
+      await _open(tester, 'visitors');
       final listCalls = repository.listCalls.length;
       final countCalls = repository.countCalls.length;
 
@@ -470,6 +482,48 @@ void main() {
       expect(repository.listCalls.length, greaterThan(listCalls));
       expect(repository.countCalls.length, greaterThan(countCalls));
       expect(find.text('Bikash Rai'), findsOneWidget);
+    });
+
+    testWidgets('looks only while the log is the screen being looked at',
+        (WidgetTester tester) async {
+      final repository = FakeBookingsRepository(rows: <Visitor>[bookingVisitor()]);
+      await _pump(
+        tester,
+        const VisitorLogScreen(),
+        repository,
+        FakeMessagingRepository(),
+        pollEvery: const Duration(seconds: 45),
+      );
+
+      // Another destination is on screen: the log stays mounted and silent.
+      var calls = repository.listCalls.length;
+      await tester.pump(const Duration(minutes: 5));
+      expect(repository.listCalls, hasLength(calls));
+
+      // Coming to it reads once, at once.
+      await _open(tester, 'visitors');
+      expect(repository.listCalls, hasLength(calls + 1));
+
+      // A route on top of it.
+      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(
+        navigator.push<void>(
+          MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      calls = repository.listCalls.length;
+      await tester.pump(const Duration(minutes: 5));
+      expect(repository.listCalls, hasLength(calls));
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(repository.listCalls, hasLength(calls + 1));
+
+      // And away again.
+      await _open(tester, 'members');
+      calls = repository.listCalls.length;
+      await tester.pump(const Duration(minutes: 5));
+      expect(repository.listCalls, hasLength(calls));
     });
   });
 

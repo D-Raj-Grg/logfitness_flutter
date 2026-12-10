@@ -8,9 +8,9 @@
 // Visits booked in the members' app are in this log too, marked "App" and
 // carrying the day they WANT to come. "From app" in the filter menu narrows the
 // log to them, soonest first, with the count of the ones nobody has acted on yet; the
-// desk taps Arrived when the person walks in. While the log is open it looks
-// for new bookings every 45 seconds, and again when the app comes back to the
-// foreground.
+// desk taps Arrived when the person walks in. While the log is on screen it
+// looks for new bookings every 45 seconds, and once when it comes back on
+// screen (`destination_visibility.dart`).
 //
 // A widget that builds a PostgREST query is a review failure (PLANNING.md §6):
 // everything here goes through the controllers in this folder.
@@ -33,6 +33,7 @@ import 'package:logfitness_flutter/features/notifications/member_message_sheet.d
 import 'package:logfitness_flutter/features/notifications/send_message_controller.dart';
 import 'package:logfitness_flutter/features/notifications/visitor_message_sheet.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
+import 'package:logfitness_flutter/features/staff/destination_visibility.dart';
 import 'package:logfitness_flutter/features/staff/staff_add_actions.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_actions_controller.dart';
@@ -68,43 +69,42 @@ class VisitorLogScreen extends ConsumerStatefulWidget {
   ConsumerState<VisitorLogScreen> createState() => _VisitorLogScreenState();
 }
 
-class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
+class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen>
+    with DestinationVisibility<VisitorLogScreen> {
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
 
   Timer? _poll;
 
-  /// The phone's answer to a browser tab regaining focus: whatever is on
-  /// screen was painted before the phone went into a pocket. The poll also
-  /// pauses while backgrounded, so a pocket costs no queries.
-  late final AppLifecycleListener _lifecycle;
+  @override
+  String get destinationId => 'visitors';
 
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
-    _lifecycle = AppLifecycleListener(
-      onResume: () {
-        if (!mounted) {
-          return;
-        }
-        _startPolling();
-        _pollOnce();
-      },
-      onInactive: _stopPolling,
-    );
-    _startPolling();
   }
 
   @override
   void dispose() {
     _stopPolling();
-    _lifecycle.dispose();
     _scroll
       ..removeListener(_onScroll)
       ..dispose();
     _search.dispose();
     super.dispose();
+  }
+
+  @override
+  void onVisibilityChanged(bool visible, {required bool first}) {
+    if (!visible) {
+      _stopPolling();
+      return;
+    }
+    _startPolling();
+    if (!first) {
+      _pollOnce();
+    }
   }
 
   void _startPolling() {
@@ -500,7 +500,8 @@ class _CountLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final state = listing.value;
+    // A failed re-read keeps the old value; its count is no longer true.
+    final state = listing.hasError ? null : listing.value;
     if (state == null || state.rows.isEmpty) {
       return const ListCountLine(null);
     }

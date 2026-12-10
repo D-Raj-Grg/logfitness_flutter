@@ -11,19 +11,16 @@
 // Polling, not realtime, is the parity-correct choice: this app uses realtime
 // nowhere and `notification_messages` is not in the realtime publication.
 //
-// TWO MOBILE-ONLY ADDITIONS to the web behaviour, both marked below:
+// TWO MOBILE-ONLY ADDITIONS to the web behaviour:
 //
 //   1. The web listens for the window's `focus` event, because a tab that was
-//      in the background is stale the moment it comes back. The phone's
-//      equivalent is `AppLifecycleState.resumed`, which the screen delivers
-//      through [NotificationLiveRefresh.onResumed] -- see
-//      `notification_log_screen.dart`, which owns the `AppLifecycleListener`
-//      (Flutter 3.13+; `WidgetsBindingObserver` is the pre-3.x idiom CLAUDE.md
-//      warns about).
-//   2. The poller *pauses* while the app is backgrounded. A browser tab left
-//      open costs its owner nothing; a phone in a pocket burning one query
-//      every eight seconds for fifteen minutes costs battery and a chain's
-//      data plan, over a screen nobody is looking at.
+//      in the background is stale the moment it comes back. Here the screen
+//      calls [NotificationLiveRefresh.onResumed] when it comes back on screen
+//      (`destination_visibility.dart`).
+//   2. The poller *pauses* while the screen is not on screen -- another
+//      destination, a route on top, or the app in the background. A phone
+//      burning one query every eight seconds for fifteen minutes costs battery
+//      and a chain's data plan, over a screen nobody is looking at.
 import 'dart:async';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -126,11 +123,9 @@ class NotificationLiveRefresh extends _$NotificationLiveRefresh {
     );
   }
 
-  /// The screen calls this from `AppLifecycleState.resumed`.
-  ///
-  /// MOBILE-ONLY (1): the web's `window.addEventListener('focus', ...)`. One
-  /// refresh immediately, because whatever is on screen was painted before the
-  /// phone went into a pocket, then the timer picks up again.
+  /// The screen came back on screen: its destination, the app in the
+  /// foreground and no route over it. One refresh immediately, because whatever
+  /// is there was painted a while ago, then the timer picks up again.
   void onResumed() {
     if (!_backgrounded) return;
     _backgrounded = false;
@@ -139,11 +134,9 @@ class NotificationLiveRefresh extends _$NotificationLiveRefresh {
     unawaited(_refreshLog());
   }
 
-  /// The screen calls this from `AppLifecycleState.inactive` and `.paused`.
-  ///
-  /// MOBILE-ONLY (2): the give-up clock keeps running across the pause on
-  /// purpose. Fifteen minutes is a statement about how long a message is worth
-  /// watching, not about how much work the phone has done.
+  /// Nobody is looking: another destination, a route on top, or the app in
+  /// the background. The give-up clock keeps running on purpose -- it is about
+  /// how long a message is worth watching.
   void onBackgrounded() {
     if (_backgrounded) return;
     _backgrounded = true;
