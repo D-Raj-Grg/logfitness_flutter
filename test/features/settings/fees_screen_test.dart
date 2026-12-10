@@ -2,6 +2,8 @@
 //
 // `Override` is not exported by flutter_riverpod 3.1.0, so every overrides
 // list stays an untyped literal.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,10 +56,16 @@ MembershipPlan _plan(String id, String name) => MembershipPlan(
 );
 
 class _FakeFees implements FeesRepository {
-  _FakeFees(this.rows, {this.enabled = true});
+  _FakeFees(this.rows, {this.enabled = true, this.setupGate, this.setupError});
 
   List<Fee> rows;
   bool enabled;
+
+  /// Holds the fee-setup read until the test completes it.
+  final Completer<void>? setupGate;
+
+  /// Fails the fee-setup read.
+  final Object? setupError;
   final List<FeeValues> created = <FeeValues>[];
   final List<(String, FeeValues)> updated = <(String, FeeValues)>[];
   final List<(String, bool)> toggled = <(String, bool)>[];
@@ -68,11 +76,15 @@ class _FakeFees implements FeesRepository {
   Future<List<Fee>> listFees() async => rows;
 
   @override
-  Future<FeeSetup> feeSetup(String orgId) async => FeeSetup(
-    fees: rows.where((Fee f) => f.isActive).toList(),
-    catalogueEnabled: enabled,
-    standardSignupFeePaisa: 0,
-  );
+  Future<FeeSetup> feeSetup(String orgId) async {
+    await setupGate?.future;
+    if (setupError != null) throw setupError!;
+    return FeeSetup(
+      fees: rows.where((Fee f) => f.isActive).toList(),
+      catalogueEnabled: enabled,
+      standardSignupFeePaisa: 0,
+    );
+  }
 
   @override
   Future<String> createFee({
@@ -134,6 +146,9 @@ Future<void> _pump(
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ProviderScope(
+      // No automatic retry: a failed read should show as failed, not be re-run
+      // by Riverpod's default backoff while the test settles.
+      retry: (_, _) => null,
       overrides: [
         feesRepositoryProvider.overrideWithValue(fees),
         plansRepositoryProvider.overrideWithValue(_FakePlans()),
@@ -180,6 +195,46 @@ void main() {
   ) async {
     await _pump(tester, _FakeFees(<Fee>[_fee('1', 'Registration fee')]));
     expect(find.byKey(const ValueKey<String>('fees-not-charging')), findsNothing);
+  });
+
+  testWidgets('says nothing about "not charging" until the fee setup is read', (
+    tester,
+  ) async {
+    final Completer<void> gate = Completer<void>();
+    await _pump(
+      tester,
+      _FakeFees(<Fee>[_fee('1', 'Registration fee')],
+          enabled: false, setupGate: gate),
+    );
+    // Still being read: it cannot be said that nothing is charged.
+    expect(find.byKey(const ValueKey<String>('fees-not-charging')), findsNothing);
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('fees-not-charging')), findsOneWidget);
+  });
+
+  testWidgets('says nothing about "not charging" when the fee setup failed', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _FakeFees(<Fee>[_fee('1', 'Registration fee')],
+          enabled: false, setupError: Exception('the setup could not be read')),
+    );
+    expect(find.text('Registration fee'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('fees-not-charging')), findsNothing);
+  });
+
+  testWidgets("opens with the console's own blurb", (tester) async {
+    await _pump(tester, _FakeFees(<Fee>[_fee('1', 'Registration fee')]));
+    expect(
+      find.text(
+        'What you charge on top of a plan, such as registration or a member '
+        'card. Each fee prints as its own line on the invoice.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a manager is not offered Add fee', (tester) async {
@@ -291,5 +346,30 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('fee-toggle-confirm')));
     await tester.pumpAndSettle();
     expect(fees.toggled.single, ('1', false));
+    // The console's own word for a toggled fee.
+    expect(find.text('Updated.'), findsOneWidget);
+  });
+
+  testWidgets("the fee form uses the console's labels", (tester) async {
+    final _FakeFees fees = _FakeFees(<Fee>[_fee('1', 'Registration fee')]);
+    await _pump(tester, fees);
+
+    // New fee.
+    await tester.tap(find.text('Add fee'));
+    await tester.pumpAndSettle();
+    expect(find.text('Name'), findsOneWidget);
+    expect(find.text('Amount (NPR)'), findsOneWidget);
+    expect(find.text('When it is charged'), findsOneWidget);
+    expect(find.text('All plans, including plans added later'), findsOneWidget);
+    expect(find.text('Active (charged on new sales)'), findsNothing);
+    expect(find.text('Save fee'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // Edit fee.
+    await tester.tap(find.byKey(const ValueKey<String>('fee-row-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Active (charged on new sales)'), findsOneWidget);
+    expect(find.text('Save fee'), findsOneWidget);
   });
 }

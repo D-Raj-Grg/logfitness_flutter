@@ -213,8 +213,9 @@ void main() {
         // `public.sale_fees(p_plan_id, p_is_first)` from
         // `20261027100000_fee_catalogue.sql`. That function returns
         // `(fee_id, name, charge_rule, charged_paisa, waived_paisa, sort_order)`
-        // with `sort_order` the row's position (`row_number() - 1`), so each
-        // quote is compared in that shape, in that order.
+        // with `sort_order` the row's position (`row_number() - 1`). The Dart
+        // mirror has no column for it, so each quote is compared as the first
+        // five columns, in the order the rows come back.
         final List<Fee> gateFixture = <Fee>[
           // once, plan X only
           fee(
@@ -245,7 +246,7 @@ void main() {
           ),
         ];
 
-        List<(String, String, FeeChargeRule, int, int, int)> sale(
+        List<(String, String, FeeChargeRule, int, int)> sale(
           String planId, {
           required bool isFirst,
           List<Fee>? fees,
@@ -255,30 +256,23 @@ void main() {
             planId: planId,
             isFirstMembership: isFirst,
           );
-          return <(String, String, FeeChargeRule, int, int, int)>[
-            for (int i = 0; i < rows.length; i++)
-              (
-                rows[i].feeId!,
-                rows[i].name,
-                rows[i].chargeRule,
-                rows[i].chargedPaisa,
-                rows[i].waivedPaisa,
-                i,
-              ),
+          return <(String, String, FeeChargeRule, int, int)>[
+            for (final SaleFee r in rows)
+              (r.feeId!, r.name, r.chargeRule, r.chargedPaisa, r.waivedPaisa),
           ];
         }
 
-        int charged(List<(String, String, FeeChargeRule, int, int, int)> r) =>
+        int charged(List<(String, String, FeeChargeRule, int, int)> r) =>
             r.fold<int>(0, (int sum, row) => sum + row.$4);
 
         // fees.sql section 2: a first sale of plan X (price 100000) records all
         // three fees, charged 50000 + 20000 + 10000, nothing waived; subtotal
         // 180000.
         final firstX = sale('plan-x', isFirst: true);
-        expect(firstX, <(String, String, FeeChargeRule, int, int, int)>[
-          ('f-reg', 'Registration fee', FeeChargeRule.once, 50000, 0, 0),
-          ('f-card', 'Card fee', FeeChargeRule.once, 20000, 0, 1),
-          ('f-locker', 'Locker', FeeChargeRule.everySale, 10000, 0, 2),
+        expect(firstX, <(String, String, FeeChargeRule, int, int)>[
+          ('f-reg', 'Registration fee', FeeChargeRule.once, 50000, 0),
+          ('f-card', 'Card fee', FeeChargeRule.once, 20000, 0),
+          ('f-locker', 'Locker', FeeChargeRule.everySale, 10000, 0),
         ]);
         expect(charged(firstX), 80000);
         expect(100000 + charged(firstX), 180000);
@@ -288,10 +282,10 @@ void main() {
         // subtotal 100000 + 10000 = 110000. The card fee is also a once-fee, so
         // it follows the same rule: 0 charged, 20000 waived.
         final repeatX = sale('plan-x', isFirst: false);
-        expect(repeatX, <(String, String, FeeChargeRule, int, int, int)>[
-          ('f-reg', 'Registration fee', FeeChargeRule.once, 0, 50000, 0),
-          ('f-card', 'Card fee', FeeChargeRule.once, 0, 20000, 1),
-          ('f-locker', 'Locker', FeeChargeRule.everySale, 10000, 0, 2),
+        expect(repeatX, <(String, String, FeeChargeRule, int, int)>[
+          ('f-reg', 'Registration fee', FeeChargeRule.once, 0, 50000),
+          ('f-card', 'Card fee', FeeChargeRule.once, 0, 20000),
+          ('f-locker', 'Locker', FeeChargeRule.everySale, 10000, 0),
         ]);
         expect(100000 + charged(repeatX), 110000);
 
@@ -299,14 +293,14 @@ void main() {
         // all-plans card fee, and a repeat sale waives it.
         expect(
           sale('plan-y', isFirst: true),
-          <(String, String, FeeChargeRule, int, int, int)>[
-            ('f-card', 'Card fee', FeeChargeRule.once, 20000, 0, 0),
+          <(String, String, FeeChargeRule, int, int)>[
+            ('f-card', 'Card fee', FeeChargeRule.once, 20000, 0),
           ],
         );
         expect(
           sale('plan-y', isFirst: false),
-          <(String, String, FeeChargeRule, int, int, int)>[
-            ('f-card', 'Card fee', FeeChargeRule.once, 0, 20000, 0),
+          <(String, String, FeeChargeRule, int, int)>[
+            ('f-card', 'Card fee', FeeChargeRule.once, 0, 20000),
           ],
         );
 

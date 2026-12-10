@@ -32,9 +32,11 @@ class FeeSetup {
     required this.standardSignupFeePaisa,
   });
 
-  /// Nothing known yet: a sale quotes the legacy path, which is what an org
-  /// that has not switched over gets anyway. Used while the read is in flight
-  /// or if it failed -- a sale must not wait on it or break without it.
+  /// The legacy path with no catalogue: what an org that has not switched over
+  /// is charged, and what a session with no org claim resolves to. Not a stand-in
+  /// for a read that is in flight or failed -- a sale that quoted this for a
+  /// catalogue org would promise a total the RPC then writes differently, so the
+  /// sale screens wait for the real setup instead (see `feeSetupProvider`).
   static const FeeSetup legacy = FeeSetup(
     fees: <Fee>[],
     catalogueEnabled: false,

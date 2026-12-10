@@ -37,7 +37,8 @@ void main() {
   test('an unknown rule fails loudly rather than defaulting', () {
     expect(
       () => Fee.fromRow(_row(<String, dynamic>{'charge_rule': 'sometimes'})),
-      throwsA(isA<Object>()),
+      // `$enumDecode` in the generated decode.
+      throwsA(isA<ArgumentError>()),
     );
   });
 

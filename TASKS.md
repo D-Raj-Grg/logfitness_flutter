@@ -202,8 +202,6 @@ Two decisions taken while scoping it:
       the receipt gained a floor and no cadence, so it is `hasMinAmount` and
       `hasRepeat` now, mirroring the console's own split.
 
-### Discovered
-
 ### Fees catalogue (2026-10-27)
 
 Mirrors `logfitness_saas`' fees catalogue (see its TASKS.md). Supersedes the fixed card-fee fields of 2026-10-26.
@@ -215,6 +213,9 @@ Mirrors `logfitness_saas`' fees catalogue (see its TASKS.md). Supersedes the fix
 - [x] Plan form shows the plan's fees read-only once the catalogue is on; the legacy joining fee input stays while it is off.
 - [x] 2.0 parity Task 1.1: merged into the 2.0 line; `Fee` is freezed + json_serializable (`Fee.fromRow` kept as an alias of `fromJson`); `saleFees` is pinned to the backend's `sale_fees()` by the cases of `supabase/tests/fees.sql`.
 - [x] ~~Bump version, build, TestFlight.~~ Superseded 2026-12-10: no 1.6 release; the fees catalogue ships inside the single 2.0.0 release (Task 7.1). That build must still be on every LOG Fitness staff device before the cutover in `logfitness_saas/TASKS.md`.
+- [x] A sale never quotes from a guess: the renew screen shows no form, and the register screen no plan picker (and a disabled submit), until `feeSetupProvider` has a value; a failed read shows the failure with a retry. `projectRenewal` takes `feeSetup` as a required argument.
+
+### Discovered
 
 - `find.byType(FilledButton)` does not match `FilledButton.icon`, which builds a
   private subclass; `find.byWidgetPredicate` does. Cost an afternoon of a test

@@ -124,18 +124,10 @@ class _FeeFormScreenState extends ConsumerState<FeeFormScreen> {
     Navigator.of(context).pop(true);
   }
 
-  InputDecoration _decoration(
-    String label,
-    FeeField field, {
-    String? helper,
-    String? prefix,
-  }) => InputDecoration(
+  InputDecoration _decoration(String label, FeeField field) => InputDecoration(
     labelText: label,
-    helperText: helper,
-    helperMaxLines: 3,
     errorText: _errors[field],
     errorMaxLines: 3,
-    prefixText: prefix,
     border: const OutlineInputBorder(),
   );
 
@@ -170,9 +162,7 @@ class _FeeFormScreenState extends ConsumerState<FeeFormScreen> {
                   key: const ValueKey<String>('fee-form-save'),
                   onPressed: _saving ? null : () => unawaited(_save()),
                   child: Text(
-                    _saving
-                        ? 'Saving…'
-                        : (_editing ? 'Save changes' : 'Add fee'),
+                    _saving ? 'Saving…' : (_editing ? 'Save fee' : 'Add fee'),
                   ),
                 ),
               ],
@@ -196,10 +186,9 @@ class _FeeFormScreenState extends ConsumerState<FeeFormScreen> {
             maxLength: kMaxFeeNameLength,
             textCapitalization: TextCapitalization.sentences,
             decoration: _decoration(
-              'Fee name',
+              'Name',
               FeeField.name,
-              helper: 'For example Registration fee, Card fee or Locker.',
-            ).copyWith(counterText: ''),
+            ).copyWith(hintText: 'Registration fee', counterText: ''),
           ),
           const SizedBox(height: Brand.spaceMd),
           TextField(
@@ -207,7 +196,7 @@ class _FeeFormScreenState extends ConsumerState<FeeFormScreen> {
             controller: _amount,
             enabled: !_saving,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: _decoration('Amount', FeeField.amount, prefix: 'NPR '),
+            decoration: _decoration('Amount (NPR)', FeeField.amount),
           ),
           const SizedBox(height: Brand.spaceMd),
           PickerField<FeeChargeRule>(
@@ -220,7 +209,8 @@ class _FeeFormScreenState extends ConsumerState<FeeFormScreen> {
                 value: FeeChargeRule.once,
                 label: 'Once, on the first membership',
                 subtitle:
-                    'A member pays it once. Later renewals show it taken back off.',
+                    'A member pays it once. On later renewals the invoice '
+                    'shows it taken back off.',
                 icon: Icons.looks_one_outlined,
               ),
               PickerOption<FeeChargeRule>(
@@ -245,8 +235,7 @@ class _FeeFormScreenState extends ConsumerState<FeeFormScreen> {
           SwitchListTile(
             key: const ValueKey<String>('fee-all-plans'),
             contentPadding: EdgeInsets.zero,
-            title: const Text('All plans'),
-            subtitle: const Text('Includes plans you add later.'),
+            title: const Text('All plans, including plans added later'),
             value: _allPlans,
             onChanged: _saving
                 ? null
@@ -302,10 +291,7 @@ class _FeeFormScreenState extends ConsumerState<FeeFormScreen> {
             SwitchListTile(
               key: const ValueKey<String>('fee-active'),
               contentPadding: EdgeInsets.zero,
-              title: const Text('Active'),
-              subtitle: const Text(
-                'Turn off to stop charging it. Sales already made are not changed.',
-              ),
+              title: const Text('Active (charged on new sales)'),
               value: _isActive,
               onChanged: _saving
                   ? null

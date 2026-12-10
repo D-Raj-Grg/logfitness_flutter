@@ -24,9 +24,9 @@ import 'package:logfitness_flutter/features/common/picker_field.dart';
 import 'package:logfitness_flutter/features/members/member_labels.dart';
 import 'package:logfitness_flutter/features/members/register_member_controller.dart';
 import 'package:logfitness_flutter/features/members/widgets/sale_form_kit.dart';
+import 'package:logfitness_flutter/features/settings/catalogue/fee_providers.dart';
 // Only the reference rule: `paymentMethodLabel` lives in `member_labels.dart`
 // and both libraries export it.
-import 'package:logfitness_flutter/features/settings/catalogue/fee_providers.dart';
 import 'package:logfitness_flutter/features/payments/payment_formatting.dart'
     show methodNeedsReference;
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
@@ -130,10 +130,15 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
   /// member's first membership, so every once-fee applies
   /// (`renew_membership` charges it on a member's first membership, and this is
   /// that membership).
+  ///
+  /// Never quotes from a guess: with no setup read there is nothing to quote,
+  /// and the plan picker is not offered until there is (see [_planFields]), so
+  /// a plan is never chosen before the fees are known.
   FeeQuote _quoteFor(MembershipPlan? plan) {
-    // Legacy while the read is in flight or if it failed: a sale must not wait
-    // on it or break without it.
-    final FeeSetup setup = ref.read(feeSetupProvider).value ?? FeeSetup.legacy;
+    final FeeSetup? setup = ref.read(feeSetupProvider).value;
+    if (setup == null) {
+      return FeeQuote.none;
+    }
     return feeQuote(
       plan: plan,
       fees: setup.fees,
@@ -185,11 +190,11 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
     final saving = ref.watch(registerMemberProvider);
 
     // Watched here, not first read when a plan is picked: the fees must be
-    // loaded (and kept loaded) before a plan can be quoted. If they arrive
-    // after a plan was chosen, the "paid in full" amount that was prefilled
-    // from the legacy quote is refilled, so the figure the desk sees and the
-    // figure the RPC charges cannot disagree.
-    ref.watch(feeSetupProvider);
+    // loaded (and kept loaded) before a plan can be quoted, so the plan picker
+    // waits for them. If a later read changes the fees under a plan already
+    // chosen, the "paid in full" amount is refilled, so the figure the desk sees
+    // and the figure the RPC charges cannot disagree.
+    final AsyncValue<FeeSetup> feeSetup = ref.watch(feeSetupProvider);
     ref.listen<AsyncValue<FeeSetup>>(feeSetupProvider, (_, AsyncValue<FeeSetup> next) {
       if (next.hasValue &&
           _sellPlan &&
@@ -236,7 +241,9 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
         submitKey: const ValueKey<String>('register-submit'),
         submitLabel: selling ? 'Register and sell plan' : 'Register member',
         busy: saving,
-        onSubmit: _submit,
+        // A sale that cannot be quoted yet cannot be recorded. Registering
+        // without a plan needs no fees, so it stays available.
+        onSubmit: selling && !feeSetup.hasValue ? null : _submit,
         figures: figures,
       ),
       body: Form(
@@ -432,7 +439,7 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
                       'Leave off to register without a membership',
                     ),
                   ),
-                  if (_sellPlan) ..._planFields(plans),
+                  if (_sellPlan) ..._planFields(plans, feeSetup),
                 ],
               ),
               if (_sellPlan && plan != null) ...<Widget>[
@@ -452,16 +459,9 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
   List<SummaryLine> _summaryLines(MembershipPlan plan) {
     // A member being registered has never paid a fee, so every once-fee
     // applies -- no equivalent of the renew form's isFirstMembership flag is
-    // needed here. Watched, not read: the lines must follow the catalogue when
-    // it loads.
-    final FeeSetup setup = ref.watch(feeSetupProvider).value ?? FeeSetup.legacy;
-    final FeeQuote quote = feeQuote(
-      plan: plan,
-      fees: setup.fees,
-      catalogueEnabled: setup.catalogueEnabled,
-      standardSignupFeePaisa: setup.standardSignupFeePaisa,
-      isFirstMembership: true,
-    );
+    // needed here. `build` watches the setup, so the lines follow the catalogue
+    // when it is read again.
+    final FeeQuote quote = _quoteFor(plan);
     return <SummaryLine>[
       SummaryLine(plan.name, plan.pricePaisa),
       for (final SaleFee fee in quote.rows) ...<SummaryLine>[
@@ -479,7 +479,33 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
     ];
   }
 
-  List<Widget> _planFields(AsyncValue<List<MembershipPlan>> plans) {
+  List<Widget> _planFields(
+    AsyncValue<List<MembershipPlan>> plans,
+    AsyncValue<FeeSetup> feeSetup,
+  ) {
+    // No plan can be offered, and so none quoted, until the fees are read: on a
+    // catalogue org the legacy joining fee is not what the RPC charges. A failed
+    // read says so and can be retried, like the plan list below.
+    if (!feeSetup.hasValue) {
+      return <Widget>[
+        feeSetup.when(
+          loading: () => const Padding(
+            padding: EdgeInsets.all(Brand.spaceMd),
+            child: LinearProgressIndicator(),
+          ),
+          error: (Object error, StackTrace stackTrace) {
+            final AppFailure failure = mapError(error, stackTrace);
+            return FormProblem(
+              message: failure.message,
+              onRetry: failure.isRefusal
+                  ? null
+                  : () => ref.invalidate(feeSetupProvider),
+            );
+          },
+          data: (_) => const SizedBox.shrink(),
+        ),
+      ];
+    }
     return <Widget>[
       plans.when(
         loading: () => const Padding(

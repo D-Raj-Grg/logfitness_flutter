@@ -85,9 +85,10 @@ RenewalProjection projectRenewal({
   required DateTime? chosenStartDate,
   required int discountPaisa,
   required int amountPaidPaisa,
-  // How this org charges. The legacy path (the plan's own joining fee) until
-  // the catalogue is switched on, which is also what an unread setup means.
-  FeeSetup feeSetup = FeeSetup.legacy,
+  // How this org charges. Required, with no legacy default: a quote made
+  // before the setup is read would be the legacy joining fee on a catalogue
+  // org, a total the RPC then writes differently.
+  required FeeSetup feeSetup,
 }) {
   // The fees the plan carries. A once-fee is charged on the member's first
   // membership -- "does this member have any membership at all", the RPC's own
@@ -212,11 +213,11 @@ class _RenewMembershipScreenState extends ConsumerState<RenewMembershipScreen> {
     final Map<String, String> names = ref.watch(branchNamesProvider);
     final bool saving = ref.watch(renewMembershipProvider);
 
-    // Kept loaded for the life of the screen, and the "paid in full" amount is
-    // refilled if the fees arrive after a plan was already chosen (the prefilled
-    // plan on a renewal is the usual case), so the figure the desk sees and the
-    // figure the RPC charges cannot disagree.
-    ref.watch(feeSetupProvider);
+    // Kept loaded for the life of the screen. The form is not shown until it
+    // has a value (below), and the "paid in full" amount is refilled if a later
+    // read changes the fees under a plan already chosen, so the figure the desk
+    // sees and the figure the RPC charges cannot disagree.
+    final AsyncValue<FeeSetup> feeSetup = ref.watch(feeSetupProvider);
     ref.listen<AsyncValue<FeeSetup>>(feeSetupProvider, (_, AsyncValue<FeeSetup> next) {
       if (next.hasValue && _plan != null && _payment == PaymentStatus.full) {
         setState(_fillFullAmount);
@@ -257,8 +258,16 @@ class _RenewMembershipScreenState extends ConsumerState<RenewMembershipScreen> {
         value: memberships,
         onRetry: () =>
             ref.invalidate(memberMembershipsProvider(widget.memberId)),
-        data: (List<Membership> rows) =>
-            _buildForm(rows, options, names, saving),
+        // No form, and so no submit, until the fees have been read: a sale
+        // quoted before then would be quoted from the legacy joining fee, which
+        // on a catalogue org is not what the RPC charges. A failed read says so
+        // and offers a retry rather than quoting a guess.
+        data: (List<Membership> rows) => AsyncValueView<FeeSetup>(
+          value: feeSetup,
+          onRetry: () => ref.invalidate(feeSetupProvider),
+          data: (FeeSetup setup) =>
+              _buildForm(rows, options, names, saving, setup),
+        ),
       ),
     );
   }
@@ -268,6 +277,7 @@ class _RenewMembershipScreenState extends ConsumerState<RenewMembershipScreen> {
     List<String> options,
     Map<String, String> names,
     bool saving,
+    FeeSetup feeSetup,
   ) {
     final String? branchId = _branchId;
     final AsyncValue<List<MembershipPlan>> plans = branchId == null
@@ -275,10 +285,6 @@ class _RenewMembershipScreenState extends ConsumerState<RenewMembershipScreen> {
         : ref.watch(sellablePlansProvider(branchId));
 
     final MembershipPlan? plan = _plan;
-    // Legacy while the read is in flight or if it failed: a sale must not wait
-    // on it or break without it.
-    final FeeSetup feeSetup =
-        ref.watch(feeSetupProvider).value ?? FeeSetup.legacy;
     final RenewalProjection? projection = plan == null
         ? null
         : projectRenewal(
@@ -596,7 +602,7 @@ class _RenewMembershipScreenState extends ConsumerState<RenewMembershipScreen> {
           submitKey: const ValueKey<String>('renew-submit'),
           submitLabel: 'Record renewal',
           busy: saving,
-          onSubmit: () => _submit(existing),
+          onSubmit: () => _submit(existing, feeSetup),
           figures: figures,
         ),
       ],
@@ -683,7 +689,10 @@ class _RenewMembershipScreenState extends ConsumerState<RenewMembershipScreen> {
   /// and a renewal does not.
   void _fillFullAmount() {
     final MembershipPlan? plan = _plan;
-    if (plan == null) {
+    // The form is only shown once the fees have been read, so there is always a
+    // setup here; without one there is no total to fill, never a legacy one.
+    final FeeSetup? feeSetup = ref.read(feeSetupProvider).value;
+    if (plan == null || feeSetup == null) {
       _amountPaid.text = '';
       return;
     }
@@ -697,12 +706,12 @@ class _RenewMembershipScreenState extends ConsumerState<RenewMembershipScreen> {
       chosenStartDate: _startDate,
       discountPaisa: paisaOrZero(_discount.text),
       amountPaidPaisa: 0,
-      feeSetup: ref.read(feeSetupProvider).value ?? FeeSetup.legacy,
+      feeSetup: feeSetup,
     );
     _amountPaid.text = fromPaisa(projection.totalPaisa);
   }
 
-  Future<void> _submit(List<Membership> existing) async {
+  Future<void> _submit(List<Membership> existing, FeeSetup feeSetup) async {
     if (!(_form.currentState?.validate() ?? false)) {
       return;
     }
@@ -742,7 +751,7 @@ class _RenewMembershipScreenState extends ConsumerState<RenewMembershipScreen> {
       chosenStartDate: _startDate,
       discountPaisa: paisaOrZero(_discount.text),
       amountPaidPaisa: _paidPaisa,
-      feeSetup: ref.read(feeSetupProvider).value ?? FeeSetup.legacy,
+      feeSetup: feeSetup,
     );
 
     final RenewOutcome outcome = await ref

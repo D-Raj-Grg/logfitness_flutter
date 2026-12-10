@@ -87,9 +87,8 @@ class _FeesScreenState extends ConsumerState<FeesScreen> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(
-            turnOff ? '${fee.name} is now inactive.' : '${fee.name} is active.',
-          ),
+          // The console's own word for a toggled fee (`setFeeActive`).
+          content: const Text('Updated.'),
         ),
       );
   }
@@ -105,8 +104,11 @@ class _FeesScreenState extends ConsumerState<FeesScreen> {
     final bool canManage = ref
         .watch(staffCapabilitiesProvider)
         .contains(StaffCapability.manageFees);
-    final bool charging =
-        ref.watch(feeSetupProvider).value?.catalogueEnabled ?? false;
+    // Only a setup that was actually read can say the fees are not being
+    // charged: while it loads, or if it failed, the screen says nothing rather
+    // than tell a catalogue org its fees are idle.
+    final FeeSetup? setup = ref.watch(feeSetupProvider).value;
+    final bool notCharging = setup != null && !setup.catalogueEnabled;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Fees')),
@@ -119,7 +121,23 @@ class _FeesScreenState extends ConsumerState<FeesScreen> {
           : null,
       body: Column(
         children: <Widget>[
-          if (!charging)
+          // The console's page blurb (`/settings/fees`).
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              Brand.spaceMd,
+              Brand.spaceMd,
+              Brand.spaceMd,
+              0,
+            ),
+            child: Text(
+              'What you charge on top of a plan, such as registration or a '
+              'member card. Each fee prints as its own line on the invoice.',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          if (notCharging)
             Container(
               key: const ValueKey<String>('fees-not-charging'),
               width: double.infinity,

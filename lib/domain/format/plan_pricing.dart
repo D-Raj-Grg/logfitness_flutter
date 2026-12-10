@@ -4,7 +4,9 @@
 // the database's `sale_fees()` (`20261027100000_fee_catalogue.sql`) and
 // `renew_membership`: the counter must not promise a number the RPC then writes
 // differently.
-import 'package:flutter/foundation.dart';
+// `immutable` comes by way of freezed_annotation (a declared dependency that
+// re-exports package:meta): lib/domain must not import Flutter.
+import 'package:freezed_annotation/freezed_annotation.dart' show immutable;
 
 import 'package:logfitness_flutter/data/fees/fee.dart';
 import 'package:logfitness_flutter/data/plans/membership_plan.dart';

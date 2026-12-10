@@ -106,8 +106,9 @@ Future<void> _pump(
   StaffRole role = StaffRole.owner,
   List<String> mine = const <String>[],
   double width = 360,
-  // Tall enough, in the form tests, that the whole lazy list is built: the card
-  // fee field pushed the duration below the fold of the default surface.
+  // Tall enough, in the form tests, that the whole lazy list is built: the joining
+  // fee field (or, once the catalogue is on, the plan's fees) pushed the duration
+  // below the fold of the default surface.
   double height = 800,
   double textScale = 1,
 }) async {

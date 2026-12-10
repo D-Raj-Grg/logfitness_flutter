@@ -142,13 +142,20 @@ Future<void> _pump(
   List<Branch> branches = const <Branch>[],
   FeeSetup feeSetup = FeeSetup.legacy,
   // Overrides [feeSetup] with a read the test completes by hand, to pin what
-  // happens when the fees arrive after a plan was already picked.
+  // the form does while the fees are still being read.
   Future<FeeSetup>? feeSetupFuture,
+  // Overrides both with a read that runs afresh each time the provider is
+  // (re)built, so a test can fail the first read and let a retry succeed.
+  Future<FeeSetup> Function()? feeSetupRead,
 }) async {
   final claims = _claims(role, claimedBranches);
 
   await tester.pumpWidget(
     ProviderScope(
+      // No automatic retry: Riverpod's default re-runs a failed read after a
+      // backoff, which `pumpAndSettle` would let succeed before the test could
+      // see the failure it is about.
+      retry: (_, _) => null,
       overrides: [
         claimsProvider.overrideWithValue(claims),
         principalProvider.overrideWithValue(
@@ -158,7 +165,10 @@ Future<void> _pump(
         plansRepositoryProvider.overrideWithValue(plans),
         membersRepositoryProvider.overrideWithValue(members),
         feeSetupProvider.overrideWith(
-          (ref) => feeSetupFuture ?? Future<FeeSetup>.value(feeSetup),
+          (ref) =>
+              feeSetupRead?.call() ??
+              feeSetupFuture ??
+              Future<FeeSetup>.value(feeSetup),
         ),
       ],
       child: MaterialApp(
@@ -171,7 +181,10 @@ Future<void> _pump(
 }
 
 /// Fills the two required member fields and switches the sale on.
-Future<void> _startSale(WidgetTester tester) async {
+///
+/// [settle] false for a form that is waiting on the fees: its progress bar
+/// animates forever, so `pumpAndSettle` would never return.
+Future<void> _startSale(WidgetTester tester, {bool settle = true}) async {
   await tester.enterText(
     find.widgetWithText(TextFormField, 'Full name'),
     'Anjali Shrestha',
@@ -189,7 +202,11 @@ Future<void> _startSale(WidgetTester tester) async {
   await tester.ensureVisible(toggle);
   await tester.pumpAndSettle();
   await tester.tap(toggle);
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+  }
 }
 
 Future<void> _pickPlan(WidgetTester tester, String name) async {
@@ -354,33 +371,40 @@ void main() {
     expect(members.lastCall!['amountPaidPaisa'], 370000);
   });
 
-  testWidgets('fees that arrive after the plan was picked refill the paid-in-full amount', (
-    tester,
-  ) async {
+  testWidgets('no plan is offered, and no sale can be recorded, while the fees '
+      'are still being read', (tester) async {
+    // Quoting before the read would quote the legacy joining fee, which on a
+    // catalogue org is not what the RPC charges.
     final members = _FakeMembersRepository();
     final Completer<FeeSetup> late = Completer<FeeSetup>();
     await _pump(
       tester,
       members: members,
       plans: _FakePlansRepository(
-        plans: <MembershipPlan>[_plan('p-1', 'Gym Only', pricePaisa: 300000)],
+        plans: <MembershipPlan>[
+          _plan('p-1', 'Gym Only', pricePaisa: 300000, signupFeePaisa: 50000),
+        ],
       ),
       branches: <Branch>[_branch('branch-a', 'Thamel')],
       feeSetupFuture: late.future,
     );
 
-    await _startSale(tester);
-    await _pickPlan(tester, 'Gym Only');
+    await _startSale(tester, settle: false);
 
-    TextField amountField() => tester.widget<TextField>(
-      find.descendant(
-        of: find.byKey(const ValueKey<String>('register-amount-paid')),
-        matching: find.byType(TextField),
-      ),
+    expect(
+      find.byKey(const ValueKey<String>('register-plan-branch-a')),
+      findsNothing,
     );
-
-    // Fees not known yet: quoted on the legacy path, the plain price.
-    expect(amountField().controller?.text, '3000');
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('register-submit')),
+          )
+          .onPressed,
+      isNull,
+      reason: 'a sale that cannot be quoted cannot be recorded',
+    );
+    expect(members.lastCall, isNull);
 
     late.complete(
       const FeeSetup(
@@ -403,11 +427,117 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // The figure on screen follows the fees, so it matches what is charged.
-    expect(amountField().controller?.text, '3500');
+    // Read: the plan is offered, and the figure on screen is the catalogue's
+    // (3000 plan + 500 registration), not the legacy 50000 joining fee.
+    await _pickPlan(tester, 'Gym Only');
+    final amount = tester.widget<TextField>(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('register-amount-paid')),
+        matching: find.byType(TextField),
+      ),
+    );
+    expect(amount.controller?.text, '3500');
 
     await _submit(tester);
     expect(members.lastCall!['amountPaidPaisa'], 350000);
+  });
+
+  testWidgets('a failed fee read says so and can be retried, instead of '
+      'quoting the legacy fee', (tester) async {
+    final members = _FakeMembersRepository();
+    int reads = 0;
+    await _pump(
+      tester,
+      members: members,
+      plans: _FakePlansRepository(
+        plans: <MembershipPlan>[
+          _plan('p-1', 'Gym Only', pricePaisa: 300000, signupFeePaisa: 50000),
+        ],
+      ),
+      branches: <Branch>[_branch('branch-a', 'Thamel')],
+      feeSetupRead: () async {
+        reads++;
+        if (reads == 1) {
+          throw Exception('the fees could not be read');
+        }
+        return const FeeSetup(
+          fees: <Fee>[
+            Fee(
+              id: 'f-reg',
+              orgId: 'org-1',
+              name: 'Registration fee',
+              chargeRule: FeeChargeRule.once,
+              amountPaisa: 50000,
+              allPlans: true,
+              planIds: <String>[],
+              isActive: true,
+              sortOrder: 0,
+            ),
+          ],
+          catalogueEnabled: true,
+          standardSignupFeePaisa: 0,
+        );
+      },
+    );
+
+    await _startSale(tester);
+
+    expect(
+      find.byKey(const ValueKey<String>('register-plan-branch-a')),
+      findsNothing,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('register-submit')),
+          )
+          .onPressed,
+      isNull,
+    );
+
+    await tester.ensureVisible(find.text('Try again'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(reads, 2);
+
+    await _pickPlan(tester, 'Gym Only');
+    final amount = tester.widget<TextField>(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('register-amount-paid')),
+        matching: find.byType(TextField),
+      ),
+    );
+    expect(amount.controller?.text, '3500');
+
+    await _submit(tester);
+    expect(members.lastCall!['amountPaidPaisa'], 350000);
+  });
+
+  testWidgets('registering without a plan needs no fees, so it is not held up '
+      'by them', (tester) async {
+    final members = _FakeMembersRepository();
+    await _pump(
+      tester,
+      members: members,
+      plans: _FakePlansRepository(),
+      branches: <Branch>[_branch('branch-a', 'Thamel')],
+      feeSetupFuture: Completer<FeeSetup>().future,
+    );
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Full name'),
+      'Anjali Shrestha',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Phone'),
+      '9800000000',
+    );
+    await _submit(tester);
+
+    expect(members.lastCall, isNotNull);
+    expect(members.lastCall!['planId'], isNull);
+    expect(members.lastCall!['amountPaidPaisa'], 0);
   });
 
   testWidgets('unpaid sends no money at all, and hides the amount', (

@@ -240,6 +240,7 @@ void main() {
         chosenStartDate: null,
         discountPaisa: 0,
         amountPaidPaisa: 0,
+        feeSetup: FeeSetup.legacy,
       );
       expect(first.fees.chargedPaisa, 100000);
       expect(first.subtotalPaisa, 600000);
@@ -257,6 +258,7 @@ void main() {
         chosenStartDate: null,
         discountPaisa: 0,
         amountPaidPaisa: 0,
+        feeSetup: FeeSetup.legacy,
       );
       expect(renewal.fees.chargedPaisa, 0);
       expect(renewal.subtotalPaisa, 500000);
@@ -355,6 +357,7 @@ void main() {
         chosenStartDate: null,
         discountPaisa: 99999999,
         amountPaidPaisa: 0,
+        feeSetup: FeeSetup.legacy,
       );
       expect(projection.discountPaisa, projection.subtotalPaisa);
       expect(projection.totalPaisa, 0);
@@ -374,6 +377,7 @@ void main() {
         chosenStartDate: null,
         discountPaisa: 0,
         amountPaidPaisa: 0,
+        feeSetup: FeeSetup.legacy,
       );
 
       expect(projection.startDate, DateTime.utc(2026, 10, 1));
@@ -395,6 +399,7 @@ void main() {
         chosenStartDate: null,
         discountPaisa: 0,
         amountPaidPaisa: 0,
+        feeSetup: FeeSetup.legacy,
       );
 
       expect(projection.startDate, today);
@@ -408,6 +413,7 @@ void main() {
         chosenStartDate: null,
         discountPaisa: 0,
         amountPaidPaisa: 0,
+        feeSetup: FeeSetup.legacy,
       );
 
       expect(projection.endDate, isNull);
@@ -433,6 +439,7 @@ void main() {
           chosenStartDate: null,
           discountPaisa: 0,
           amountPaidPaisa: 900000,
+          feeSetup: FeeSetup.legacy,
         );
 
         expect(projection.totalPaisa, 500000);
@@ -455,6 +462,7 @@ void main() {
         chosenStartDate: null,
         discountPaisa: 900000,
         amountPaidPaisa: 0,
+        feeSetup: FeeSetup.legacy,
       );
 
       expect(projection.discountPaisa, 500000);
@@ -476,6 +484,7 @@ void main() {
         chosenStartDate: null,
         discountPaisa: paisaOrZero('500'),
         amountPaidPaisa: paisaOrZero('2000.50'),
+        feeSetup: FeeSetup.legacy,
       );
 
       expect(projection.discountPaisa, 50000);
