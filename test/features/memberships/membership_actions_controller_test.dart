@@ -9,12 +9,14 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/members/member_rpc_results.dart';
+import 'package:logfitness_flutter/data/memberships/membership.dart';
 import 'package:logfitness_flutter/data/memberships/membership_rpc_results.dart';
 import 'package:logfitness_flutter/data/memberships/memberships_repository.dart';
 import 'package:logfitness_flutter/data/payments/payment_rpc_results.dart';
 import 'package:logfitness_flutter/data/payments/payments_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/features/memberships/membership_actions_controller.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -28,6 +30,7 @@ class _FakeMembershipsRepository implements MembershipsRepository {
   int unfreezeCalls = 0;
   int cancelCalls = 0;
   int adjustCalls = 0;
+  int adjustDiscountCalls = 0;
   int setLeftCalls = 0;
   int reactivateCalls = 0;
 
@@ -45,13 +48,20 @@ class _FakeMembershipsRepository implements MembershipsRepository {
   Future<FreezeMembershipResult> freezeMembership(
     String membershipId, {
     String? notes,
+    DateTime? frozenUntil,
   }) async {
     freezeCalls++;
-    lastArgs = <String, Object?>{'membershipId': membershipId, 'notes': notes};
+    lastArgs = <String, Object?>{
+      'membershipId': membershipId,
+      'notes': notes,
+      'frozenUntil': frozenUntil,
+    };
     await _wait();
     return FreezeMembershipResult(
       membershipId: membershipId,
       frozenOn: DateTime.utc(2026, 9, 10),
+      frozenUntil: frozenUntil,
+      days: frozenUntil?.difference(DateTime.utc(2026, 9, 10)).inDays,
     );
   }
 
@@ -107,6 +117,39 @@ class _FakeMembershipsRepository implements MembershipsRepository {
       daysMoved: 3,
       daysChanged: 0,
       status: MembershipStatus.active,
+    );
+  }
+
+  @override
+  Future<AdjustMembershipDiscountResult> adjustMembershipDiscount({
+    required String membershipId,
+    required int discountPaisa,
+    required DiscountReason discountReason,
+    String? discountNote,
+    required String reason,
+  }) async {
+    adjustDiscountCalls++;
+    lastArgs = <String, Object?>{
+      'membershipId': membershipId,
+      'discountPaisa': discountPaisa,
+      'discountReason': discountReason,
+      'discountNote': discountNote,
+      'reason': reason,
+    };
+    await _wait();
+    return AdjustMembershipDiscountResult(
+      membershipId: membershipId,
+      memberId: 'member-1',
+      invoiceId: 'invoice-1',
+      invoiceNo: 'INV-0007',
+      subtotalPaisa: 660000,
+      previousDiscountPaisa: 0,
+      discountPaisa: discountPaisa,
+      discountReason: discountReason,
+      totalPaisa: 660000 - discountPaisa,
+      paidPaisa: 0,
+      duePaisa: 660000 - discountPaisa,
+      status: InvoiceStatus.unpaid,
     );
   }
 
@@ -208,6 +251,26 @@ class _FakePaymentsRepository implements PaymentsRepository {
       throw UnimplementedError('${invocation.memberName} is not faked');
 }
 
+Membership _membership({int freezeDays = 15}) => Membership(
+  id: 'ms-1',
+  orgId: 'org-1',
+  branchId: 'branch-1',
+  memberId: 'member-1',
+  planId: 'plan-1',
+  planName: 'Half-yearly',
+  planType: PlanType.time,
+  startDate: DateTime.utc(2026, 9, 1),
+  endDate: DateTime.utc(2027, 3, 1),
+  pricePaisa: 900000,
+  discountPaisa: 0,
+  signupFeePaisa: 0,
+  status: MembershipStatus.active,
+  frozenDays: 0,
+  freezeDays: freezeDays,
+  createdAt: DateTime.utc(2026, 9, 1),
+  updatedAt: DateTime.utc(2026, 9, 1),
+);
+
 void main() {
   late _FakeMembershipsRepository memberships;
   late _FakePaymentsRepository payments;
@@ -234,9 +297,97 @@ void main() {
   MembershipActions notifier() =>
       container.read(membershipActionsProvider.notifier);
 
+  group('freezing books a fixed length', () {
+    test('sends p_frozen_until = the gym\'s today + min(7, plan days)', () async {
+      await notifier().freeze(
+        _membership(freezeDays: 30),
+        today: DateTime.utc(2026, 12, 28),
+      );
+
+      // 30 free days on the plan, but one freeze is never longer than 7.
+      // Across a year boundary: calendar days, not 24-hour blocks.
+      expect(memberships.lastArgs['frozenUntil'], DateTime.utc(2027, 1, 4));
+      expect(memberships.lastArgs['membershipId'], 'ms-1');
+    });
+
+    test('a plan with fewer than 7 days books just those', () async {
+      await notifier().freeze(
+        _membership(freezeDays: 3),
+        today: DateTime.utc(2026, 12, 10),
+      );
+
+      expect(memberships.lastArgs['frozenUntil'], DateTime.utc(2026, 12, 13));
+    });
+
+    test('takes the org\'s day, not the device\'s, when none is given', () async {
+      await notifier().freeze(_membership(freezeDays: 7));
+
+      final DateTime sent = memberships.lastArgs['frozenUntil']! as DateTime;
+      final DateTime orgToday = todayInOrgTimezone();
+      // The org's today can tick over between the two reads; one of the two
+      // adjacent days is the answer, and it is a date-only value either way.
+      expect(sent.isUtc, isTrue);
+      expect(
+        <DateTime>[
+          orgToday.add(const Duration(days: 7)),
+          orgToday.subtract(const Duration(days: 1)).add(const Duration(days: 7)),
+        ],
+        contains(sent),
+      );
+    });
+
+    test('a blank note is sent as no note', () async {
+      await notifier().freeze(
+        _membership(),
+        notes: '   ',
+        today: DateTime.utc(2026, 12, 10),
+      );
+
+      expect(memberships.lastArgs['notes'], isNull);
+    });
+
+    test('a plan with no freeze days is refused without a round trip', () async {
+      final result = await notifier().freeze(
+        _membership(freezeDays: 0),
+        today: DateTime.utc(2026, 12, 10),
+      );
+
+      // The server's own sentence, so the refusal reads the same wherever it
+      // comes from. The RPC would otherwise answer "The resume date must be
+      // after today", which blames the wrong thing.
+      final failure =
+          (result as MembershipActionFailed<FreezeMembershipResult>).failure;
+      expect(failure.message, 'This plan does not include freezing');
+      expect(memberships.freezeCalls, 0);
+    });
+
+    test('the server\'s refusal reaches the caller verbatim', () async {
+      // `raise exception ... using errcode = 'check_violation'` in
+      // `freeze_membership`.
+      memberships.error = const PostgrestException(
+        message: 'A freeze on this plan can last at most 5 days',
+        code: '23514',
+      );
+
+      final result = await notifier().freeze(
+        _membership(freezeDays: 7),
+        today: DateTime.utc(2026, 12, 10),
+      );
+
+      final failure =
+          (result as MembershipActionFailed<FreezeMembershipResult>).failure;
+      expect(failure.kind, FailureKind.invalid);
+      expect(failure.message, 'A freeze on this plan can last at most 5 days');
+    });
+  });
+
   group('every action reports its outcome', () {
     test('freeze reports the day the freeze started', () async {
-      final result = await notifier().freeze('ms-1', notes: 'Travelling');
+      final result = await notifier().freeze(
+        _membership(),
+        notes: 'Travelling',
+        today: DateTime.utc(2026, 9, 10),
+      );
 
       expect(result, isA<MembershipActionSucceeded<FreezeMembershipResult>>());
       final value =
@@ -244,6 +395,7 @@ void main() {
       // Read back from the RPC, which stamps it from `org_today` -- not from
       // this machine's clock.
       expect(value.frozenOn, DateTime.utc(2026, 9, 10));
+      expect(value.days, 7);
       expect(memberships.lastArgs['notes'], 'Travelling');
     });
 
@@ -292,6 +444,56 @@ void main() {
       expect(memberships.adjustCalls, 1);
       expect(memberships.lastArgs.containsKey('endDate'), isTrue);
       expect(memberships.lastArgs['endDate'], isNull);
+    });
+
+    test('adjusting the price reports the invoice as the RPC left it', () async {
+      final result = await notifier().adjustDiscount(
+        membershipId: 'ms-1',
+        discountPaisa: 60000,
+        discountReason: DiscountReason.other,
+        discountNote: 'Agreed a week later',
+        reason: 'Negotiated with the member',
+      );
+
+      final value = (result
+              as MembershipActionSucceeded<AdjustMembershipDiscountResult>)
+          .value;
+      expect(value.invoiceNo, 'INV-0007');
+      expect(value.totalPaisa, 600000);
+      expect(memberships.lastArgs, <String, Object?>{
+        'membershipId': 'ms-1',
+        'discountPaisa': 60000,
+        'discountReason': DiscountReason.other,
+        'discountNote': 'Agreed a week later',
+        'reason': 'Negotiated with the member',
+      });
+    });
+
+    test('a note is only sent with the reason that needs one', () async {
+      // The console only renders the note field for "Other"; a note typed and
+      // then abandoned by changing the reason must not travel.
+      await notifier().adjustDiscount(
+        membershipId: 'ms-1',
+        discountPaisa: 60000,
+        discountReason: DiscountReason.festival,
+        discountNote: 'left over from Other',
+        reason: 'Matched a quoted price',
+      );
+
+      expect(memberships.lastArgs['discountNote'], isNull);
+    });
+
+    test('the reasons are trimmed before they are sent', () async {
+      await notifier().adjustDiscount(
+        membershipId: 'ms-1',
+        discountPaisa: 60000,
+        discountReason: DiscountReason.other,
+        discountNote: '  Agreed a week later  ',
+        reason: '  Manager approved  ',
+      );
+
+      expect(memberships.lastArgs['discountNote'], 'Agreed a week later');
+      expect(memberships.lastArgs['reason'], 'Manager approved');
     });
 
     test('mark left reports the derived status rather than assuming it',
@@ -483,6 +685,21 @@ void main() {
       expect(result, isA<MembershipActionFailed<AdjustMembershipDatesResult>>());
     });
 
+    test('a price change with no reason never reaches the RPC', () async {
+      final result = await notifier().adjustDiscount(
+        membershipId: 'ms-1',
+        discountPaisa: 60000,
+        discountReason: DiscountReason.festival,
+        reason: '  ',
+      );
+
+      expect(memberships.adjustDiscountCalls, 0);
+      expect(
+        result,
+        isA<MembershipActionFailed<AdjustMembershipDiscountResult>>(),
+      );
+    });
+
     test('a refund of nothing is refused before the RPC', () async {
       final result = await notifier().refund(
         paymentId: 'pay-1',
@@ -529,6 +746,43 @@ void main() {
         (result as MembershipActionFailed<MembershipStatusResult>).isRefusal,
         isTrue,
       );
+    });
+
+    test('a refused price change is a refusal, with the check sentence kept',
+        () async {
+      memberships.error = const PostgrestException(
+        message: 'Only an owner or the branch manager can change a price',
+        code: '42501',
+      );
+      final refused = await notifier().adjustDiscount(
+        membershipId: 'ms-1',
+        discountPaisa: 60000,
+        discountReason: DiscountReason.festival,
+        reason: 'Negotiated with the member',
+      );
+      expect(
+        (refused as MembershipActionFailed<AdjustMembershipDiscountResult>)
+            .isRefusal,
+        isTrue,
+      );
+
+      // The RPC's own sentences for a rule it enforces pass through as
+      // written -- "refund the difference first" is the instruction.
+      memberships.error = const PostgrestException(
+        message: 'Rs 3000 has already been collected on invoice INV-0007; '
+            'refund the difference before lowering the price',
+        code: '23514',
+      );
+      final invalid = await notifier().adjustDiscount(
+        membershipId: 'ms-1',
+        discountPaisa: 600000,
+        discountReason: DiscountReason.festival,
+        reason: 'Negotiated with the member',
+      );
+      final failed =
+          invalid as MembershipActionFailed<AdjustMembershipDiscountResult>;
+      expect(failed.failure.kind, FailureKind.invalid);
+      expect(failed.failure.message, contains('refund the difference'));
     });
 
     test('a check violation keeps the database\'s own sentence', () async {

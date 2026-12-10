@@ -14,6 +14,7 @@ import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/members/member.dart';
 import 'package:logfitness_flutter/data/members/member_overview.dart';
 import 'package:logfitness_flutter/data/memberships/membership.dart';
+import 'package:logfitness_flutter/data/memberships/membership_freeze.dart';
 import 'package:logfitness_flutter/data/payments/invoice.dart';
 import 'package:logfitness_flutter/data/payments/payment.dart';
 import 'package:logfitness_flutter/data/payments/payment_with_collector.dart';
@@ -30,8 +31,10 @@ import 'package:logfitness_flutter/features/attendance/attendance_load_more.dart
 import 'package:logfitness_flutter/features/attendance/attendance_log_controller.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/members/member_admin_panel.dart';
+import 'package:logfitness_flutter/features/memberships/freeze_line.dart';
 import 'package:logfitness_flutter/features/memberships/membership_action_panel.dart';
 import 'package:logfitness_flutter/features/members/member_detail_controller.dart';
+import 'package:logfitness_flutter/features/members/member_freezes_tab.dart';
 import 'package:logfitness_flutter/features/members/widgets/member_avatar.dart';
 import 'package:logfitness_flutter/features/members/member_labels.dart';
 import 'package:logfitness_flutter/features/notifications/member_message_sheet.dart';
@@ -61,10 +64,10 @@ class MemberDetailScreen extends ConsumerWidget {
     final String? fullName = profile.value?.overview.fullName;
 
     return DefaultTabController(
-      // Messages sits after Attendance and before Actions: it is history, like
-      // the four before it, and Actions stays last because it is the only tab
-      // that changes anything.
-      length: 6,
+      // Freezes and Messages sit after Attendance and before Actions: they are
+      // history, like the four before them, and Actions stays last because it
+      // is the only tab that changes anything.
+      length: 7,
       child: Scaffold(
         appBar: AppBar(
           // The name is the first line of the header below; saying it twice
@@ -94,6 +97,7 @@ class MemberDetailScreen extends ConsumerWidget {
               Tab(text: 'Invoices'),
               Tab(text: 'Payments'),
               Tab(text: 'Attendance'),
+              Tab(text: 'Freezes'),
               Tab(text: 'Messages'),
               Tab(text: 'Actions'),
             ],
@@ -125,6 +129,7 @@ class MemberDetailScreen extends ConsumerWidget {
                       _InvoicesTab(memberId: memberId),
                       _PaymentsTab(memberId: memberId),
                       _AttendanceTab(memberId: memberId),
+                      MemberFreezesTab(memberId: memberId),
                       MemberMessagesTab(
                         memberId: memberId,
                         memberName: loaded.overview.fullName,
@@ -285,11 +290,11 @@ class _Header extends ConsumerWidget {
               background: scheme.surfaceContainerHighest,
               foreground: scheme.onSurfaceVariant,
               title: 'App invite pending',
-              // `invited_at` is an instant, so it takes the timezone-aware
+              // An invite time is an instant, so it takes the timezone-aware
               // formatter -- the opposite of the date columns above.
               detail:
-                  'Invited ${formatDate(member.invitedAt!)}, not yet '
-                  'accepted.',
+                  'Invited ${formatDate(member.pendingInviteAt!)}, not yet '
+                  'signed in.',
             ),
           ],
         ],
@@ -740,6 +745,12 @@ class _MembershipsTab extends ConsumerWidget {
             '$period$sessions',
             '${branchNames[row.branchId] ?? 'Branch'}'
                 '${row.discountPaisa > 0 ? ' · ${formatMoney(row.discountPaisa)} off' : ''}',
+            // A running freeze says how long it is and when it ends, so the
+            // strip answers "is she back yet?" without opening the Freezes
+            // tab. An old open-ended one has no date to give.
+            if (row.status == MembershipStatus.frozen)
+              '${frozenDaysLine(row, todayInOrgTimezone())}'
+                  '${row.frozenUntil == null ? '' : ' · resumes ${formatPlainDate(row.frozenUntil!)}'}',
           ],
           amount: formatMoney(row.pricePaisa),
           pill: _Pill(
@@ -1013,21 +1024,53 @@ class _ActionsTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final memberships = ref.watch(memberMembershipsProvider(profile.member.id));
     final payments = ref.watch(memberPaymentsProvider(profile.member.id));
+    final invoices = ref.watch(memberInvoicesProvider(profile.member.id));
+    // The freeze history and the owner's switch only word the Freeze line; a
+    // read that has not landed (or failed) must not take the other actions
+    // away, so each falls back to "nothing used" and "on". The server refuses
+    // whatever should not be allowed either way.
+    final List<MembershipFreeze> freezes =
+        ref.watch(memberFreezesProvider(profile.member.id)).value ??
+        const <MembershipFreeze>[];
+    final bool freezeEnabled = ref.watch(freezeEnabledProvider).value ?? true;
+
+    // The membership the lifecycle actions act on is the member's current one
+    // -- the same row the header and `freeze_available` are about -- found by
+    // id as the console does. Failing that, the newest row: an expired one
+    // from two years ago is history, not a thing to freeze.
+    final List<Membership> rows = memberships.value ?? const <Membership>[];
+    final String? currentId = profile.overview.currentMembershipId;
+    Membership? current;
+    for (final Membership row in rows) {
+      if (row.id == currentId) {
+        current = row;
+        break;
+      }
+    }
+    current ??= rows.firstOrNull;
 
     return ListView(
       padding: const EdgeInsets.all(Brand.spaceMd),
       children: <Widget>[
         MembershipActionPanel(
           member: profile.member,
-          // The membership the lifecycle actions act on is the current one;
-          // an expired row from two years ago is history, not a thing to
-          // freeze.
-          membership: memberships.value?.firstOrNull,
+          membership: current,
           payments: payments.value ?? const <PaymentWithCollector>[],
+          // "Adjust price" acts on the current membership's own invoice.
+          invoices: invoices.value ?? const <Invoice>[],
+          // `member_overview.freeze_available`: the owner's switch, the
+          // allowance copied at sale and "frozen once" are all decided in the
+          // database, so a Freeze offered here is one the RPC will take.
+          freezeAvailable: profile.overview.freezeAvailable ?? 0,
+          freezeEnabled: freezeEnabled,
+          freezeUsed: freezeUsedFor(current, freezes),
           onChanged: () {
             ref.invalidate(memberProfileProvider(profile.member.id));
             ref.invalidate(memberMembershipsProvider(profile.member.id));
             ref.invalidate(memberPaymentsProvider(profile.member.id));
+            // A re-priced invoice has a new total and a new due.
+            ref.invalidate(memberInvoicesProvider(profile.member.id));
+            ref.invalidate(memberFreezesProvider(profile.member.id));
           },
         ),
         MemberAdminPanel(member: profile.member),

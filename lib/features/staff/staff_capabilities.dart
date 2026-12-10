@@ -165,11 +165,39 @@ enum StaffCapability {
   /// refused `42501` on save.
   manageOrgProfile,
 
+  /// The fees catalogue: registration, card and any other charge on top of a
+  /// plan, and which plans carry it (Settings -> Fees).
+  ///
+  /// Owner only. `fees` INSERT and UPDATE require `jwt_is_owner()` in RLS, and
+  /// the console's `/settings/fees` is `requireRole('owner')`: pricing the gym
+  /// is the owner's call. Every seller can *read* the catalogue -- the counter
+  /// quotes from it -- which is why this is a gate on the screen, not on the
+  /// data. A manager reaching the screen anyway would be refused on save.
+  manageFees,
+
   /// Manager capability across *every* branch in the org, rather than only
   /// the branches on the staff row. Read by the branch switcher, never by a
   /// nav destination — an owner's surface is a manager's surface widened, not
   /// a different set of screens.
   accessAllBranches,
+
+  // --- member app invites (2.0 parity, Task 4.4) ---------------------------
+  /// Invite one member to the member app (`app_invite_preview`,
+  /// `invite_member_to_app`): makes a new PIN and texts or emails it.
+  ///
+  /// Front desk and up, transcribed from `member_pin_authorize`, which gates
+  /// both RPCs on `jwt_can_serve_members()` -- `{owner, manager, front_desk}` --
+  /// and, outside the owner, on the member's home branch. The console's
+  /// `DESK_ROLES`. A trainer is refused `42501`.
+  inviteToApp,
+
+  /// Invite many members at once (`app_invite_bulk_count`,
+  /// `invite_members_to_app_bulk`).
+  ///
+  /// Owner and manager only: both RPCs raise `insufficient_privilege` for
+  /// anyone else, and the console's `BULK_ROLES` is the same pair. A manager's
+  /// reach is their own branches (`has_branch_access`), an owner's the org.
+  bulkInviteToApp,
 }
 
 /// "Check-in (scan and manual), collect payment, walk-in signup, renewals,
@@ -184,6 +212,7 @@ const Set<StaffCapability> _frontDesk = <StaffCapability>{
   StaffCapability.recordDeparture,
   StaffCapability.sendMemberMessage,
   StaffCapability.sendAnnouncement,
+  StaffCapability.inviteToApp,
 };
 
 /// "Everything front desk can do, plus member management, freezes,
@@ -197,6 +226,7 @@ const Set<StaffCapability> _manager = <StaffCapability>{
   StaffCapability.viewBranchReports,
   StaffCapability.viewNotificationLog,
   StaffCapability.managePlans,
+  StaffCapability.bulkInviteToApp,
 };
 
 /// PLANNING.md §4, transcribed. This is the whole role model; nothing else in
@@ -218,6 +248,7 @@ _capabilitiesByRole = <StaffRole, Set<StaffCapability>>{
     StaffCapability.accessAllBranches,
     StaffCapability.configureNotifications,
     StaffCapability.manageOrgProfile,
+    StaffCapability.manageFees,
   },
 };
 

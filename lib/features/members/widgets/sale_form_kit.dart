@@ -336,7 +336,9 @@ class SaleSummaryBar extends StatelessWidget {
 
   final Key submitKey;
   final String submitLabel;
-  final VoidCallback onSubmit;
+
+  /// Null disables the button: the sale cannot be quoted yet.
+  final VoidCallback? onSubmit;
   final bool busy;
 
   /// Null for a form with nothing to total (editing a member).

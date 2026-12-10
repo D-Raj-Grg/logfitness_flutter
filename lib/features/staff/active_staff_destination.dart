@@ -47,6 +47,7 @@ class ActiveStaffDestination extends Notifier<String> {
     final List<StaffDestination> offered = _offered(
       ref.read(staffRoleProvider),
       ref.read(staffCapabilitiesProvider),
+      ref.read(staffDestinationsProvider),
     );
     if (offered.any((StaffDestination d) => d.id == id)) {
       state = id;
@@ -57,6 +58,7 @@ class ActiveStaffDestination extends Notifier<String> {
     final List<StaffDestination> offered = _offered(
       ref.watch(staffRoleProvider),
       ref.watch(staffCapabilitiesProvider),
+      ref.watch(staffDestinationsProvider),
     );
     return offered.isEmpty ? '' : offered.first.id;
   }
@@ -70,7 +72,10 @@ class ActiveStaffDestination extends Notifier<String> {
 List<StaffDestination> _offered(
   StaffRole? role,
   Set<StaffCapability> capabilities,
-) => role == null ? const <StaffDestination>[] : destinationsFor(capabilities);
+  List<StaffDestination> all,
+) => role == null
+    ? const <StaffDestination>[]
+    : destinationsFor(capabilities, from: all);
 
 final activeStaffDestinationProvider =
     NotifierProvider<ActiveStaffDestination, String>(

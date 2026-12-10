@@ -16,7 +16,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class _FakeMembersRepository implements MembersRepository {
   int updateCallCount = 0;
   Map<String, Object?> lastUpdate = <String, Object?>{};
-  String? invitedEmail;
   String? archivedReason;
   int archiveCallCount = 0;
   Object? error;
@@ -46,18 +45,6 @@ class _FakeMembersRepository implements MembersRepository {
     if (error != null) {
       throw error!;
     }
-  }
-
-  @override
-  Future<String> inviteMemberToApp({
-    required String memberId,
-    required String email,
-  }) async {
-    invitedEmail = email;
-    if (error != null) {
-      throw error!;
-    }
-    return email;
   }
 
   @override
@@ -207,22 +194,6 @@ void main() {
     expect(outcome, isA<MemberAdminFailed>());
     expect((outcome as MemberAdminFailed).isRefusal, isTrue);
     expect(outcome.failure.kind, FailureKind.refused);
-  });
-
-  test('an invitation reports the address it went to', () async {
-    // A typo is otherwise only discovered when the member says they never got
-    // it.
-    final outcome = await notifier().inviteToApp(
-      memberId: 'm-1',
-      email: 'anjali@example.com',
-    );
-
-    expect(outcome, isA<MemberAdminSucceeded>());
-    expect(
-      (outcome as MemberAdminSucceeded).message,
-      contains('anjali@example.com'),
-    );
-    expect(repository.invitedEmail, 'anjali@example.com');
   });
 
   group('access cards', () {

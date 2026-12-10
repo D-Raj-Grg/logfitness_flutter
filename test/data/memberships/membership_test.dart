@@ -19,7 +19,9 @@ Map<String, dynamic> _row(Map<String, dynamic> overrides) => <String, dynamic>{
   'signup_fee_paisa': 50000,
   'status': 'active',
   'frozen_on': null,
+  'frozen_until': null,
   'frozen_days': 0,
+  'freeze_days': 15,
   'cancelled_at': null,
   'cancel_reason': null,
   'previous_membership_id': null,
@@ -86,6 +88,42 @@ void main() {
     expect(membership.frozenDays, 6);
   });
 
+  test('maps a booked freeze with its resume date and the plan\'s allowance', () {
+    final Membership membership = Membership.fromJson(
+      _row(<String, dynamic>{
+        'status': 'frozen',
+        'frozen_on': '2026-12-02',
+        'frozen_until': '2026-12-09',
+        'freeze_days': 30,
+      }),
+    );
+
+    // Date-only columns, pinned to UTC midnight like the rest of the window.
+    expect(membership.frozenUntil, DateTime.utc(2026, 12, 9));
+    expect(membership.frozenUntil!.isUtc, isTrue);
+    // The allowance copied from the plan at sale. One freeze is still at most
+    // 7 days; capping is the caller's job, not the model's.
+    expect(membership.freezeDays, 30);
+  });
+
+  test('a membership that is not frozen has no resume date', () {
+    final Membership membership = Membership.fromJson(_row(<String, dynamic>{}));
+
+    expect(membership.frozenUntil, isNull);
+    expect(membership.freezeDays, 15);
+  });
+
+  test('a row from before the freeze columns reads as cannot-be-frozen', () {
+    final Map<String, dynamic> row = _row(<String, dynamic>{})
+      ..remove('frozen_until')
+      ..remove('freeze_days');
+
+    final Membership membership = Membership.fromJson(row);
+
+    expect(membership.frozenUntil, isNull);
+    expect(membership.freezeDays, 0);
+  });
+
   test('maps a cancelled membership with its reason', () {
     final Membership membership = Membership.fromJson(
       _row(<String, dynamic>{
@@ -106,7 +144,10 @@ void main() {
 
   test('writes the date columns back date-only, never as a timestamp', () {
     final Membership membership = Membership.fromJson(
-      _row(<String, dynamic>{'frozen_on': '2026-09-12'}),
+      _row(<String, dynamic>{
+        'frozen_on': '2026-09-12',
+        'frozen_until': '2026-09-19',
+      }),
     );
 
     final Map<String, dynamic> json = membership.toJson();
@@ -114,6 +155,7 @@ void main() {
     expect(json['start_date'], '2026-09-01');
     expect(json['end_date'], '2026-09-30');
     expect(json['frozen_on'], '2026-09-12');
+    expect(json['frozen_until'], '2026-09-19');
     // The failure this guards: a full ISO timestamp into a `date` column
     // shifts the stored day by the org's offset.
     expect(json['start_date'], isNot(contains('T')));

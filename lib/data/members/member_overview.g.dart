@@ -54,6 +54,8 @@ _MemberOverview _$MemberOverviewFromJson(Map<String, dynamic> json) =>
       lastVisitOn: const NullablePlainDateConverter().fromJson(
         json['last_visit_on'] as String?,
       ),
+      cardNo: (json['card_no'] as num?)?.toInt(),
+      freezeAvailable: (json['freeze_available'] as num?)?.toInt(),
     );
 
 Map<String, dynamic> _$MemberOverviewToJson(
@@ -93,6 +95,8 @@ Map<String, dynamic> _$MemberOverviewToJson(
   'last_visit_on': ?const NullablePlainDateConverter().toJson(
     instance.lastVisitOn,
   ),
+  'card_no': ?instance.cardNo,
+  'freeze_available': ?instance.freezeAvailable,
 };
 
 const _$MemberStatusEnumMap = {

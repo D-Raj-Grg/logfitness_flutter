@@ -24,6 +24,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/app/theme.dart';
 import 'package:logfitness_flutter/data/auth/auth_repository.dart';
 import 'package:logfitness_flutter/data/auth/current_staff.dart';
+import 'package:logfitness_flutter/data/branches/branch.dart';
+import 'package:logfitness_flutter/data/branches/branches_repository.dart';
 import 'package:logfitness_flutter/data/members/member_list_query.dart';
 import 'package:logfitness_flutter/data/members/members_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
@@ -108,6 +110,58 @@ class _FakeMembersRepository implements MembersRepository {
       throw UnimplementedError('${invocation.memberName} is not faked');
 }
 
+Branch _branch(String id, String name) => Branch(
+  id: id,
+  orgId: 'org-1',
+  name: name,
+  status: BranchStatus.active,
+  createdAt: DateTime.utc(2026, 1, 1),
+  updatedAt: DateTime.utc(2026, 1, 1),
+);
+
+/// What a badge hook reads: a count the test can change while the shell is up.
+class _Count extends Notifier<int?> {
+  @override
+  int? build() => 4;
+
+  void set(int? value) => state = value;
+}
+
+final _count = NotifierProvider<_Count, int?>(_Count.new);
+
+int? _countBadge(WidgetRef ref) => ref.watch(_count);
+
+/// A destination for the badge tests. No `requires`, so every role is offered
+/// it; no `builder`, so it renders the placeholder screen.
+StaffDestination _destination(
+  String id, {
+  int? Function(WidgetRef ref)? badge,
+  StaffDestinationGroup group = StaffDestinationGroup.daily,
+}) => StaffDestination(
+  id: id,
+  label: id,
+  icon: Icons.circle_outlined,
+  selectedIcon: Icons.circle,
+  group: group,
+  badge: badge,
+);
+
+/// Six destinations, so the bar is the first four and `requests` and
+/// `settings` are menu-only. [badged] names the ones that carry [_countBadge].
+// `Override` is not exported by flutter_riverpod 3.1.0, hence `dynamic`.
+dynamic _destinationsWith(Set<String> badged) =>
+    staffDestinationsProvider.overrideWithValue(<StaffDestination>[
+      for (final id in <String>[
+        'members',
+        'visitors',
+        'collection',
+        'reports',
+        'requests',
+        'settings',
+      ])
+        _destination(id, badge: badged.contains(id) ? _countBadge : null),
+    ]);
+
 AppClaims _claimsFor(
   StaffRole role, {
   List<String> branchIds = const <String>['branch-1'],
@@ -149,6 +203,7 @@ Future<_FakeAuthRepository> _pumpShell(
   List<String> branchIds = const <String>['branch-1'],
   Map<String, String> branchNames = const <String, String>{},
   CurrentStaff? staff,
+  List<dynamic> extraOverrides = const <dynamic>[],
 }) async {
   _sizeTo(tester, size);
   final claims = _claimsFor(role, branchIds: branchIds);
@@ -171,6 +226,7 @@ Future<_FakeAuthRepository> _pumpShell(
         branchNamesProvider.overrideWithValue(branchNames),
         authRepositoryProvider.overrideWithValue(repository),
         membersRepositoryProvider.overrideWithValue(_FakeMembersRepository()),
+        ...extraOverrides,
       ],
       child: MaterialApp(theme: appLightTheme, home: const StaffShell()),
     ),
@@ -656,6 +712,221 @@ void main() {
         matching: find.text('Patan'),
       ),
       findsOneWidget,
+    );
+  });
+
+  group('the app bar says which branch is in scope', () {
+    Finder inAppBar(String text) => find.descendant(
+      of: find.byType(AppBar),
+      matching: find.textContaining(text),
+    );
+
+    testWidgets('a manager of several branches sees the aggregate, then the '
+        'branch they pick', (tester) async {
+      await _pumpShell(
+        tester,
+        StaffRole.manager,
+        branchIds: const <String>['branch-a', 'branch-b'],
+        branchNames: const <String, String>{
+          'branch-a': 'Thamel',
+          'branch-b': 'Patan',
+        },
+      );
+
+      // Led with, then the role.
+      expect(inAppBar('All my branches · Branch manager'), findsOneWidget);
+
+      await _openMenu(tester);
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(staffDrawerKey),
+          matching: find.byKey(branchSwitcherKey),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Patan').last);
+      await tester.pumpAndSettle();
+      _shellScaffold(tester).closeDrawer();
+      await tester.pumpAndSettle();
+
+      expect(inAppBar('Patan · Branch manager'), findsOneWidget);
+      expect(inAppBar('All my branches'), findsNothing);
+    });
+
+    testWidgets('an owner of several branches sees "All branches"', (
+      tester,
+    ) async {
+      await _pumpShell(
+        tester,
+        StaffRole.owner,
+        extraOverrides: [
+          branchesProvider.overrideWith(
+            (ref) async => <Branch>[
+              _branch('branch-a', 'Thamel'),
+              _branch('branch-b', 'Patan'),
+            ],
+          ),
+        ],
+      );
+
+      expect(inAppBar('All branches · Owner'), findsOneWidget);
+    });
+
+    testWidgets('a one-branch gym has nothing to name', (tester) async {
+      // An owner's claim says "the whole org" whether that is one outlet or
+      // fifty, so it is the branch list that says there is only one.
+      await _pumpShell(
+        tester,
+        StaffRole.owner,
+        extraOverrides: [
+          branchesProvider.overrideWith(
+            (ref) async => <Branch>[_branch('branch-a', 'Thamel')],
+          ),
+        ],
+      );
+      expect(inAppBar('Owner'), findsOneWidget);
+      expect(inAppBar('All branches'), findsNothing);
+
+      // And a front desk assigned to a single branch.
+      await _pumpShell(tester, StaffRole.frontDesk);
+      expect(inAppBar('Front desk'), findsOneWidget);
+      expect(inAppBar('·'), findsNothing);
+    });
+
+    testWidgets('does not repeat the gym and the person, which the menu '
+        'header shows', (tester) async {
+      await _pumpShell(
+        tester,
+        StaffRole.manager,
+        staff: _staffRow(StaffRole.manager),
+      );
+
+      expect(inAppBar('Iron Temple Gym'), findsNothing);
+      expect(inAppBar('Sita Rai'), findsNothing);
+
+      await _openMenu(tester);
+      expect(
+        find.descendant(
+          of: find.byKey(staffDrawerKey),
+          matching: find.text('Iron Temple Gym'),
+        ),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('counts on destinations', () {
+    Finder badgeIn(Key key) =>
+        find.descendant(of: find.byKey(key), matching: find.byType(Badge));
+
+    void setCount(WidgetTester tester, int? count) => ProviderScope.containerOf(
+      tester.element(find.byType(StaffShell)),
+    ).read(_count.notifier).set(count);
+
+    testWidgets('a bar destination with a count wears it on its icon', (
+      tester,
+    ) async {
+      await _pumpShell(
+        tester,
+        StaffRole.owner,
+        extraOverrides: [
+          _destinationsWith(<String>{'visitors'}),
+        ],
+      );
+
+      final badge = badgeIn(staffDestinationKey('visitors'));
+      expect(badge, findsOneWidget);
+      expect(
+        find.descendant(of: badge, matching: find.text('4')),
+        findsOneWidget,
+      );
+      // The others carry no hook, so no badge.
+      expect(badgeIn(staffDestinationKey('members')), findsNothing);
+
+      // And it follows the provider the hook watches; zero is not shown.
+      setCount(tester, 0);
+      await tester.pumpAndSettle();
+      expect(badgeIn(staffDestinationKey('visitors')), findsNothing);
+    });
+
+    testWidgets('the menu button has a dot when a menu-only destination has a '
+        'count, and loses it when the count clears', (tester) async {
+      await _pumpShell(
+        tester,
+        StaffRole.owner,
+        extraOverrides: [
+          _destinationsWith(<String>{'requests'}),
+        ],
+      );
+
+      // `requests` is the fifth destination: not on the bar.
+      expect(find.byKey(staffDestinationKey('requests')), findsNothing);
+      expect(badgeIn(staffMenuButtonKey), findsOneWidget);
+
+      // The count itself is in the menu.
+      await _openMenu(tester);
+      expect(
+        find.descendant(
+          of: find.byKey(staffDrawerItemKey('requests')),
+          matching: find.text('4'),
+        ),
+        findsOneWidget,
+      );
+      _shellScaffold(tester).closeDrawer();
+      await tester.pumpAndSettle();
+
+      setCount(tester, null);
+      await tester.pumpAndSettle();
+      expect(badgeIn(staffMenuButtonKey), findsNothing);
+    });
+
+    testWidgets(
+      'a count the bar already shows does not light the menu button',
+      (tester) async {
+        await _pumpShell(
+          tester,
+          StaffRole.owner,
+          extraOverrides: [
+            _destinationsWith(<String>{'visitors'}),
+          ],
+        );
+
+        expect(badgeIn(staffMenuButtonKey), findsNothing);
+      },
+    );
+
+    testWidgets('nothing to count, no dot', (tester) async {
+      await _pumpShell(
+        tester,
+        StaffRole.owner,
+        extraOverrides: [_destinationsWith(const <String>{})],
+      );
+
+      expect(find.byType(Badge), findsNothing);
+    });
+
+    testWidgets(
+      'while the bar is hidden, its counts light the menu button too',
+      (tester) async {
+        await _pumpShell(
+          tester,
+          StaffRole.owner,
+          extraOverrides: [
+            _destinationsWith(<String>{'visitors'}),
+          ],
+        );
+        expect(badgeIn(staffMenuButtonKey), findsNothing);
+
+        // A menu-only screen: the bar, and so Visitors' badge, is gone.
+        await _chooseFromMenu(tester, 'settings');
+        expect(find.byKey(staffNavigationBarKey), findsNothing);
+        expect(badgeIn(staffMenuButtonKey), findsOneWidget);
+
+        // Back on a bar screen it is on the bar again, and the dot goes.
+        await _chooseFromMenu(tester, 'members');
+        expect(badgeIn(staffMenuButtonKey), findsNothing);
+        expect(badgeIn(staffDestinationKey('visitors')), findsOneWidget);
+      },
     );
   });
 

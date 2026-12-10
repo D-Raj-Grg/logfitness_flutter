@@ -314,7 +314,12 @@ as int,
 mixin _$FreezeMembershipResult {
 
  String get membershipId;/// `org_today(org_id)`, not the device's today. A `date`.
-@PlainDateConverter() DateTime get frozenOn;
+@PlainDateConverter() DateTime get frozenOn;/// The day the membership resumes on its own. Always present from
+/// `20261209120000_freeze_seven_days.sql` on; null only in the shape the
+/// function had before it, which the console's own type still allows.
+@NullablePlainDateConverter() DateTime? get frozenUntil;/// `frozen_until - frozen_on`, computed in Postgres. Read it rather than
+/// recomputing it from this phone's clock.
+ int? get days;
 /// Create a copy of FreezeMembershipResult
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -327,16 +332,16 @@ $FreezeMembershipResultCopyWith<FreezeMembershipResult> get copyWith => _$Freeze
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is FreezeMembershipResult&&(identical(other.membershipId, membershipId) || other.membershipId == membershipId)&&(identical(other.frozenOn, frozenOn) || other.frozenOn == frozenOn));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is FreezeMembershipResult&&(identical(other.membershipId, membershipId) || other.membershipId == membershipId)&&(identical(other.frozenOn, frozenOn) || other.frozenOn == frozenOn)&&(identical(other.frozenUntil, frozenUntil) || other.frozenUntil == frozenUntil)&&(identical(other.days, days) || other.days == days));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,membershipId,frozenOn);
+int get hashCode => Object.hash(runtimeType,membershipId,frozenOn,frozenUntil,days);
 
 @override
 String toString() {
-  return 'FreezeMembershipResult(membershipId: $membershipId, frozenOn: $frozenOn)';
+  return 'FreezeMembershipResult(membershipId: $membershipId, frozenOn: $frozenOn, frozenUntil: $frozenUntil, days: $days)';
 }
 
 
@@ -347,7 +352,7 @@ abstract mixin class $FreezeMembershipResultCopyWith<$Res>  {
   factory $FreezeMembershipResultCopyWith(FreezeMembershipResult value, $Res Function(FreezeMembershipResult) _then) = _$FreezeMembershipResultCopyWithImpl;
 @useResult
 $Res call({
- String membershipId,@PlainDateConverter() DateTime frozenOn
+ String membershipId,@PlainDateConverter() DateTime frozenOn,@NullablePlainDateConverter() DateTime? frozenUntil, int? days
 });
 
 
@@ -364,11 +369,13 @@ class _$FreezeMembershipResultCopyWithImpl<$Res>
 
 /// Create a copy of FreezeMembershipResult
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? membershipId = null,Object? frozenOn = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? membershipId = null,Object? frozenOn = null,Object? frozenUntil = freezed,Object? days = freezed,}) {
   return _then(_self.copyWith(
 membershipId: null == membershipId ? _self.membershipId : membershipId // ignore: cast_nullable_to_non_nullable
 as String,frozenOn: null == frozenOn ? _self.frozenOn : frozenOn // ignore: cast_nullable_to_non_nullable
-as DateTime,
+as DateTime,frozenUntil: freezed == frozenUntil ? _self.frozenUntil : frozenUntil // ignore: cast_nullable_to_non_nullable
+as DateTime?,days: freezed == days ? _self.days : days // ignore: cast_nullable_to_non_nullable
+as int?,
   ));
 }
 
@@ -453,10 +460,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String membershipId, @PlainDateConverter()  DateTime frozenOn)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String membershipId, @PlainDateConverter()  DateTime frozenOn, @NullablePlainDateConverter()  DateTime? frozenUntil,  int? days)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _FreezeMembershipResult() when $default != null:
-return $default(_that.membershipId,_that.frozenOn);case _:
+return $default(_that.membershipId,_that.frozenOn,_that.frozenUntil,_that.days);case _:
   return orElse();
 
 }
@@ -474,10 +481,10 @@ return $default(_that.membershipId,_that.frozenOn);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String membershipId, @PlainDateConverter()  DateTime frozenOn)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String membershipId, @PlainDateConverter()  DateTime frozenOn, @NullablePlainDateConverter()  DateTime? frozenUntil,  int? days)  $default,) {final _that = this;
 switch (_that) {
 case _FreezeMembershipResult():
-return $default(_that.membershipId,_that.frozenOn);case _:
+return $default(_that.membershipId,_that.frozenOn,_that.frozenUntil,_that.days);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -494,10 +501,10 @@ return $default(_that.membershipId,_that.frozenOn);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String membershipId, @PlainDateConverter()  DateTime frozenOn)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String membershipId, @PlainDateConverter()  DateTime frozenOn, @NullablePlainDateConverter()  DateTime? frozenUntil,  int? days)?  $default,) {final _that = this;
 switch (_that) {
 case _FreezeMembershipResult() when $default != null:
-return $default(_that.membershipId,_that.frozenOn);case _:
+return $default(_that.membershipId,_that.frozenOn,_that.frozenUntil,_that.days);case _:
   return null;
 
 }
@@ -509,12 +516,19 @@ return $default(_that.membershipId,_that.frozenOn);case _:
 
 @JsonSerializable(fieldRename: FieldRename.snake)
 class _FreezeMembershipResult implements FreezeMembershipResult {
-  const _FreezeMembershipResult({required this.membershipId, @PlainDateConverter() required this.frozenOn});
+  const _FreezeMembershipResult({required this.membershipId, @PlainDateConverter() required this.frozenOn, @NullablePlainDateConverter() this.frozenUntil, this.days});
   factory _FreezeMembershipResult.fromJson(Map<String, dynamic> json) => _$FreezeMembershipResultFromJson(json);
 
 @override final  String membershipId;
 /// `org_today(org_id)`, not the device's today. A `date`.
 @override@PlainDateConverter() final  DateTime frozenOn;
+/// The day the membership resumes on its own. Always present from
+/// `20261209120000_freeze_seven_days.sql` on; null only in the shape the
+/// function had before it, which the console's own type still allows.
+@override@NullablePlainDateConverter() final  DateTime? frozenUntil;
+/// `frozen_until - frozen_on`, computed in Postgres. Read it rather than
+/// recomputing it from this phone's clock.
+@override final  int? days;
 
 /// Create a copy of FreezeMembershipResult
 /// with the given fields replaced by the non-null parameter values.
@@ -529,16 +543,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _FreezeMembershipResult&&(identical(other.membershipId, membershipId) || other.membershipId == membershipId)&&(identical(other.frozenOn, frozenOn) || other.frozenOn == frozenOn));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _FreezeMembershipResult&&(identical(other.membershipId, membershipId) || other.membershipId == membershipId)&&(identical(other.frozenOn, frozenOn) || other.frozenOn == frozenOn)&&(identical(other.frozenUntil, frozenUntil) || other.frozenUntil == frozenUntil)&&(identical(other.days, days) || other.days == days));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,membershipId,frozenOn);
+int get hashCode => Object.hash(runtimeType,membershipId,frozenOn,frozenUntil,days);
 
 @override
 String toString() {
-  return 'FreezeMembershipResult(membershipId: $membershipId, frozenOn: $frozenOn)';
+  return 'FreezeMembershipResult(membershipId: $membershipId, frozenOn: $frozenOn, frozenUntil: $frozenUntil, days: $days)';
 }
 
 
@@ -549,7 +563,7 @@ abstract mixin class _$FreezeMembershipResultCopyWith<$Res> implements $FreezeMe
   factory _$FreezeMembershipResultCopyWith(_FreezeMembershipResult value, $Res Function(_FreezeMembershipResult) _then) = __$FreezeMembershipResultCopyWithImpl;
 @override @useResult
 $Res call({
- String membershipId,@PlainDateConverter() DateTime frozenOn
+ String membershipId,@PlainDateConverter() DateTime frozenOn,@NullablePlainDateConverter() DateTime? frozenUntil, int? days
 });
 
 
@@ -566,11 +580,13 @@ class __$FreezeMembershipResultCopyWithImpl<$Res>
 
 /// Create a copy of FreezeMembershipResult
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? membershipId = null,Object? frozenOn = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? membershipId = null,Object? frozenOn = null,Object? frozenUntil = freezed,Object? days = freezed,}) {
   return _then(_FreezeMembershipResult(
 membershipId: null == membershipId ? _self.membershipId : membershipId // ignore: cast_nullable_to_non_nullable
 as String,frozenOn: null == frozenOn ? _self.frozenOn : frozenOn // ignore: cast_nullable_to_non_nullable
-as DateTime,
+as DateTime,frozenUntil: freezed == frozenUntil ? _self.frozenUntil : frozenUntil // ignore: cast_nullable_to_non_nullable
+as DateTime?,days: freezed == days ? _self.days : days // ignore: cast_nullable_to_non_nullable
+as int?,
   ));
 }
 
@@ -1403,6 +1419,304 @@ as DateTime?,daysMoved: null == daysMoved ? _self.daysMoved : daysMoved // ignor
 as int,daysChanged: null == daysChanged ? _self.daysChanged : daysChanged // ignore: cast_nullable_to_non_nullable
 as int,status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
 as MembershipStatus,
+  ));
+}
+
+
+}
+
+
+/// @nodoc
+mixin _$AdjustMembershipDiscountResult {
+
+ String get membershipId; String get memberId; String get invoiceId; String get invoiceNo;// Money is integer paisa end to end.
+ int get subtotalPaisa; int get previousDiscountPaisa; int get discountPaisa; DiscountReason? get discountReason; int get totalPaisa; int get paidPaisa; int get duePaisa; InvoiceStatus get status;
+/// Create a copy of AdjustMembershipDiscountResult
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$AdjustMembershipDiscountResultCopyWith<AdjustMembershipDiscountResult> get copyWith => _$AdjustMembershipDiscountResultCopyWithImpl<AdjustMembershipDiscountResult>(this as AdjustMembershipDiscountResult, _$identity);
+
+  /// Serializes this AdjustMembershipDiscountResult to a JSON map.
+  Map<String, dynamic> toJson();
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is AdjustMembershipDiscountResult&&(identical(other.membershipId, membershipId) || other.membershipId == membershipId)&&(identical(other.memberId, memberId) || other.memberId == memberId)&&(identical(other.invoiceId, invoiceId) || other.invoiceId == invoiceId)&&(identical(other.invoiceNo, invoiceNo) || other.invoiceNo == invoiceNo)&&(identical(other.subtotalPaisa, subtotalPaisa) || other.subtotalPaisa == subtotalPaisa)&&(identical(other.previousDiscountPaisa, previousDiscountPaisa) || other.previousDiscountPaisa == previousDiscountPaisa)&&(identical(other.discountPaisa, discountPaisa) || other.discountPaisa == discountPaisa)&&(identical(other.discountReason, discountReason) || other.discountReason == discountReason)&&(identical(other.totalPaisa, totalPaisa) || other.totalPaisa == totalPaisa)&&(identical(other.paidPaisa, paidPaisa) || other.paidPaisa == paidPaisa)&&(identical(other.duePaisa, duePaisa) || other.duePaisa == duePaisa)&&(identical(other.status, status) || other.status == status));
+}
+
+@JsonKey(includeFromJson: false, includeToJson: false)
+@override
+int get hashCode => Object.hash(runtimeType,membershipId,memberId,invoiceId,invoiceNo,subtotalPaisa,previousDiscountPaisa,discountPaisa,discountReason,totalPaisa,paidPaisa,duePaisa,status);
+
+@override
+String toString() {
+  return 'AdjustMembershipDiscountResult(membershipId: $membershipId, memberId: $memberId, invoiceId: $invoiceId, invoiceNo: $invoiceNo, subtotalPaisa: $subtotalPaisa, previousDiscountPaisa: $previousDiscountPaisa, discountPaisa: $discountPaisa, discountReason: $discountReason, totalPaisa: $totalPaisa, paidPaisa: $paidPaisa, duePaisa: $duePaisa, status: $status)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $AdjustMembershipDiscountResultCopyWith<$Res>  {
+  factory $AdjustMembershipDiscountResultCopyWith(AdjustMembershipDiscountResult value, $Res Function(AdjustMembershipDiscountResult) _then) = _$AdjustMembershipDiscountResultCopyWithImpl;
+@useResult
+$Res call({
+ String membershipId, String memberId, String invoiceId, String invoiceNo, int subtotalPaisa, int previousDiscountPaisa, int discountPaisa, DiscountReason? discountReason, int totalPaisa, int paidPaisa, int duePaisa, InvoiceStatus status
+});
+
+
+
+
+}
+/// @nodoc
+class _$AdjustMembershipDiscountResultCopyWithImpl<$Res>
+    implements $AdjustMembershipDiscountResultCopyWith<$Res> {
+  _$AdjustMembershipDiscountResultCopyWithImpl(this._self, this._then);
+
+  final AdjustMembershipDiscountResult _self;
+  final $Res Function(AdjustMembershipDiscountResult) _then;
+
+/// Create a copy of AdjustMembershipDiscountResult
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? membershipId = null,Object? memberId = null,Object? invoiceId = null,Object? invoiceNo = null,Object? subtotalPaisa = null,Object? previousDiscountPaisa = null,Object? discountPaisa = null,Object? discountReason = freezed,Object? totalPaisa = null,Object? paidPaisa = null,Object? duePaisa = null,Object? status = null,}) {
+  return _then(_self.copyWith(
+membershipId: null == membershipId ? _self.membershipId : membershipId // ignore: cast_nullable_to_non_nullable
+as String,memberId: null == memberId ? _self.memberId : memberId // ignore: cast_nullable_to_non_nullable
+as String,invoiceId: null == invoiceId ? _self.invoiceId : invoiceId // ignore: cast_nullable_to_non_nullable
+as String,invoiceNo: null == invoiceNo ? _self.invoiceNo : invoiceNo // ignore: cast_nullable_to_non_nullable
+as String,subtotalPaisa: null == subtotalPaisa ? _self.subtotalPaisa : subtotalPaisa // ignore: cast_nullable_to_non_nullable
+as int,previousDiscountPaisa: null == previousDiscountPaisa ? _self.previousDiscountPaisa : previousDiscountPaisa // ignore: cast_nullable_to_non_nullable
+as int,discountPaisa: null == discountPaisa ? _self.discountPaisa : discountPaisa // ignore: cast_nullable_to_non_nullable
+as int,discountReason: freezed == discountReason ? _self.discountReason : discountReason // ignore: cast_nullable_to_non_nullable
+as DiscountReason?,totalPaisa: null == totalPaisa ? _self.totalPaisa : totalPaisa // ignore: cast_nullable_to_non_nullable
+as int,paidPaisa: null == paidPaisa ? _self.paidPaisa : paidPaisa // ignore: cast_nullable_to_non_nullable
+as int,duePaisa: null == duePaisa ? _self.duePaisa : duePaisa // ignore: cast_nullable_to_non_nullable
+as int,status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
+as InvoiceStatus,
+  ));
+}
+
+}
+
+
+/// Adds pattern-matching-related methods to [AdjustMembershipDiscountResult].
+extension AdjustMembershipDiscountResultPatterns on AdjustMembershipDiscountResult {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _AdjustMembershipDiscountResult value)?  $default,{required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case _AdjustMembershipDiscountResult() when $default != null:
+return $default(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _AdjustMembershipDiscountResult value)  $default,){
+final _that = this;
+switch (_that) {
+case _AdjustMembershipDiscountResult():
+return $default(_that);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _AdjustMembershipDiscountResult value)?  $default,){
+final _that = this;
+switch (_that) {
+case _AdjustMembershipDiscountResult() when $default != null:
+return $default(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String membershipId,  String memberId,  String invoiceId,  String invoiceNo,  int subtotalPaisa,  int previousDiscountPaisa,  int discountPaisa,  DiscountReason? discountReason,  int totalPaisa,  int paidPaisa,  int duePaisa,  InvoiceStatus status)?  $default,{required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case _AdjustMembershipDiscountResult() when $default != null:
+return $default(_that.membershipId,_that.memberId,_that.invoiceId,_that.invoiceNo,_that.subtotalPaisa,_that.previousDiscountPaisa,_that.discountPaisa,_that.discountReason,_that.totalPaisa,_that.paidPaisa,_that.duePaisa,_that.status);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String membershipId,  String memberId,  String invoiceId,  String invoiceNo,  int subtotalPaisa,  int previousDiscountPaisa,  int discountPaisa,  DiscountReason? discountReason,  int totalPaisa,  int paidPaisa,  int duePaisa,  InvoiceStatus status)  $default,) {final _that = this;
+switch (_that) {
+case _AdjustMembershipDiscountResult():
+return $default(_that.membershipId,_that.memberId,_that.invoiceId,_that.invoiceNo,_that.subtotalPaisa,_that.previousDiscountPaisa,_that.discountPaisa,_that.discountReason,_that.totalPaisa,_that.paidPaisa,_that.duePaisa,_that.status);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String membershipId,  String memberId,  String invoiceId,  String invoiceNo,  int subtotalPaisa,  int previousDiscountPaisa,  int discountPaisa,  DiscountReason? discountReason,  int totalPaisa,  int paidPaisa,  int duePaisa,  InvoiceStatus status)?  $default,) {final _that = this;
+switch (_that) {
+case _AdjustMembershipDiscountResult() when $default != null:
+return $default(_that.membershipId,_that.memberId,_that.invoiceId,_that.invoiceNo,_that.subtotalPaisa,_that.previousDiscountPaisa,_that.discountPaisa,_that.discountReason,_that.totalPaisa,_that.paidPaisa,_that.duePaisa,_that.status);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+@JsonSerializable(fieldRename: FieldRename.snake)
+class _AdjustMembershipDiscountResult implements AdjustMembershipDiscountResult {
+  const _AdjustMembershipDiscountResult({required this.membershipId, required this.memberId, required this.invoiceId, required this.invoiceNo, required this.subtotalPaisa, required this.previousDiscountPaisa, required this.discountPaisa, this.discountReason, required this.totalPaisa, required this.paidPaisa, required this.duePaisa, required this.status});
+  factory _AdjustMembershipDiscountResult.fromJson(Map<String, dynamic> json) => _$AdjustMembershipDiscountResultFromJson(json);
+
+@override final  String membershipId;
+@override final  String memberId;
+@override final  String invoiceId;
+@override final  String invoiceNo;
+// Money is integer paisa end to end.
+@override final  int subtotalPaisa;
+@override final  int previousDiscountPaisa;
+@override final  int discountPaisa;
+@override final  DiscountReason? discountReason;
+@override final  int totalPaisa;
+@override final  int paidPaisa;
+@override final  int duePaisa;
+@override final  InvoiceStatus status;
+
+/// Create a copy of AdjustMembershipDiscountResult
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$AdjustMembershipDiscountResultCopyWith<_AdjustMembershipDiscountResult> get copyWith => __$AdjustMembershipDiscountResultCopyWithImpl<_AdjustMembershipDiscountResult>(this, _$identity);
+
+@override
+Map<String, dynamic> toJson() {
+  return _$AdjustMembershipDiscountResultToJson(this, );
+}
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _AdjustMembershipDiscountResult&&(identical(other.membershipId, membershipId) || other.membershipId == membershipId)&&(identical(other.memberId, memberId) || other.memberId == memberId)&&(identical(other.invoiceId, invoiceId) || other.invoiceId == invoiceId)&&(identical(other.invoiceNo, invoiceNo) || other.invoiceNo == invoiceNo)&&(identical(other.subtotalPaisa, subtotalPaisa) || other.subtotalPaisa == subtotalPaisa)&&(identical(other.previousDiscountPaisa, previousDiscountPaisa) || other.previousDiscountPaisa == previousDiscountPaisa)&&(identical(other.discountPaisa, discountPaisa) || other.discountPaisa == discountPaisa)&&(identical(other.discountReason, discountReason) || other.discountReason == discountReason)&&(identical(other.totalPaisa, totalPaisa) || other.totalPaisa == totalPaisa)&&(identical(other.paidPaisa, paidPaisa) || other.paidPaisa == paidPaisa)&&(identical(other.duePaisa, duePaisa) || other.duePaisa == duePaisa)&&(identical(other.status, status) || other.status == status));
+}
+
+@JsonKey(includeFromJson: false, includeToJson: false)
+@override
+int get hashCode => Object.hash(runtimeType,membershipId,memberId,invoiceId,invoiceNo,subtotalPaisa,previousDiscountPaisa,discountPaisa,discountReason,totalPaisa,paidPaisa,duePaisa,status);
+
+@override
+String toString() {
+  return 'AdjustMembershipDiscountResult(membershipId: $membershipId, memberId: $memberId, invoiceId: $invoiceId, invoiceNo: $invoiceNo, subtotalPaisa: $subtotalPaisa, previousDiscountPaisa: $previousDiscountPaisa, discountPaisa: $discountPaisa, discountReason: $discountReason, totalPaisa: $totalPaisa, paidPaisa: $paidPaisa, duePaisa: $duePaisa, status: $status)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$AdjustMembershipDiscountResultCopyWith<$Res> implements $AdjustMembershipDiscountResultCopyWith<$Res> {
+  factory _$AdjustMembershipDiscountResultCopyWith(_AdjustMembershipDiscountResult value, $Res Function(_AdjustMembershipDiscountResult) _then) = __$AdjustMembershipDiscountResultCopyWithImpl;
+@override @useResult
+$Res call({
+ String membershipId, String memberId, String invoiceId, String invoiceNo, int subtotalPaisa, int previousDiscountPaisa, int discountPaisa, DiscountReason? discountReason, int totalPaisa, int paidPaisa, int duePaisa, InvoiceStatus status
+});
+
+
+
+
+}
+/// @nodoc
+class __$AdjustMembershipDiscountResultCopyWithImpl<$Res>
+    implements _$AdjustMembershipDiscountResultCopyWith<$Res> {
+  __$AdjustMembershipDiscountResultCopyWithImpl(this._self, this._then);
+
+  final _AdjustMembershipDiscountResult _self;
+  final $Res Function(_AdjustMembershipDiscountResult) _then;
+
+/// Create a copy of AdjustMembershipDiscountResult
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? membershipId = null,Object? memberId = null,Object? invoiceId = null,Object? invoiceNo = null,Object? subtotalPaisa = null,Object? previousDiscountPaisa = null,Object? discountPaisa = null,Object? discountReason = freezed,Object? totalPaisa = null,Object? paidPaisa = null,Object? duePaisa = null,Object? status = null,}) {
+  return _then(_AdjustMembershipDiscountResult(
+membershipId: null == membershipId ? _self.membershipId : membershipId // ignore: cast_nullable_to_non_nullable
+as String,memberId: null == memberId ? _self.memberId : memberId // ignore: cast_nullable_to_non_nullable
+as String,invoiceId: null == invoiceId ? _self.invoiceId : invoiceId // ignore: cast_nullable_to_non_nullable
+as String,invoiceNo: null == invoiceNo ? _self.invoiceNo : invoiceNo // ignore: cast_nullable_to_non_nullable
+as String,subtotalPaisa: null == subtotalPaisa ? _self.subtotalPaisa : subtotalPaisa // ignore: cast_nullable_to_non_nullable
+as int,previousDiscountPaisa: null == previousDiscountPaisa ? _self.previousDiscountPaisa : previousDiscountPaisa // ignore: cast_nullable_to_non_nullable
+as int,discountPaisa: null == discountPaisa ? _self.discountPaisa : discountPaisa // ignore: cast_nullable_to_non_nullable
+as int,discountReason: freezed == discountReason ? _self.discountReason : discountReason // ignore: cast_nullable_to_non_nullable
+as DiscountReason?,totalPaisa: null == totalPaisa ? _self.totalPaisa : totalPaisa // ignore: cast_nullable_to_non_nullable
+as int,paidPaisa: null == paidPaisa ? _self.paidPaisa : paidPaisa // ignore: cast_nullable_to_non_nullable
+as int,duePaisa: null == duePaisa ? _self.duePaisa : duePaisa // ignore: cast_nullable_to_non_nullable
+as int,status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
+as InvoiceStatus,
   ));
 }
 

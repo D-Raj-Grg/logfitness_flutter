@@ -12,6 +12,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:logfitness_flutter/data/members/member_rpc_results.dart';
 import 'package:logfitness_flutter/data/memberships/membership.dart';
+import 'package:logfitness_flutter/data/memberships/membership_freeze.dart';
 import 'package:logfitness_flutter/data/memberships/membership_rpc_results.dart';
 import 'package:logfitness_flutter/data/payments/invoice.dart';
 import 'package:logfitness_flutter/data/repository_guard.dart';
@@ -127,14 +128,25 @@ class MembershipsRepository {
     });
   }
 
-  /// Pauses an active membership. Mirrors the console's `freezeMembership`.
+  /// Pauses an active membership until [frozenUntil]. Mirrors the console's
+  /// `freezeMembership`.
   ///
-  /// The RPC refuses anything that is not `active`, and stamps `frozen_on`
-  /// from `org_today(org_id)` -- the freeze starts on the gym's day, not the
-  /// phone's.
+  /// A freeze is booked for a fixed length -- the plan's free freeze days,
+  /// capped at 7, once per membership -- and the nightly sweep unfreezes it on
+  /// the resume date. The RPC refuses anything that is not `active`, a date
+  /// that is not after the gym's today or is further out than the plan allows
+  /// ("A freeze on this plan can last at most % days"), a plan with no freeze
+  /// days, a membership already frozen once, and a gym that has switched
+  /// freezing off. Those sentences are the caller's to show verbatim.
+  ///
+  /// [frozenUntil] is optional only because the RPC's argument is: left out,
+  /// the function books `min(7, freeze_days)` days itself. The app always
+  /// sends one, so what the sheet previewed is what is booked. The start is
+  /// stamped from `org_today(org_id)` -- the gym's day, not the phone's.
   Future<FreezeMembershipResult> freezeMembership(
     String membershipId, {
     String? notes,
+    DateTime? frozenUntil,
   }) {
     return guardFailures(() async {
       final Map<String, dynamic> result =
@@ -143,9 +155,31 @@ class MembershipsRepository {
         params: rpcParams(<String, dynamic>{
           'p_membership_id': membershipId,
           'p_notes': notes,
+          // `date`, not `timestamptz` -- see plain_date.dart.
+          'p_frozen_until': frozenUntil == null
+              ? null
+              : plainDateToWire(frozenUntil),
         }),
       );
       return FreezeMembershipResult.fromJson(result);
+    });
+  }
+
+  /// Every freeze this member has had, newest first, with the plan it paused.
+  /// Mirrors the console's `listFreezesForMember`.
+  ///
+  /// Written by a trigger on `memberships`, so complete from 2026-12-02;
+  /// freezes before that survive only as `memberships.frozen_days`. Staff may
+  /// read it (RLS), and nothing writes it from here.
+  Future<List<MembershipFreeze>> listFreezesForMember(String memberId) {
+    return guardFailures(() async {
+      final PostgrestList rows = await _client
+          .from('membership_freezes')
+          .select(kMembershipFreezeSelect)
+          .eq('member_id', memberId)
+          .order('frozen_on', ascending: false)
+          .order('created_at', ascending: false);
+      return rows.map(MembershipFreeze.fromRow).toList();
     });
   }
 
@@ -214,6 +248,47 @@ class MembershipsRepository {
         },
       );
       return AdjustMembershipDatesResult.fromJson(result);
+    });
+  }
+
+  /// Lowers the price of a membership already sold. Mirrors the console's
+  /// `adjustMembershipDiscount`.
+  ///
+  /// `price_paisa` and the invoice subtotal do not move -- the plan's price is
+  /// a fact -- so what changes is the discount, on the membership and on the
+  /// invoice the member is handed, and the invoice total follows it.
+  /// [discountPaisa] is the **whole** new discount, not the extra: the RPC
+  /// refuses one that is not larger than what is there, and one that would
+  /// take the total below what has already been collected.
+  ///
+  /// [discountReason] is always sent, because the RPC refuses a price change
+  /// without one. [discountNote] is only meaningful for
+  /// [DiscountReason.other] and is omitted otherwise, as the console does.
+  /// [reason] is the sentence that is appended to the membership's notes.
+  ///
+  /// Owner or branch manager only -- the RPC checks, and a refusal comes back
+  /// as a `42501`. See
+  /// `logfitness_saas/supabase/migrations/20260920120200_adjust_membership_discount.sql`.
+  Future<AdjustMembershipDiscountResult> adjustMembershipDiscount({
+    required String membershipId,
+    required int discountPaisa,
+    required DiscountReason discountReason,
+    String? discountNote,
+    required String reason,
+  }) {
+    return guardFailures(() async {
+      final Map<String, dynamic> result =
+          await _client.rpc<Map<String, dynamic>>(
+        'adjust_membership_discount',
+        params: rpcParams(<String, dynamic>{
+          'p_membership_id': membershipId,
+          'p_discount_paisa': discountPaisa,
+          'p_discount_reason': discountReason.toDb(),
+          'p_reason': reason,
+          'p_discount_note': discountNote,
+        }),
+      );
+      return AdjustMembershipDiscountResult.fromJson(result);
     });
   }
 

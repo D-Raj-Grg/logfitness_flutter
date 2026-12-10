@@ -14,7 +14,9 @@ import 'package:logfitness_flutter/data/members/member.dart';
 import 'package:logfitness_flutter/data/members/member_overview.dart';
 import 'package:logfitness_flutter/data/members/members_repository.dart';
 import 'package:logfitness_flutter/data/memberships/membership.dart';
+import 'package:logfitness_flutter/data/memberships/membership_freeze.dart';
 import 'package:logfitness_flutter/data/memberships/memberships_repository.dart';
+import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
 import 'package:logfitness_flutter/data/payments/invoice.dart';
 import 'package:logfitness_flutter/data/payments/payment.dart';
 import 'package:logfitness_flutter/data/payments/payment_with_collector.dart';
@@ -31,25 +33,33 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 const String _memberId = 'm-1';
 
-MemberOverview _overview({int duePaisa = 0, DateTime? lastVisitOn}) =>
-    MemberOverview(
-      id: _memberId,
-      orgId: 'org-1',
-      homeBranchId: 'branch-1',
-      homeBranchName: 'Thamel',
-      memberCode: 'M-0001',
-      fullName: 'Anjali Shrestha',
-      phone: '9800000000',
-      status: MemberStatus.active,
-      joinedOn: DateTime.utc(2026, 1, 4),
-      duePaisa: duePaisa,
-      hasMembershipHistory: true,
-      lastVisitOn: lastVisitOn,
-    );
+MemberOverview _overview({
+  int duePaisa = 0,
+  String? currentMembershipId,
+  int? freezeAvailable,
+  DateTime? lastVisitOn,
+}) => MemberOverview(
+  id: _memberId,
+  orgId: 'org-1',
+  homeBranchId: 'branch-1',
+  homeBranchName: 'Thamel',
+  memberCode: 'M-0001',
+  fullName: 'Anjali Shrestha',
+  phone: '9800000000',
+  status: MemberStatus.active,
+  joinedOn: DateTime.utc(2026, 1, 4),
+  duePaisa: duePaisa,
+  hasMembershipHistory: true,
+  currentMembershipId: currentMembershipId,
+  freezeAvailable: freezeAvailable,
+  lastVisitOn: lastVisitOn,
+);
 
 Member _member({
   DateTime? invitedAt,
   DateTime? acceptedAt,
+  DateTime? appInvitedAt,
+  DateTime? appFirstLoginAt,
   DateTime? archivedAt,
   String? archivedReason,
 }) => Member(
@@ -63,14 +73,23 @@ Member _member({
   joinedOn: DateTime.utc(2026, 1, 4),
   invitedAt: invitedAt,
   acceptedAt: acceptedAt,
+  appInvitedAt: appInvitedAt,
+  appFirstLoginAt: appFirstLoginAt,
   archivedAt: archivedAt,
   archivedReason: archivedReason,
   createdAt: DateTime.utc(2026, 1, 4),
   updatedAt: DateTime.utc(2026, 1, 4),
 );
 
-Membership _membership() => Membership(
-  id: 'ms-1',
+Membership _membership({
+  String id = 'ms-1',
+  MembershipStatus status = MembershipStatus.expired,
+  int freezeDays = 0,
+  int frozenDays = 0,
+  DateTime? frozenOn,
+  DateTime? frozenUntil,
+}) => Membership(
+  id: id,
   orgId: 'org-1',
   branchId: 'branch-1',
   memberId: _memberId,
@@ -82,8 +101,11 @@ Membership _membership() => Membership(
   pricePaisa: 200000,
   discountPaisa: 0,
   signupFeePaisa: 0,
-  status: MembershipStatus.expired,
-  frozenDays: 0,
+  status: status,
+  frozenOn: frozenOn,
+  frozenUntil: frozenUntil,
+  frozenDays: frozenDays,
+  freezeDays: freezeDays,
   createdAt: DateTime.utc(2026, 8, 1),
   updatedAt: DateTime.utc(2026, 8, 1),
 );
@@ -165,10 +187,12 @@ class _FakeMembershipsRepository implements MembershipsRepository {
   _FakeMembershipsRepository({
     this.memberships = const <Membership>[],
     this.invoices = const <Invoice>[],
+    this.freezes = const <MembershipFreeze>[],
   });
 
   List<Membership> memberships;
   List<Invoice> invoices;
+  List<MembershipFreeze> freezes;
 
   @override
   Future<List<Membership>> listMembershipsForMember(String memberId) async =>
@@ -177,6 +201,10 @@ class _FakeMembershipsRepository implements MembershipsRepository {
   @override
   Future<List<Invoice>> listInvoicesForMember(String memberId) async =>
       invoices;
+
+  @override
+  Future<List<MembershipFreeze>> listFreezesForMember(String memberId) async =>
+      freezes;
 
   @override
   Never noSuchMethod(Invocation invocation) =>
@@ -192,6 +220,19 @@ class _FakePaymentsRepository implements PaymentsRepository {
   Future<List<PaymentWithCollector>> listPaymentsForMember(
     String memberId,
   ) async => payments;
+
+  @override
+  Never noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName} is not faked');
+}
+
+class _FakeOrgsRepository implements OrgsRepository {
+  _FakeOrgsRepository({this.freezeEnabled = true});
+
+  final bool freezeEnabled;
+
+  @override
+  Future<bool> getFreezeEnabled(String orgId) async => freezeEnabled;
 
   @override
   Never noSuchMethod(Invocation invocation) =>
@@ -269,12 +310,14 @@ List<dynamic> _overrides({
   _FakeMembershipsRepository? memberships,
   _FakePaymentsRepository? payments,
   _FakeAttendanceRepository? attendance,
+  _FakeOrgsRepository? orgs,
+  StaffRole role = StaffRole.frontDesk,
 }) {
-  const AppClaims claims = AppClaims(
+  final AppClaims claims = AppClaims(
     orgId: 'org-1',
     staffId: 'staff-1',
-    staffRole: StaffRole.frontDesk,
-    branchIds: <String>['branch-1'],
+    staffRole: role,
+    branchIds: const <String>['branch-1'],
   );
   return <dynamic>[
     membersRepositoryProvider.overrideWithValue(members),
@@ -288,6 +331,7 @@ List<dynamic> _overrides({
       attendance ?? _FakeAttendanceRepository(),
     ),
     branchesRepositoryProvider.overrideWithValue(_FakeBranchesRepository()),
+    orgsRepositoryProvider.overrideWithValue(orgs ?? _FakeOrgsRepository()),
     claimsProvider.overrideWithValue(claims),
     principalProvider.overrideWithValue(
       AsyncValue<Principal>.data(Principal.staff(claims)),
@@ -348,6 +392,42 @@ void main() {
       );
 
       expect(find.text('App invite pending'), findsOneWidget);
+    });
+
+    testWidgets('an invite sent by PIN login is pending until they sign in', (
+      WidgetTester tester,
+    ) async {
+      // `invite_member_to_app` writes `app_invited_at` and never the legacy
+      // `invited_at`, so this is the case the notice exists for now.
+      await _pump(
+        tester,
+        _overrides(
+          members: _FakeMembersRepository(
+            member: _member(appInvitedAt: DateTime.utc(2026, 12, 8, 6)),
+          ),
+        ),
+      );
+
+      expect(find.text('App invite pending'), findsOneWidget);
+      expect(find.textContaining('not yet signed in'), findsOneWidget);
+    });
+
+    testWidgets('a member who has signed in to the app is not pending', (
+      WidgetTester tester,
+    ) async {
+      await _pump(
+        tester,
+        _overrides(
+          members: _FakeMembersRepository(
+            member: _member(
+              appInvitedAt: DateTime.utc(2026, 12, 8, 6),
+              appFirstLoginAt: DateTime.utc(2026, 12, 9, 6),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('App invite pending'), findsNothing);
     });
 
     testWidgets('an accepted invite is not pending', (
@@ -445,6 +525,31 @@ void main() {
       // so an expired one stays on the strip saying so.
       expect(find.text('Expired'), findsOneWidget);
       expect(find.textContaining('01 Aug 2026 – 31 Aug 2026'), findsOneWidget);
+    });
+
+    testWidgets('a running freeze says when it resumes on the strip', (
+      WidgetTester tester,
+    ) async {
+      // "N left" depends on the clock this runs on, so only the parts that do
+      // not move are asserted: the booked length and the resume date.
+      await _pump(
+        tester,
+        _overrides(
+          members: _FakeMembersRepository(),
+          memberships: _FakeMembershipsRepository(
+            memberships: <Membership>[
+              _membership(
+                status: MembershipStatus.frozen,
+                frozenOn: DateTime.utc(2026, 12, 2),
+                frozenUntil: DateTime.utc(2026, 12, 9),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      expect(find.textContaining('Frozen 7 days, '), findsOneWidget);
+      expect(find.textContaining('resumes 09 Dec 2026'), findsOneWidget);
     });
 
     testWidgets('an invoice shows what is still due', (
@@ -726,6 +831,103 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('1 visit'), findsOneWidget);
+    });
+  });
+
+  group('the freeze line on the Actions tab', () {
+    Future<void> pumpActions(
+      WidgetTester tester, {
+      required MemberOverview overview,
+      required Membership membership,
+      List<MembershipFreeze> freezes = const <MembershipFreeze>[],
+      bool orgFreezeEnabled = true,
+    }) async {
+      final view = tester.view;
+      view.physicalSize = const Size(1000, 3000);
+      view.devicePixelRatio = 1;
+      addTearDown(view.resetPhysicalSize);
+      addTearDown(view.resetDevicePixelRatio);
+
+      await _pump(
+        tester,
+        _overrides(
+          members: _FakeMembersRepository(overview: overview),
+          memberships: _FakeMembershipsRepository(
+            memberships: <Membership>[membership],
+            freezes: freezes,
+          ),
+          orgs: _FakeOrgsRepository(freezeEnabled: orgFreezeEnabled),
+          role: StaffRole.manager,
+        ),
+      );
+      await tester.tap(find.text('Actions'));
+      await tester.pumpAndSettle();
+    }
+
+    Finder freezeTile() => find.byKey(const Key('membership-action-freeze'));
+
+    testWidgets('is offered when the overview says a freeze is available', (
+      WidgetTester tester,
+    ) async {
+      await pumpActions(
+        tester,
+        overview: _overview(currentMembershipId: 'ms-1', freezeAvailable: 7),
+        membership: _membership(
+          status: MembershipStatus.active,
+          freezeDays: 15,
+        ),
+      );
+
+      expect(tester.widget<ListTile>(freezeTile()).enabled, isTrue);
+      expect(find.text('7 days available'), findsOneWidget);
+    });
+
+    testWidgets('freeze_available 0 on a plan with days means it was used', (
+      WidgetTester tester,
+    ) async {
+      await pumpActions(
+        tester,
+        overview: _overview(currentMembershipId: 'ms-1', freezeAvailable: 0),
+        membership: _membership(
+          status: MembershipStatus.active,
+          freezeDays: 15,
+          frozenDays: 7,
+        ),
+      );
+
+      // The freeze from before the history table left only `frozen_days`.
+      expect(tester.widget<ListTile>(freezeTile()).enabled, isFalse);
+      expect(find.text('Used: 7 days'), findsOneWidget);
+    });
+
+    testWidgets('a gym with freezing switched off says Turned off', (
+      WidgetTester tester,
+    ) async {
+      await pumpActions(
+        tester,
+        overview: _overview(currentMembershipId: 'ms-1', freezeAvailable: 0),
+        membership: _membership(
+          status: MembershipStatus.active,
+          freezeDays: 15,
+        ),
+        orgFreezeEnabled: false,
+      );
+
+      expect(tester.widget<ListTile>(freezeTile()).enabled, isFalse);
+      expect(find.text('Turned off'), findsOneWidget);
+    });
+
+    testWidgets('a plan with no freeze days says it is not on this plan', (
+      WidgetTester tester,
+    ) async {
+      await pumpActions(
+        tester,
+        overview: _overview(currentMembershipId: 'ms-1', freezeAvailable: 0),
+        membership: _membership(status: MembershipStatus.active),
+      );
+
+      expect(tester.widget<ListTile>(freezeTile()).enabled, isFalse);
+      expect(find.text('Not on this plan'), findsOneWidget);
     });
   });
 }
