@@ -166,4 +166,60 @@ void main() {
       expect(result.daysChanged, 0);
     });
   });
+  group('AdjustMembershipDiscountResult', () {
+    // The object `adjust_membership_discount` builds, read off
+    // `20260920120200_adjust_membership_discount.sql`.
+    test('maps a re-priced invoice with the plan price left where it was', () {
+      final AdjustMembershipDiscountResult result =
+          AdjustMembershipDiscountResult.fromJson(<String, dynamic>{
+        'membership_id': '11111111-1111-4111-8111-111111111111',
+        'member_id': '22222222-2222-4222-8222-222222222222',
+        'invoice_id': '33333333-3333-4333-8333-333333333333',
+        'invoice_no': 'INV-2026-000300',
+        'subtotal_paisa': 660000,
+        'previous_discount_paisa': 0,
+        'discount_paisa': 60000,
+        'discount_reason': 'other',
+        'total_paisa': 600000,
+        'paid_paisa': 200000,
+        'due_paisa': 400000,
+        'status': 'partial',
+      });
+
+      expect(result.invoiceNo, 'INV-2026-000300');
+      // The plan's price is a fact: the subtotal does not move, the discount
+      // grows and the total follows it.
+      expect(result.subtotalPaisa, 660000);
+      expect(result.previousDiscountPaisa, 0);
+      expect(result.discountPaisa, 60000);
+      expect(result.discountReason, DiscountReason.other);
+      expect(result.totalPaisa, 600000);
+      expect(result.duePaisa, 400000);
+      expect(result.status, InvoiceStatus.partial);
+    });
+
+    test('a part-paid bill that lands exactly on paid comes back as paid', () {
+      final AdjustMembershipDiscountResult result =
+          AdjustMembershipDiscountResult.fromJson(<String, dynamic>{
+        'membership_id': '11111111-1111-4111-8111-111111111111',
+        'member_id': '22222222-2222-4222-8222-222222222222',
+        'invoice_id': '33333333-3333-4333-8333-333333333333',
+        'invoice_no': 'INV-2026-000301',
+        'subtotal_paisa': 660000,
+        'previous_discount_paisa': 10000,
+        'discount_paisa': 60000,
+        'discount_reason': 'festival',
+        'total_paisa': 600000,
+        'paid_paisa': 600000,
+        'due_paisa': 0,
+        // `settle_invoice` re-asked what counts as settled, so the status is
+        // read back rather than guessed from the arithmetic.
+        'status': 'paid',
+      });
+
+      expect(result.duePaisa, 0);
+      expect(result.status, InvoiceStatus.paid);
+      expect(result.discountReason, DiscountReason.festival);
+    });
+  });
 }

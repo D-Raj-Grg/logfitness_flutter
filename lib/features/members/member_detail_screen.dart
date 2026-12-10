@@ -924,6 +924,7 @@ class _ActionsTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final memberships = ref.watch(memberMembershipsProvider(profile.member.id));
     final payments = ref.watch(memberPaymentsProvider(profile.member.id));
+    final invoices = ref.watch(memberInvoicesProvider(profile.member.id));
 
     return ListView(
       padding: const EdgeInsets.all(Brand.spaceMd),
@@ -935,10 +936,14 @@ class _ActionsTab extends ConsumerWidget {
           // freeze.
           membership: memberships.value?.firstOrNull,
           payments: payments.value ?? const <PaymentWithCollector>[],
+          // "Adjust price" acts on the current membership's own invoice.
+          invoices: invoices.value ?? const <Invoice>[],
           onChanged: () {
             ref.invalidate(memberProfileProvider(profile.member.id));
             ref.invalidate(memberMembershipsProvider(profile.member.id));
             ref.invalidate(memberPaymentsProvider(profile.member.id));
+            // A re-priced invoice has a new total and a new due.
+            ref.invalidate(memberInvoicesProvider(profile.member.id));
           },
         ),
         MemberAdminPanel(member: profile.member),

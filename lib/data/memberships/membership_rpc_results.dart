@@ -1,7 +1,8 @@
 // The `jsonb` shapes the membership RPCs return. See
 // `logfitness_saas/supabase/migrations/20260905120700_membership_rpcs.sql`
-// (renew / freeze / unfreeze / cancel / set_member_left / reactivate) and
-// `20260907120400_adjust_membership_dates.sql`.
+// (renew / freeze / unfreeze / cancel / set_member_left / reactivate),
+// `20260907120400_adjust_membership_dates.sql` and
+// `20260920120200_adjust_membership_discount.sql`.
 //
 // Every one of these is a *whole transaction's* answer. `renew_membership`
 // writes a membership, an invoice and possibly a payment, and returns the ids
@@ -117,4 +118,36 @@ abstract class AdjustMembershipDatesResult with _$AdjustMembershipDatesResult {
 
   factory AdjustMembershipDatesResult.fromJson(Map<String, dynamic> json) =>
       _$AdjustMembershipDatesResultFromJson(json);
+}
+
+/// What `adjust_membership_discount` returns.
+///
+/// Read off `20260920120200_adjust_membership_discount.sql`. The invoice is
+/// re-read *after* the update and `settle_invoice` have run, so [status],
+/// [paidPaisa] and [duePaisa] are what the database now says -- a part-paid
+/// bill can land exactly on paid, and the caller must not guess that from the
+/// arithmetic. [subtotalPaisa] is here to show that it did not move: the
+/// plan's price is a fact, and only the discount (and so the total) changes.
+@freezed
+abstract class AdjustMembershipDiscountResult
+    with _$AdjustMembershipDiscountResult {
+  @JsonSerializable(fieldRename: FieldRename.snake)
+  const factory AdjustMembershipDiscountResult({
+    required String membershipId,
+    required String memberId,
+    required String invoiceId,
+    required String invoiceNo,
+    // Money is integer paisa end to end.
+    required int subtotalPaisa,
+    required int previousDiscountPaisa,
+    required int discountPaisa,
+    DiscountReason? discountReason,
+    required int totalPaisa,
+    required int paidPaisa,
+    required int duePaisa,
+    required InvoiceStatus status,
+  }) = _AdjustMembershipDiscountResult;
+
+  factory AdjustMembershipDiscountResult.fromJson(Map<String, dynamic> json) =>
+      _$AdjustMembershipDiscountResultFromJson(json);
 }

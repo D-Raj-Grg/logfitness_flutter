@@ -217,6 +217,47 @@ class MembershipsRepository {
     });
   }
 
+  /// Lowers the price of a membership already sold. Mirrors the console's
+  /// `adjustMembershipDiscount`.
+  ///
+  /// `price_paisa` and the invoice subtotal do not move -- the plan's price is
+  /// a fact -- so what changes is the discount, on the membership and on the
+  /// invoice the member is handed, and the invoice total follows it.
+  /// [discountPaisa] is the **whole** new discount, not the extra: the RPC
+  /// refuses one that is not larger than what is there, and one that would
+  /// take the total below what has already been collected.
+  ///
+  /// [discountReason] is always sent, because the RPC refuses a price change
+  /// without one. [discountNote] is only meaningful for
+  /// [DiscountReason.other] and is omitted otherwise, as the console does.
+  /// [reason] is the sentence that is appended to the membership's notes.
+  ///
+  /// Owner or branch manager only -- the RPC checks, and a refusal comes back
+  /// as a `42501`. See
+  /// `logfitness_saas/supabase/migrations/20260920120200_adjust_membership_discount.sql`.
+  Future<AdjustMembershipDiscountResult> adjustMembershipDiscount({
+    required String membershipId,
+    required int discountPaisa,
+    required DiscountReason discountReason,
+    String? discountNote,
+    required String reason,
+  }) {
+    return guardFailures(() async {
+      final Map<String, dynamic> result =
+          await _client.rpc<Map<String, dynamic>>(
+        'adjust_membership_discount',
+        params: rpcParams(<String, dynamic>{
+          'p_membership_id': membershipId,
+          'p_discount_paisa': discountPaisa,
+          'p_discount_reason': discountReason.toDb(),
+          'p_reason': reason,
+          'p_discount_note': discountNote,
+        }),
+      );
+      return AdjustMembershipDiscountResult.fromJson(result);
+    });
+  }
+
   /// Marks the member as having left. Mirrors the console's `setMemberLeft`.
   ///
   /// This writes `left_on` and `left_reason`; the `left` status follows from

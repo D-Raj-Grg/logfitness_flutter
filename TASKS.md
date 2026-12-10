@@ -691,6 +691,23 @@ Work is on branch `feat/v2`.
       for gym staff. Members, use the LOG Fitness app." The `/link` step now calls
       `link_staff_account()`, as the console's `/auth/link` route does. No version bump
       (single 2.0.0 release at the end).
+- [x] **Task 6.2 — Adjust price** (open since 2026-09-20; console TASKS
+      "Flutter app has no Adjust price"). `adjust_membership_discount` is
+      mirrored one-for-one: `MembershipsRepository.adjustMembershipDiscount`,
+      `AdjustMembershipDiscountResult`, `MembershipActions.adjustDiscount`, and
+      an **Adjust price** tile on the member's Actions tab (new
+      `adjust_price_dialog.dart`). Offered to owner and manager
+      (`StaffCapability.manageMembers`, the console's `canAdjustSale`) for the
+      current membership's own invoice, and not for a cancelled membership, a
+      void invoice or one already discounted to nothing. The desk types the
+      price agreed; the discount sent is the subtotal minus it. "A price can
+      only come down" and "already been collected, refund the difference first"
+      are stated before the call and disable the button; the RPC's own
+      `check_violation` sentences reach the screen as written, and its `42501`
+      shows as a refusal (the app-wide `mapError` sentence, not the RPC's own
+      "Only an owner or the branch manager can change a price"). Success reads the invoice back ("Invoice INV-… is now NPR …")
+      with a Print invoice action. `MemberDetailScreen` now passes the member's
+      invoices to the panel and re-reads them after a change.
 
 ## Open questions
 

@@ -1,5 +1,5 @@
 // The corrective half of membership management: freeze, unfreeze, cancel,
-// adjust dates, mark left, reactivate, refund and reverse.
+// adjust dates, adjust price, mark left, reactivate, refund and reverse.
 //
 // Every one of these is a correction to a financial or membership record, and
 // every one of them is a single Postgres RPC. None is decomposed into
@@ -177,6 +177,53 @@ class MembershipActions extends Notifier<bool> {
             membershipId: membershipId,
             startDate: startDate,
             endDate: endDate,
+            reason: reason.trim(),
+          ),
+    );
+  }
+
+  /// Lowers the price of a membership already sold, with the reason it was
+  /// agreed late. Mirrors the console's `adjustMembershipDiscount` action.
+  ///
+  /// [discountPaisa] is the whole new discount against the invoice subtotal,
+  /// not the extra taken off: the plan's price and the subtotal never move, so
+  /// "make it 6,000" on a 6,600 bill is a discount of 600. The RPC refuses a
+  /// discount that is not larger than the current one and a total below what
+  /// has been collected, and says so in a sentence meant for the desk, which
+  /// reaches the caller untouched. The dialog states both rules before it
+  /// gets here; this is not where they live.
+  ///
+  /// [discountNote] travels only with [DiscountReason.other], the one reason
+  /// that has to be described -- the console only renders the box for it, so a
+  /// note typed and then abandoned by changing the reason is dropped.
+  Future<MembershipActionResult<AdjustMembershipDiscountResult>>
+  adjustDiscount({
+    required String membershipId,
+    required int discountPaisa,
+    required DiscountReason discountReason,
+    String? discountNote,
+    required String reason,
+  }) {
+    if (reason.trim().isEmpty) {
+      return Future<
+        MembershipActionResult<AdjustMembershipDiscountResult>
+      >.value(
+        const MembershipActionFailed<AdjustMembershipDiscountResult>(
+          _reasonRequired,
+        ),
+      );
+    }
+    final String? note = discountReason == DiscountReason.other
+        ? discountNote?.trim()
+        : null;
+    return _run(
+      () => ref
+          .read(membershipsRepositoryProvider)
+          .adjustMembershipDiscount(
+            membershipId: membershipId,
+            discountPaisa: discountPaisa,
+            discountReason: discountReason,
+            discountNote: note == null || note.isEmpty ? null : note,
             reason: reason.trim(),
           ),
     );
