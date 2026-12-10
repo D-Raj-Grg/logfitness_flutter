@@ -1096,6 +1096,11 @@ Work is on branch `feat/v2`.
       (`domain/validation/phone_number.dart`: 7 digits; a Nepali mobile all 10).
       Stricter than the console, which accepts 5 characters.
 - [x] A saved walk-in is reported saved even when the list re-read fails.
+- [x] Walk-in form refuses a number already in the log, as the console's
+      `findVisitorByPhone` does (org-wide, every status; typed spelling and the same
+      without spaces / hyphens). On an edit only a changed number is checked, against
+      other rows. A failed lookup saves nothing. No link to the other visitor: the
+      console offers none. No database constraint, so two desks can still race.
 - [x] Classes hidden. A trainer gets Visitors and check-in History; a role with
       no screens gets `staff_no_screens_screen.dart`.
 - [x] Front desk freeze / unfreeze / cancel / refund follow the role's keys; hidden

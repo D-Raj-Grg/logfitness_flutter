@@ -12,6 +12,14 @@ import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 
 void main() {
+  test('a number is looked up as typed and without spaces or hyphens', () {
+    expect(visitorPhoneSpellings(' 98000-00 000 '), <String>[
+      '98000-00 000',
+      '9800000000',
+    ]);
+    expect(visitorPhoneSpellings('9800000000'), <String>['9800000000']);
+  });
+
   group('VisitorStatusFilter', () {
     test('open expands to exactly the statuses visitors_open_idx carries', () {
       expect(VisitorStatusFilter.open.toDb(), <String>['new', 'contacted']);

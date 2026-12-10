@@ -84,6 +84,23 @@ class _FakeVisitorsRepository implements VisitorsRepository {
 
   Map<String, Object?>? lastUpdate;
 
+  /// What the duplicate check answers with, and what it was asked.
+  String? phoneTakenBy;
+  Object? lookupError;
+  final List<(String, String?)> phoneLookups = <(String, String?)>[];
+
+  @override
+  Future<String?> findVisitorByPhone(
+    String phone, {
+    String? excludingId,
+  }) async {
+    phoneLookups.add((phone, excludingId));
+    if (lookupError != null) {
+      throw lookupError!;
+    }
+    return phoneTakenBy;
+  }
+
   @override
   Future<void> updateVisitor(
     String visitorId, {
@@ -478,6 +495,87 @@ void main() {
       // `updateVisitor` carries no branch, so an editable branch field would
       // accept a change and discard it.
       expect(find.text('Branch'), findsNothing);
+    });
+
+    Future<void> fill(WidgetTester tester) async {
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Full name'),
+        'Anjali Shrestha',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Phone'),
+        '98000-00000',
+      );
+      await _submitForm(tester);
+    }
+
+    testWidgets('refuses a number already in the log, naming who has it', (
+      WidgetTester tester,
+    ) async {
+      final repository = _FakeVisitorsRepository()..phoneTakenBy = 'Bikash Rai';
+      await _pump(tester, const VisitorFormScreen(), repository);
+
+      await fill(tester);
+
+      expect(
+        find.text('Bikash Rai is already in the visitor log with this number.'),
+        findsOneWidget,
+      );
+      expect(repository.lastInsert, isNull);
+    });
+
+    testWidgets('a duplicate check that fails saves nothing and says so', (
+      WidgetTester tester,
+    ) async {
+      final repository = _FakeVisitorsRepository()
+        ..lookupError = const PostgrestException(
+          message: 'permission denied for table visitors',
+          code: '42501',
+        );
+      await _pump(tester, const VisitorFormScreen(), repository);
+
+      await fill(tester);
+
+      expect(repository.lastInsert, isNull);
+      expect(find.byType(SnackBar), findsOneWidget);
+    });
+
+    testWidgets('an edit that keeps the number is not checked', (
+      WidgetTester tester,
+    ) async {
+      final repository = _FakeVisitorsRepository()..phoneTakenBy = 'Bikash Rai';
+      await _pump(
+        tester,
+        VisitorFormScreen(existing: _visitor('v-1')),
+        repository,
+      );
+
+      await _submitForm(tester);
+
+      expect(repository.phoneLookups, isEmpty);
+      expect(repository.lastUpdate, isNotNull);
+    });
+
+    testWidgets('an edit to the number is checked against other rows only', (
+      WidgetTester tester,
+    ) async {
+      final repository = _FakeVisitorsRepository();
+      await _pump(
+        tester,
+        VisitorFormScreen(existing: _visitor('v-1')),
+        repository,
+      );
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Phone'),
+        '9811111111',
+      );
+      await _submitForm(tester);
+
+      expect(repository.phoneLookups, <(String, String?)>[
+        ('9811111111', 'v-1'),
+      ]);
+      expect(repository.lastUpdate, isNotNull);
     });
 
     testWidgets('says out loud that blank means today',

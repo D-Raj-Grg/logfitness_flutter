@@ -43,6 +43,12 @@ class FakeVisitorsRepository implements VisitorsRepository {
   int deleteCallCount = 0;
 
   @override
+  Future<String?> findVisitorByPhone(
+    String phone, {
+    String? excludingId,
+  }) async => null;
+
+  @override
   Future<VisitorPage> listVisitors(VisitorListFilter filter) async {
     listCalls.add(filter);
     if (listError != null) {

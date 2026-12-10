@@ -49,6 +49,27 @@ class VisitorActionFailed extends VisitorActionResult {
   bool get isRefusal => failure.isRefusal;
 }
 
+/// Nothing was written: the log already has this number, under [existingName].
+/// One entry per number, as the console keeps it -- the same person walking in
+/// twice is one lead, not two rows to call back.
+class VisitorPhoneTaken extends VisitorActionFailed {
+  VisitorPhoneTaken(this.existingName)
+    : super(
+        AppFailure(
+          FailureKind.invalid,
+          '$existingName is already in the visitor log with this number.',
+        ),
+      );
+
+  final String existingName;
+}
+
+class _PhoneTaken implements Exception {
+  const _PhoneTaken(this.existingName);
+
+  final String existingName;
+}
+
 @riverpod
 class VisitorActions extends _$VisitorActions {
   @override
@@ -72,6 +93,7 @@ class VisitorActions extends _$VisitorActions {
     String? interestedPlanId,
   }) {
     return _run(() async {
+      await _refuseTakenPhone(phone);
       final id = await ref.read(visitorsRepositoryProvider).insertVisitor(
             orgId: orgId,
             branchId: branchId,
@@ -102,6 +124,9 @@ class VisitorActions extends _$VisitorActions {
     Object? status = visitorFieldUnchanged,
   }) {
     return _run(() async {
+      if (phone is String) {
+        await _refuseTakenPhone(phone, excludingId: visitorId);
+      }
       await ref.read(visitorsRepositoryProvider).updateVisitor(
             visitorId,
             fullName: fullName,
@@ -177,6 +202,16 @@ class VisitorActions extends _$VisitorActions {
     });
   }
 
+  /// A lookup that fails throws, so nothing is written unchecked.
+  Future<void> _refuseTakenPhone(String phone, {String? excludingId}) async {
+    final name = await ref
+        .read(visitorsRepositoryProvider)
+        .findVisitorByPhone(phone, excludingId: excludingId);
+    if (name != null) {
+      throw _PhoneTaken(name);
+    }
+  }
+
   Future<VisitorActionResult> _run(Future<String?> Function() action) async {
     if (state) {
       // A double tap is not a second intent. Refusing here keeps a slow
@@ -190,6 +225,8 @@ class VisitorActions extends _$VisitorActions {
     final String? id;
     try {
       id = await action();
+    } on _PhoneTaken catch (taken) {
+      return VisitorPhoneTaken(taken.existingName);
     } catch (error, stackTrace) {
       return VisitorActionFailed(mapError(error, stackTrace));
     } finally {

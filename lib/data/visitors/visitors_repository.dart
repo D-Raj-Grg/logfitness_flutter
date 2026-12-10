@@ -241,6 +241,14 @@ Map<String, dynamic> visitorInsertValues({
   };
 }
 
+/// The spellings a typed number is looked up under: as typed, and without its
+/// spaces and hyphens. The console's `findVisitorByPhone`, no more: a `+977`
+/// prefix, or spacing in the stored number alone, is not matched.
+List<String> visitorPhoneSpellings(String phone) {
+  final trimmed = phone.trim();
+  return <String>{trimmed, trimmed.replaceAll(RegExp(r'[\s-]'), '')}.toList();
+}
+
 /// The patch an edit sends. Only the columns actually passed appear in it, so
 /// a screen that edits one field does not rewrite the rest of the row.
 ///
@@ -438,6 +446,24 @@ class VisitorsRepository {
     } catch (error, stackTrace) {
       throw mapError(error, stackTrace);
     }
+  }
+
+  /// The name on a log entry that already has this number, or `null`.
+  ///
+  /// Org-wide (RLS), every status and source, as the console asks it.
+  /// [excludingId] keeps an edit from finding the row being edited.
+  Future<String?> findVisitorByPhone(String phone, {String? excludingId}) {
+    return guardFailures(() async {
+      var request = _client
+          .from(_table)
+          .select('full_name')
+          .inFilter('phone', visitorPhoneSpellings(phone));
+      if (excludingId != null) {
+        request = request.neq('id', excludingId);
+      }
+      final row = await request.limit(1).maybeSingle();
+      return row?['full_name'] as String?;
+    });
   }
 
   /// Logs a walk-in and returns its id.
