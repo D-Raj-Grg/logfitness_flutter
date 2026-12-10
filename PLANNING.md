@@ -230,6 +230,14 @@ the weekly days off are `set_org_setting('weekly_off', '[6]')`, ISO weekdays 1 M
 Owner and manager may call all three, and `weekly_off` is the one `set_org_setting` key a manager may
 set. Staff read `org_holidays` directly. `StaffCapability.manageGymSchedule` transcribes that pair.
 
+**Send now (2.0 parity Task 5.2).** `send_now_preview(p_event notification_event)` returns
+`{total, recent, no_number, can_send, sample_name, sample_body}` and
+`send_notification_now(p_event, p_include_recent boolean default false)` returns
+`{queued, no_number, skipped_recent}`. Owner only (`42501`, "Only an owner can send this by hand"), SMS
+only, and only for `renewal_reminder`, `dues_reminder`, `birthday_greeting` and `visitor_follow_up`
+(`kSendNowEvents`). Postgres picks the people and renders each message; the app only shows the count
+and the sample. The sheet's "try it on one number" reuses `send_announcement_test`.
+
 Seventeen of these, plus the fourteen notification RPCs above and the four
 notification tables behind them, now have a **second consumer**. Changing an argument list or
 a returned shape breaks a shipped app that updates on a store's schedule rather

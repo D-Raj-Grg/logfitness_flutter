@@ -19,6 +19,7 @@ import 'package:logfitness_flutter/data/notifications/notification_provider.dart
 import 'package:logfitness_flutter/data/notifications/notification_queries.dart';
 import 'package:logfitness_flutter/data/notifications/notification_rule.dart';
 import 'package:logfitness_flutter/data/notifications/notification_template.dart';
+import 'package:logfitness_flutter/data/notifications/send_now.dart';
 import 'package:logfitness_flutter/data/repository_guard.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
@@ -559,6 +560,50 @@ class NotificationsRepository {
         }),
       );
       return id as String;
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // everyone a message applies to, by hand -- owner only
+  // ------------------------------------------------------------------
+
+  /// Who "Send now" would reach, and one message worded exactly as it goes out.
+  /// Mirrors the console's `previewSendNow`.
+  ///
+  /// Owner only: a manager is refused `42501` ("Only an owner can send this by
+  /// hand"), so the button is only offered to an owner and the refusal is still
+  /// shown if it is reached anyway.
+  Future<SendNowPreview> previewSendNow(NotificationEvent event) async {
+    return guardFailures(() async {
+      final Map<String, dynamic> raw = await _client
+          .rpc<Map<String, dynamic>>(
+            'send_now_preview',
+            params: sendNowPreviewParams(event),
+          );
+      return SendNowPreview.fromJson(raw);
+    });
+  }
+
+  /// Queue [event] for everyone it applies to today. Mirrors the console's
+  /// `sendNotificationNow`.
+  ///
+  /// Raises `check_violation` with a whole sentence when there is no SIM or SMS
+  /// gateway ("There is no SIM or SMS gateway set up yet, so nothing would go
+  /// out") or the message has no wording yet; both are answers, not crashes.
+  Future<SendNowResult> sendNotificationNow(
+    NotificationEvent event, {
+    bool includeRecent = false,
+  }) async {
+    return guardFailures(() async {
+      final Map<String, dynamic> raw = await _client
+          .rpc<Map<String, dynamic>>(
+            'send_notification_now',
+            params: sendNotificationNowParams(
+              event,
+              includeRecent: includeRecent,
+            ),
+          );
+      return SendNowResult.fromJson(raw);
     });
   }
 

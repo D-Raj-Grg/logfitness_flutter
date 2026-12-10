@@ -699,6 +699,15 @@ Work is on branch `feat/v2`.
       (`OrgScheduleRepository`, `ScheduleScreen`, `holiday_form.dart`). The
       attendance calendar that reads them is the LOG Fitness app's.
 
+- [x] **5.2 Send now.** "Send now" on the renewal, dues, birthday and visitor
+      follow-up rows of Settings -> Notifications -> Reminders (owner only, the
+      screen's own gate): a sheet that counts who would be texted and who is left
+      out (reminded in the last 3 days, no usable number), shows one message as it
+      will read, can try it on one number first, and then queues it
+      (`previewSendNow` / `sendNotificationNow`, `SendNowSheet`, `SendNowController`).
+      The console puts the button next to the wording box; the 2.0 brief puts it
+      on the rule rows, so that is where it is.
+
 ## Open questions
 
 - [ ] Nepali-language UI at launch, or English-only? (the member shell it bit hardest on is gone; members use the LOG Fitness app)
