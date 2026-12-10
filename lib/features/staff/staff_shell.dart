@@ -56,6 +56,7 @@ import 'package:logfitness_flutter/features/common/motion.dart';
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/branch_switcher.dart';
+import 'package:logfitness_flutter/features/staff/lazy_indexed_stack.dart';
 import 'package:logfitness_flutter/features/staff/staff_add_actions.dart';
 import 'package:logfitness_flutter/features/staff/staff_badge_refresh.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
@@ -199,23 +200,22 @@ class StaffShell extends ConsumerWidget {
             onSelected: tapped,
             onSignOut: signOut,
           ),
-          // IndexedStack rather than a single child so a half-typed member search
-          // survives a trip to Collection and back. At ~19 destinations this
-          // keeps every visited screen alive; that is the point, and it is also
-          // the thing to watch if a screen turns out to hold something heavy.
+          // A stack rather than a single child so a half-typed member search
+          // survives a trip to Collection and back. Lazy: a destination is
+          // built, and reads, the first time it is chosen, then stays alive.
           body: SafeArea(
             // Fades the arriving screen in. Only opacity changes: the stack and
             // every screen in it stay as they were.
             child: FadeIn(
               trigger: selected.id,
-              child: IndexedStack(
+              child: LazyIndexedStack(
                 index: index,
                 children: <Widget>[
                   for (final (int i, StaffDestination destination)
                       in visible.indexed)
                     // Only the destination on screen may own a Hero.
                     //
-                    // IndexedStack keeps every visited destination mounted, which is
+                    // The stack keeps every visited destination mounted, which is
                     // what makes a half-typed search survive a trip to Collection --
                     // but it also puts every destination's Scaffold in one route
                     // subtree at once. Two of them with a FloatingActionButton then
@@ -231,7 +231,13 @@ class StaffShell extends ConsumerWidget {
                     // every screen, including ones not written yet. The explicit
                     // tags stay as they are -- they cost nothing and they document
                     // the intent at the call site.
-                    HeroMode(enabled: i == index, child: destination.builder()),
+                    KeyedSubtree(
+                      key: ValueKey<String>(destination.id),
+                      child: HeroMode(
+                        enabled: i == index,
+                        child: destination.builder(),
+                      ),
+                    ),
                 ],
               ),
             ),
