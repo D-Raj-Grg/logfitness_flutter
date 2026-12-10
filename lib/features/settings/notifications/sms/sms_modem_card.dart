@@ -1,0 +1,497 @@
+// One SIM at a glance: name, online, signal, today's count and whatever is
+// wrong. Its commands are in the overflow menu, with their progress below.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:logfitness_flutter/app/brand.dart';
+import 'package:logfitness_flutter/data/notifications/sms_modem_repository.dart';
+import 'package:logfitness_flutter/data/notifications/sms_route.dart';
+import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/domain/format/dates.dart';
+import 'package:logfitness_flutter/domain/format/request_labels.dart';
+import 'package:logfitness_flutter/features/common/motion.dart';
+import 'package:logfitness_flutter/features/notifications/sms_route_controllers.dart';
+import 'package:logfitness_flutter/features/settings/notifications/sms/sms_common.dart';
+import 'package:logfitness_flutter/features/settings/notifications/sms/sms_test_dialog.dart';
+import 'package:logfitness_flutter/features/settings/notifications/sms/sms_validation.dart';
+
+/// Every 3 s for up to two minutes, which is two heartbeats.
+const Duration kSmsCommandPollInterval = Duration(seconds: 3);
+const int kSmsCommandPollMax = 40;
+
+class SmsModemCard extends ConsumerStatefulWidget {
+  const SmsModemCard({
+    required this.device,
+    required this.route,
+    required this.now,
+    required this.timezone,
+    super.key,
+  });
+
+  final SmsModemDevice device;
+
+  /// Null while unknown, to word an offline SIM.
+  final SmsRoute? route;
+  final DateTime now;
+  final String timezone;
+
+  @override
+  ConsumerState<SmsModemCard> createState() => _SmsModemCardState();
+}
+
+class _SmsModemCardState extends ConsumerState<SmsModemCard> {
+  DeviceCommand? _command;
+  bool _busy = false;
+  Timer? _poll;
+  bool _polling = false;
+  int _attempts = 0;
+  bool _detailsOpen = false;
+  bool _errorOpen = false;
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _choose(DeviceCommandKind kind) async {
+    if (_busy) return;
+    String? to;
+    String? body;
+    if (kind == DeviceCommandKind.testSms) {
+      final SmsTest? test = await showSmsTestDialog(context);
+      if (test == null) return;
+      to = test.to;
+      body = test.body;
+    } else if (kind == DeviceCommandKind.restartDevice) {
+      final bool confirmed = await smsConfirm(
+        context,
+        title: 'Restart ${widget.device.name}?',
+        body:
+            'The whole board reboots, door reader included. The door does not '
+            'answer taps for about half a minute while it comes back.',
+        action: 'Restart device',
+      );
+      if (!confirmed) return;
+    }
+    if (mounted) await _run(kind, to: to, body: body);
+  }
+
+  Future<void> _run(DeviceCommandKind kind, {String? to, String? body}) async {
+    if (_busy) return;
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    setState(() {
+      _busy = true;
+      _command = null;
+    });
+    final DeviceCommand queued;
+    try {
+      queued = await ref
+          .read(smsModemRepositoryProvider)
+          .queueDeviceCommand(widget.device.id, kind, to: to, body: body);
+    } catch (error, stackTrace) {
+      final AppFailure failure = mapError(error, stackTrace);
+      if (mounted) setState(() => _busy = false);
+      smsToast(
+        messenger,
+        smsWriteMayHaveRun(failure)
+            ? '${kind.label}: no reply from the server, so it may have been '
+                  'queued. Wait a minute before trying again.'
+            : '${kind.label}: ${failure.message}',
+      );
+      return;
+    }
+    smsToast(
+      messenger,
+      '${kind.label} queued. The device picks it up within a minute.',
+    );
+    if (!mounted) return;
+    setState(() => _command = queued);
+    _attempts = 0;
+    _poll = Timer.periodic(kSmsCommandPollInterval, (_) => _tick());
+  }
+
+  Future<void> _tick() async {
+    if (!mounted || _polling || !smsOnScreen(context)) return;
+    final DeviceCommand current = _command!;
+    _polling = true;
+    _attempts++;
+    DeviceCommand latest = current;
+    try {
+      latest =
+          await ref
+              .read(smsModemRepositoryProvider)
+              .readDeviceCommand(current.id, current.kind) ??
+          current;
+    } catch (_) {
+      // A missed poll is not the command failing; the next tick asks again.
+    }
+    _polling = false;
+    if (!mounted) return;
+    setState(() => _command = latest);
+    if (!latest.status.finished && _attempts < kSmsCommandPollMax) return;
+
+    _poll?.cancel();
+    setState(() => _busy = false);
+    final String label = latest.kind.label;
+    final String result = latest.result == null ? '' : ' ${latest.result}';
+    smsToast(ScaffoldMessenger.of(context), switch (latest.status) {
+      DeviceCommandStatus.done => '$label: done.$result',
+      DeviceCommandStatus.failed => '$label: failed.$result',
+      DeviceCommandStatus.expired => '$label: the device never picked it up.',
+      DeviceCommandStatus.picked || DeviceCommandStatus.queued =>
+        '$label: still '
+            '${latest.status == DeviceCommandStatus.picked ? 'running' : 'waiting'} '
+            'after two minutes. The result will show here once it reports.',
+    });
+    ref.invalidate(smsModemDevicesProvider);
+  }
+
+  String _seen(DateTime? value) {
+    if (value == null) return 'Never';
+    return relativeTimeLabel(value, now: widget.now) ??
+        formatDateTime(value, timeZone: widget.timezone);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final SmsModemDevice device = widget.device;
+    final SmsModemStatus? modem = device.modem;
+    final bool online = smsDeviceOnline(device, widget.now);
+    final bool reported = modem?.lastSeenAt != null;
+    final String? reason = online
+        ? null
+        : smsDeviceOfflineReason(device, widget.now);
+    final TextStyle? muted = theme.textTheme.bodySmall?.copyWith(
+      color: scheme.onSurfaceVariant,
+    );
+
+    return Card.outlined(
+      margin: const EdgeInsets.only(bottom: Brand.spaceSm),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          Brand.spaceMd,
+          Brand.spaceXs,
+          Brand.spaceXs,
+          0,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Wrap(
+                    spacing: Brand.spaceSm,
+                    runSpacing: Brand.spaceXs,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: <Widget>[
+                      Text(device.name, style: theme.textTheme.titleSmall),
+                      _Badge(
+                        label: online ? 'Online' : 'Offline',
+                        color: online ? scheme.primary : scheme.outline,
+                      ),
+                      if (modem?.paused ?? false)
+                        _Badge(
+                          label: 'Paused',
+                          color: smsWarningColor(context),
+                        ),
+                    ],
+                  ),
+                ),
+                if (reported) _SignalBars(csq: modem!.csq),
+                _menu(modem),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: Brand.spaceMd - 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  if (reason != null)
+                    Text(
+                      widget.route == SmsRoute.sim
+                          ? '$reason. SMS wait until it is back.'
+                          : '$reason.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: smsWarningColor(context),
+                      ),
+                    ),
+                  if (reported) ...<Widget>[
+                    const SizedBox(height: Brand.spaceSm),
+                    _DailyUsage(
+                      sent: smsSentTodayFor(
+                        modem!,
+                        orgWallClock(
+                          widget.now,
+                          timeZone: widget.timezone,
+                        ).toIso8601String().substring(0, 10),
+                      ),
+                      limit: modem.dailyLimit,
+                    ),
+                  ] else
+                    Text(
+                      'This device has not reported a SIM yet. Flash the SMS '
+                      'firmware onto it and it shows up here within a minute '
+                      'of booting.',
+                      style: muted,
+                    ),
+                  if (reported && (modem!.lastError ?? '').isNotEmpty)
+                    _lastError(modem),
+                  Reveal(
+                    child: _command == null
+                        ? null
+                        : _CommandProgress(command: _command!),
+                  ),
+                  SmsCollapsible(
+                    title: 'Details',
+                    open: _detailsOpen,
+                    onToggle: () =>
+                        setState(() => _detailsOpen = !_detailsOpen),
+                    child: _details(modem),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _menu(SmsModemStatus? modem) {
+    final bool hasUssd = (modem?.balanceUssd ?? '').isNotEmpty;
+    return PopupMenuButton<DeviceCommandKind>(
+      key: ValueKey<String>('sms-actions-${widget.device.id}'),
+      tooltip: 'SIM actions',
+      enabled: !_busy,
+      onSelected: (DeviceCommandKind kind) => unawaited(_choose(kind)),
+      itemBuilder: (BuildContext context) =>
+          <PopupMenuEntry<DeviceCommandKind>>[
+            PopupMenuItem<DeviceCommandKind>(
+              value: DeviceCommandKind.checkBalance,
+              enabled: hasUssd,
+              child: Text(
+                hasUssd
+                    ? 'Check balance'
+                    : 'Check balance (set a balance code first)',
+              ),
+            ),
+            const PopupMenuItem<DeviceCommandKind>(
+              value: DeviceCommandKind.testSms,
+              child: Text('Send test SMS'),
+            ),
+            const PopupMenuItem<DeviceCommandKind>(
+              value: DeviceCommandKind.restartSim,
+              child: Text('Restart SIM'),
+            ),
+            const PopupMenuItem<DeviceCommandKind>(
+              value: DeviceCommandKind.restartDevice,
+              child: Text('Restart device'),
+            ),
+          ],
+    );
+  }
+
+  /// One line, opening to the whole error and what to do about a refusal.
+  Widget _lastError(SmsModemStatus modem) {
+    final ThemeData theme = Theme.of(context);
+    final String error = modem.lastError!;
+    return InkWell(
+      onTap: () => setState(() => _errorOpen = !_errorOpen),
+      child: Padding(
+        padding: const EdgeInsets.only(top: Brand.spaceSm),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'Last error: $error',
+              maxLines: _errorOpen ? null : 1,
+              overflow: _errorOpen ? null : TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+            Reveal(
+              child: _errorOpen && isSmsNetworkRefusal(error)
+                  ? Text(
+                      smsNetworkRefusalHelp(modem.networkPauseMin),
+                      style: theme.textTheme.bodySmall,
+                    )
+                  : null,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _details(SmsModemStatus? modem) {
+    final int? dbm = smsSignalDbm(modem?.csq);
+    final String network = modem?.regState ?? 'unknown';
+    final DateTime? balanceAt = modem?.balanceAt;
+    final List<(String, String)> facts = <(String, String)>[
+      ('Last seen', _seen(modem?.lastSeenAt)),
+      if (modem?.lastSeenAt != null) ...<(String, String)>[
+        ('Signal', dbm == null ? 'Unknown' : '$dbm dBm'),
+        ('Operator', modem!.operatorName ?? 'Unknown'),
+        ('SIM', modem.simState ?? 'Unknown'),
+        ('Network', '${network[0].toUpperCase()}${network.substring(1)}'),
+        ('Balance', modem.balanceText ?? 'Not checked'),
+        if (balanceAt != null) ('Balance checked', _seen(balanceAt)),
+        if (modem.fw != null) ('Firmware', modem.fw!),
+      ],
+    ];
+    final ThemeData theme = Theme.of(context);
+    return Column(
+      children: <Widget>[
+        for (final (String label, String value) in facts)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                SizedBox(
+                  width: 120,
+                  child: Text(
+                    label,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                Expanded(child: Text(value, style: theme.textTheme.bodySmall)),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _Badge extends StatelessWidget {
+  const _Badge({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: <Widget>[
+      Icon(Icons.circle, size: 8, color: color),
+      const SizedBox(width: Brand.spaceXs),
+      Text(label, style: Theme.of(context).textTheme.labelMedium),
+    ],
+  );
+}
+
+class _SignalBars extends StatelessWidget {
+  const _SignalBars({required this.csq});
+
+  final int? csq;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final int bars = smsSignalBars(csq);
+    return Semantics(
+      label: 'Signal $bars of 4 bars',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: <Widget>[
+          for (int bar = 1; bar <= 4; bar++)
+            Container(
+              width: 4,
+              height: 4.0 * bar,
+              margin: const EdgeInsets.only(left: 2),
+              color: bar > bars
+                  ? scheme.outlineVariant
+                  : bars <= 1
+                  ? smsWarningColor(context)
+                  : scheme.onSurface,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DailyUsage extends StatelessWidget {
+  const _DailyUsage({required this.sent, required this.limit});
+
+  final int sent;
+  final int limit;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final double share = limit > 0 ? (sent / limit).clamp(0, 1) : 1;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text('Sent today', style: theme.textTheme.bodySmall),
+            ),
+            Text('$sent / $limit', style: theme.textTheme.labelMedium),
+          ],
+        ),
+        const SizedBox(height: Brand.spaceXs),
+        LinearProgressIndicator(
+          value: share,
+          semanticsLabel: 'SMS sent by the SIM today',
+          color: share >= 1
+              ? theme.colorScheme.error
+              : share >= 0.8
+              ? smsWarningColor(context)
+              : theme.colorScheme.primary,
+        ),
+        if (share >= 1)
+          Text(
+            'Limit reached. The rest wait until tomorrow.',
+            style: theme.textTheme.bodySmall,
+          ),
+      ],
+    );
+  }
+}
+
+class _CommandProgress extends StatelessWidget {
+  const _CommandProgress({required this.command});
+
+  final DeviceCommand command;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final bool bad =
+        command.status == DeviceCommandStatus.failed ||
+        command.status == DeviceCommandStatus.expired;
+    return Padding(
+      padding: const EdgeInsets.only(top: Brand.spaceSm),
+      child: Semantics(
+        liveRegion: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              '${command.kind.label} · ${command.status.label}',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: bad ? theme.colorScheme.error : null,
+              ),
+            ),
+            if (command.result != null)
+              Text(command.result!, style: theme.textTheme.bodySmall),
+          ],
+        ),
+      ),
+    );
+  }
+}

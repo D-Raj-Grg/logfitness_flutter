@@ -14,10 +14,9 @@
 // not left to the host screen, so placing this widget somewhere new cannot
 // reopen that.
 //
-// READ-ONLY, unlike the console's. The console's version links to its
-// "Set one up" / "Connect one" / "Check the SIM" settings; the SIM modem's
-// settings are not in this app, so the sentences stop where the links began
-// rather than point at something that is not here.
+// NO LINKS, unlike the console's, which links to its "Set one up" / "Connect
+// one" / "Check the SIM" settings. Here those are under Settings >
+// Notifications, and the sentences stop where the links began.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
