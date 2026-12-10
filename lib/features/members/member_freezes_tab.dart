@@ -45,8 +45,9 @@ class MemberFreezesTab extends ConsumerWidget {
     final AsyncValue<List<MembershipFreeze>> freezes = ref.watch(
       memberFreezesProvider(memberId),
     );
-    // For the total only. Without it the summary falls back to what the rows
-    // alone say, which is the honest thing to show while it loads.
+    // For the total only. While this loads (or fails) the total falls back to
+    // what the history rows alone account for -- a floor, never a zero that
+    // reads as "this member was never frozen".
     final List<Membership> memberships =
         ref.watch(memberMembershipsProvider(memberId)).value ??
         const <Membership>[];
@@ -58,29 +59,36 @@ class MemberFreezesTab extends ConsumerWidget {
       // The summary is worth showing with nothing under it ("Not frozen"), so
       // an empty list is handled below rather than replacing the tab.
       isEmpty: (List<MembershipFreeze> rows) => false,
-      data: (List<MembershipFreeze> rows) => ListView(
-        padding: const EdgeInsets.all(Brand.spaceMd),
-        children: <Widget>[
-          _Summary(
-            freezes: rows,
-            totalFrozenDays: frozenDaysTotal(memberships, gymToday),
-            today: gymToday,
-          ),
-          const SizedBox(height: Brand.spaceMd),
-          if (rows.isEmpty)
-            const EmptyView(
-              message:
-                  'No freezes on record. Freeze a membership from the '
-                  'Actions tab.',
-              icon: Icons.ac_unit,
-            )
-          else
-            for (final MembershipFreeze row in rows) ...<Widget>[
-              _FreezeRow(freeze: row, today: gymToday),
-              const Divider(height: 1),
-            ],
-        ],
-      ),
+      data: (List<MembershipFreeze> rows) {
+        final int rowDays = freezeRowsDays(rows, gymToday);
+        return ListView(
+          padding: const EdgeInsets.all(Brand.spaceMd),
+          children: <Widget>[
+            _Summary(
+              freezes: rows,
+              rowDays: rowDays,
+              totalFrozenDays: math.max(
+                frozenDaysTotal(memberships, gymToday),
+                rowDays,
+              ),
+              today: gymToday,
+            ),
+            const SizedBox(height: Brand.spaceMd),
+            if (rows.isEmpty)
+              const EmptyView(
+                message:
+                    'No freezes on record. Freeze a membership from the '
+                    'Actions tab.',
+                icon: Icons.ac_unit,
+              )
+            else
+              for (final MembershipFreeze row in rows) ...<Widget>[
+                _FreezeRow(freeze: row, today: gymToday),
+                const Divider(height: 1),
+              ],
+          ],
+        );
+      },
     );
   }
 }
@@ -89,11 +97,16 @@ class MemberFreezesTab extends ConsumerWidget {
 class _Summary extends StatelessWidget {
   const _Summary({
     required this.freezes,
+    required this.rowDays,
     required this.totalFrozenDays,
     required this.today,
   });
 
   final List<MembershipFreeze> freezes;
+
+  /// What the rows below account for ([freezeRowsDays]); the total can only
+  /// exceed it by freezes from before the history table.
+  final int rowDays;
   final int totalFrozenDays;
   final DateTime today;
 
@@ -102,16 +115,6 @@ class _Summary extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
 
-    // Days the rows below account for so far: closed rows count what they
-    // credited, an open row only what has elapsed -- the total does the same.
-    final int rowDays = freezes.fold<int>(
-      0,
-      (int sum, MembershipFreeze row) =>
-          sum +
-          (row.resumedOn != null
-              ? (row.days ?? 0)
-              : math.max(today.difference(row.frozenOn).inDays, 0)),
-    );
     final int earlierDays = math.max(totalFrozenDays - rowDays, 0);
     MembershipFreeze? open;
     for (final MembershipFreeze row in freezes) {
@@ -147,7 +150,10 @@ class _Summary extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text('Total days frozen', style: label),
-                    Text('$totalFrozenDays', style: theme.textTheme.headlineMedium),
+                    Text(
+                      '$totalFrozenDays',
+                      style: theme.textTheme.headlineMedium,
+                    ),
                     Text(
                       earlierDays > 0
                           ? 'Includes ${dayCount(earlierDays)} from freezes '
@@ -238,7 +244,10 @@ class _FreezeRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Text(freeze.planName ?? '--', style: theme.textTheme.titleSmall),
+                Text(
+                  freeze.planName ?? '--',
+                  style: theme.textTheme.titleSmall,
+                ),
                 Text(span, style: muted),
                 Text(
                   resumes == null
@@ -246,7 +255,8 @@ class _FreezeRow extends StatelessWidget {
                       : 'Resumes ${formatPlainDate(resumes)}',
                   style: muted,
                 ),
-                if (notes != null && notes.isNotEmpty) Text(notes, style: muted),
+                if (notes != null && notes.isNotEmpty)
+                  Text(notes, style: muted),
               ],
             ),
           ),

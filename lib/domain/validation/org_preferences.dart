@@ -36,13 +36,17 @@ class OrgPreferences {
   const OrgPreferences({
     required this.cancellationWindowMinutes,
     required this.notificationLocale,
-    this.freezeEnabled = true,
+    required this.freezeEnabled,
   });
 
   final int cancellationWindowMinutes;
   final String notificationLocale;
 
   /// `freeze_enabled`, on when absent. See [freezeEnabledFromSettings].
+  ///
+  /// Required rather than defaulted to on: a caller that forgot it would save
+  /// "on" over an owner's "off" without a word. [fromSettings] is where
+  /// "absent means on" lives.
   final bool freezeEnabled;
 
   /// Reads `orgs.settings`, falling back to the same defaults SQL uses when a
@@ -78,7 +82,7 @@ class PreferencesValidation {
 PreferencesValidation validatePreferences({
   required String cancellationWindow,
   required String notificationLocale,
-  bool freezeEnabled = true,
+  required bool freezeEnabled,
 }) {
   final Map<PreferencesField, String> errors = <PreferencesField, String>{};
 

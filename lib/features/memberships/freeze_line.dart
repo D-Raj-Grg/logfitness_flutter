@@ -78,13 +78,15 @@ FreezeUsed? freezeUsedFor(
 /// has it switched off, then the plan does not include it, then this
 /// membership has already used its one freeze, then the length on offer.
 ///
-/// [alreadyFrozen] is whether this membership has used its freeze. [used]
-/// carries the details for the `Used: N days, DATE` form; without it an
-/// already-frozen membership reads plain "Used".
+/// [available] is the server's `member_overview.freeze_available` -- the same
+/// number that decides whether the Freeze tile is live -- so the line and the
+/// tile cannot disagree: at 0 the line reads "Used" and never "7 days
+/// available". [used] carries the details for the `Used: N days, DATE` form;
+/// without it a spent freeze reads plain "Used".
 String freezeLine({
   required bool orgEnabled,
   required Membership m,
-  required bool alreadyFrozen,
+  required int available,
   FreezeUsed? used,
 }) {
   if (!orgEnabled) {
@@ -93,21 +95,17 @@ String freezeLine({
   if (m.freezeDays == 0) {
     return 'Not on this plan';
   }
-  final FreezeUsed? spent = alreadyFrozen ? used : null;
-  if (spent != null) {
-    final String days = dayCount(spent.days);
-    final DateTime? on = spent.frozenOn;
-    return on == null
-        ? 'Used: $days'
-        : 'Used: $days, ${formatPlainDate(on)}';
+  if (used != null) {
+    final String days = dayCount(used.days);
+    final DateTime? on = used.frozenOn;
+    return on == null ? 'Used: $days' : 'Used: $days, ${formatPlainDate(on)}';
   }
-  final int length = freezeLength(m);
   // A membership that has not started cannot be frozen yet; it can say how
   // long its freeze will be.
   if (m.status == MembershipStatus.upcoming) {
-    return '${dayCount(length)}, once it starts';
+    return '${dayCount(freezeLength(m))}, once it starts';
   }
-  return alreadyFrozen ? 'Used' : '${dayCount(length)} available';
+  return available > 0 ? '${dayCount(available)} available' : 'Used';
 }
 
 /// What a running freeze says about itself on the profile: "Frozen 7 days, 3
@@ -145,6 +143,23 @@ int frozenDaysTotal(List<Membership> memberships, DateTime today) {
     if (m.status == MembershipStatus.frozen && on != null) {
       total += math.max(day.difference(on).inDays, 0);
     }
+  }
+  return total;
+}
+
+/// Days the freeze history rows account for: a closed row counts what it
+/// credited, a running one only what has elapsed -- the same reading
+/// [frozenDaysTotal] gives a running freeze, so the two are comparable.
+///
+/// History rows exist only from 2026-12-02, so this is a floor under the
+/// member's true total, never a replacement for it. [today] is the gym's today.
+int freezeRowsDays(List<MembershipFreeze> freezes, DateTime today) {
+  final DateTime day = plainDate(today);
+  int total = 0;
+  for (final MembershipFreeze row in freezes) {
+    total += row.resumedOn != null
+        ? (row.days ?? 0)
+        : math.max(day.difference(row.frozenOn).inDays, 0);
   }
   return total;
 }

@@ -704,8 +704,21 @@ Work is on branch `feat/v2`.
       time plans only); Preferences gains the owner's "Allow freezing
       memberships" switch (`freeze_enabled` via `set_org_setting`, missing key =
       on). The member list rows have no Freeze action in this app (only SMS), so
-      there was no row menu to gate. Not done: the plans list's "N-day freeze"
-      column (console `planFreeze`), since the brief names only the form.
+      there was no row menu to gate. The Actions tab now acts on the member's
+      `current_membership_id` (the row the header and `freeze_available` describe)
+      rather than the newest membership row, so Cancel, Adjust dates and
+      Unfreeze follow it too. The plans list's "N-day freeze"
+      column is not done: see the Discovered item below.
+- [ ] **Discovered (Task 2.1): show each plan's freeze length on the plans list and
+      the renew picker.** The console prints `planFreeze(plan)`
+      (`lib/plan-pricing.ts`: `min(7, freeze_days)` as "N-day freeze" for a time
+      plan, nothing otherwise) in a column of its plans table (`--` when none) and
+      after the plan name in the renew form's picker (` · N-day freeze`).
+      `plans_screen.dart` and the renew plan picker show neither, so an owner has
+      to open a plan to see whether it can be frozen, and the desk cannot tell at
+      the counter what a plan includes. The plan form already carries the field
+      (Task 2.1). Left out of 2.1 because the brief named only the form and the
+      fees-catalogue branch was editing the same screen.
 
 ## Open questions
 

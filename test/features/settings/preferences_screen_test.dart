@@ -8,7 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/orgs/org_settings_repository.dart';
+import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
 import 'package:logfitness_flutter/domain/validation/org_preferences.dart';
+import 'package:logfitness_flutter/features/members/member_detail_controller.dart';
 import 'package:logfitness_flutter/features/settings/preferences/preferences_screen.dart';
 import 'package:logfitness_flutter/supabase/app_claims.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
@@ -22,6 +24,9 @@ class _FakeOrgSettingsRepository implements OrgSettingsRepository {
   OrgPreferences? saved;
   Object? saveError;
 
+  /// Runs after a successful save, so a test can move the "server" on.
+  void Function(OrgPreferences)? onSaved;
+
   @override
   Future<OrgPreferences?> preferences(String orgId) async => stored;
 
@@ -32,7 +37,20 @@ class _FakeOrgSettingsRepository implements OrgSettingsRepository {
     }
     saved = values;
     stored = values;
+    onSaved?.call(values);
   }
+
+  @override
+  Never noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName} is not faked');
+}
+
+/// What the member profile reads the switch from.
+class _FakeOrgsRepository implements OrgsRepository {
+  bool enabled = true;
+
+  @override
+  Future<bool> getFreezeEnabled(String orgId) async => enabled;
 
   @override
   Never noSuchMethod(Invocation invocation) =>
@@ -41,8 +59,9 @@ class _FakeOrgSettingsRepository implements OrgSettingsRepository {
 
 Future<void> _pump(
   WidgetTester tester,
-  _FakeOrgSettingsRepository repository,
-) async {
+  _FakeOrgSettingsRepository repository, {
+  OrgsRepository? orgs,
+}) async {
   const AppClaims claims = AppClaims(
     orgId: 'org-1',
     staffId: 'staff-1',
@@ -53,6 +72,7 @@ Future<void> _pump(
     ProviderScope(
       overrides: [
         orgSettingsRepositoryProvider.overrideWithValue(repository),
+        if (orgs != null) orgsRepositoryProvider.overrideWithValue(orgs),
         claimsProvider.overrideWithValue(claims),
       ],
       child: const MaterialApp(home: PreferencesScreen()),
@@ -73,6 +93,7 @@ void main() {
         const OrgPreferences(
           cancellationWindowMinutes: 120,
           notificationLocale: 'en',
+          freezeEnabled: true,
         ),
       ),
     );
@@ -93,10 +114,15 @@ void main() {
   ) async {
     await _pump(
       tester,
-      _FakeOrgSettingsRepository(OrgPreferences.fromSettings(<String, dynamic>{})),
+      _FakeOrgSettingsRepository(
+        OrgPreferences.fromSettings(<String, dynamic>{}),
+      ),
     );
 
-    expect(tester.widget<SwitchListTile>(find.byKey(_freezeSwitch)).value, isTrue);
+    expect(
+      tester.widget<SwitchListTile>(find.byKey(_freezeSwitch)).value,
+      isTrue,
+    );
   });
 
   testWidgets('switching it off and saving sends freeze_enabled = false', (
@@ -116,6 +142,29 @@ void main() {
     expect(find.text('Preferences saved.'), findsOneWidget);
   });
 
+  testWidgets('saving re-reads the switch the member profile cached', (
+    WidgetTester tester,
+  ) async {
+    final _FakeOrgSettingsRepository repository = _FakeOrgSettingsRepository(
+      OrgPreferences.fromSettings(<String, dynamic>{}),
+    );
+    final _FakeOrgsRepository orgs = _FakeOrgsRepository();
+    repository.onSaved = (OrgPreferences v) => orgs.enabled = v.freezeEnabled;
+    await _pump(tester, repository, orgs: orgs);
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.byType(PreferencesScreen)),
+    );
+    // The profile has already read it once and keeps the answer.
+    expect(await container.read(freezeEnabledProvider.future), isTrue);
+
+    await tester.tap(find.byKey(_freezeSwitch));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save preferences'));
+    await tester.pumpAndSettle();
+
+    expect(await container.read(freezeEnabledProvider.future), isFalse);
+  });
+
   testWidgets('a gym that switched it off shows it off', (
     WidgetTester tester,
   ) async {
@@ -126,18 +175,23 @@ void main() {
       ),
     );
 
-    expect(tester.widget<SwitchListTile>(find.byKey(_freezeSwitch)).value, isFalse);
+    expect(
+      tester.widget<SwitchListTile>(find.byKey(_freezeSwitch)).value,
+      isFalse,
+    );
   });
 
-  testWidgets('a refused save is shown as written', (
+  testWidgets('a refused save is reported as a refusal, never as saved', (
     WidgetTester tester,
   ) async {
-    final _FakeOrgSettingsRepository repository = _FakeOrgSettingsRepository(
-      OrgPreferences.fromSettings(<String, dynamic>{}),
-    )..saveError = const PostgrestException(
-        message: 'Only the owner can change gym preferences',
-        code: '42501',
-      );
+    final _FakeOrgSettingsRepository repository =
+        _FakeOrgSettingsRepository(
+            OrgPreferences.fromSettings(<String, dynamic>{}),
+          )
+          ..saveError = const PostgrestException(
+            message: 'Only the owner can change gym preferences',
+            code: '42501',
+          );
     await _pump(tester, repository);
 
     await tester.tap(find.text('Save preferences'));

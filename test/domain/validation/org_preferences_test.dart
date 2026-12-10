@@ -2,8 +2,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/domain/validation/org_preferences.dart';
 
 void main() {
-  PreferencesValidation v(String w, [String l = 'en']) =>
-      validatePreferences(cancellationWindow: w, notificationLocale: l);
+  PreferencesValidation v(String w, [String l = 'en']) => validatePreferences(
+    cancellationWindow: w,
+    notificationLocale: l,
+    freezeEnabled: true,
+  );
 
   test('accepts bounds 0 and 10080, trims', () {
     expect(v('0').values!.cancellationWindowMinutes, 0);
@@ -57,7 +60,10 @@ void main() {
       // A gym that never saved the setting keeps today's behaviour.
       expect(freezeEnabledFromSettings(<String, dynamic>{}), isTrue);
       expect(freezeEnabledFromSettings(null), isTrue);
-      expect(OrgPreferences.fromSettings(<String, dynamic>{}).freezeEnabled, isTrue);
+      expect(
+        OrgPreferences.fromSettings(<String, dynamic>{}).freezeEnabled,
+        isTrue,
+      );
     });
 
     test('only a stored false turns it off', () {
@@ -88,7 +94,6 @@ void main() {
         ).values!.freezeEnabled,
         isFalse,
       );
-      // Defaults to on, so existing callers keep their behaviour.
       expect(v('60').values!.freezeEnabled, isTrue);
     });
   });

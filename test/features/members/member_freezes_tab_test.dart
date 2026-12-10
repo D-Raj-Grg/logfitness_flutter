@@ -69,15 +69,24 @@ class _FakeMembershipsRepository implements MembershipsRepository {
     this.memberships = const <Membership>[],
     this.freezes = const <MembershipFreeze>[],
     this.error,
+    this.membershipsError,
   });
 
   final List<Membership> memberships;
   final List<MembershipFreeze> freezes;
   final Object? error;
 
+  /// A failing memberships read, with the freeze rows still readable: the
+  /// total is computed from the memberships, so it must survive this.
+  final Object? membershipsError;
+
   @override
-  Future<List<Membership>> listMembershipsForMember(String memberId) async =>
-      memberships;
+  Future<List<Membership>> listMembershipsForMember(String memberId) async {
+    if (membershipsError != null) {
+      throw membershipsError!;
+    }
+    return memberships;
+  }
 
   @override
   Future<List<MembershipFreeze>> listFreezesForMember(String memberId) async {
@@ -111,15 +120,15 @@ Future<void> _pump(
 
 void main() {
   setUp(() {
-    final view = TestWidgetsFlutterBinding.instance.platformDispatcher.views
-        .first;
+    final view =
+        TestWidgetsFlutterBinding.instance.platformDispatcher.views.first;
     view.physicalSize = const Size(1000, 3000);
     view.devicePixelRatio = 1;
   });
 
   tearDown(() {
-    final view = TestWidgetsFlutterBinding.instance.platformDispatcher.views
-        .first;
+    final view =
+        TestWidgetsFlutterBinding.instance.platformDispatcher.views.first;
     view.resetPhysicalSize();
     view.resetDevicePixelRatio();
   });
@@ -140,64 +149,69 @@ void main() {
     );
   });
 
-  testWidgets('a finished freeze lists its plan, dates, days and how it ended', (
-    WidgetTester tester,
-  ) async {
-    await _pump(
-      tester,
-      _FakeMembershipsRepository(
-        memberships: <Membership>[_membership(frozenDays: 7)],
-        freezes: <MembershipFreeze>[
-          _freeze(
-            plannedUntil: DateTime.utc(2026, 11, 9),
-            resumedOn: DateTime.utc(2026, 11, 9),
-            days: 7,
-            endedBy: 'auto',
-            notes: 'Travelling',
-          ),
-        ],
-      ),
-    );
+  testWidgets(
+    'a finished freeze lists its plan, dates, days and how it ended',
+    (WidgetTester tester) async {
+      await _pump(
+        tester,
+        _FakeMembershipsRepository(
+          memberships: <Membership>[_membership(frozenDays: 7)],
+          freezes: <MembershipFreeze>[
+            _freeze(
+              plannedUntil: DateTime.utc(2026, 11, 9),
+              resumedOn: DateTime.utc(2026, 11, 9),
+              days: 7,
+              endedBy: 'auto',
+              notes: 'Travelling',
+            ),
+          ],
+        ),
+      );
 
-    expect(find.text('Half-yearly'), findsOneWidget);
-    // The last frozen day is the day before it resumed.
-    expect(find.text('02 Nov 2026 – 08 Nov 2026'), findsOneWidget);
-    expect(find.text('Resumes 09 Nov 2026'), findsOneWidget);
-    expect(find.text('7 days'), findsOneWidget);
-    expect(find.text('Auto'), findsOneWidget);
-    expect(find.text('Travelling'), findsOneWidget);
-    expect(find.text('Not frozen'), findsOneWidget);
-    // One on record, and 7 days credited in total.
-    expect(find.text('Added to the end date when each freeze ends'), findsOneWidget);
-  });
+      expect(find.text('Half-yearly'), findsOneWidget);
+      // The last frozen day is the day before it resumed.
+      expect(find.text('02 Nov 2026 – 08 Nov 2026'), findsOneWidget);
+      expect(find.text('Resumes 09 Nov 2026'), findsOneWidget);
+      expect(find.text('7 days'), findsOneWidget);
+      expect(find.text('Auto'), findsOneWidget);
+      expect(find.text('Travelling'), findsOneWidget);
+      expect(find.text('Not frozen'), findsOneWidget);
+      // One on record, and 7 days credited in total.
+      expect(
+        find.text('Added to the end date when each freeze ends'),
+        findsOneWidget,
+      );
+    },
+  );
 
-  testWidgets('ended_by reads in the console\'s words, and an unknown one as --', (
-    WidgetTester tester,
-  ) async {
-    await _pump(
-      tester,
-      _FakeMembershipsRepository(
-        freezes: <MembershipFreeze>[
-          _freeze(
-            id: 'f-staff',
-            resumedOn: DateTime.utc(2026, 11, 5),
-            days: 3,
-            endedBy: 'staff',
-          ),
-          _freeze(
-            id: 'f-future',
-            resumedOn: DateTime.utc(2026, 11, 6),
-            days: 4,
-            // A value a newer backend might add: the list still renders.
-            endedBy: 'something_new',
-          ),
-        ],
-      ),
-    );
+  testWidgets(
+    'ended_by reads in the console\'s words, and an unknown one as --',
+    (WidgetTester tester) async {
+      await _pump(
+        tester,
+        _FakeMembershipsRepository(
+          freezes: <MembershipFreeze>[
+            _freeze(
+              id: 'f-staff',
+              resumedOn: DateTime.utc(2026, 11, 5),
+              days: 3,
+              endedBy: 'staff',
+            ),
+            _freeze(
+              id: 'f-future',
+              resumedOn: DateTime.utc(2026, 11, 6),
+              days: 4,
+              // A value a newer backend might add: the list still renders.
+              endedBy: 'something_new',
+            ),
+          ],
+        ),
+      );
 
-    expect(find.text('Unfrozen early'), findsOneWidget);
-    expect(find.text('--'), findsOneWidget);
-  });
+      expect(find.text('Unfrozen early'), findsOneWidget);
+      expect(find.text('--'), findsOneWidget);
+    },
+  );
 
   testWidgets('a running freeze says it is frozen now, with days left', (
     WidgetTester tester,
@@ -241,7 +255,9 @@ void main() {
             frozenOn: DateTime.utc(2026, 12, 2),
           ),
         ],
-        freezes: <MembershipFreeze>[_freeze(frozenOn: DateTime.utc(2026, 12, 2))],
+        freezes: <MembershipFreeze>[
+          _freeze(frozenOn: DateTime.utc(2026, 12, 2)),
+        ],
       ),
     );
 
@@ -261,7 +277,11 @@ void main() {
         // 12 days credited on the membership, only 7 of them in a row.
         memberships: <Membership>[_membership(frozenDays: 12)],
         freezes: <MembershipFreeze>[
-          _freeze(resumedOn: DateTime.utc(2026, 11, 9), days: 7, endedBy: 'auto'),
+          _freeze(
+            resumedOn: DateTime.utc(2026, 11, 9),
+            days: 7,
+            endedBy: 'auto',
+          ),
         ],
       ),
     );
@@ -271,6 +291,36 @@ void main() {
       find.text(
         'Includes 5 days from freezes before 2 Dec 2026, not listed below',
       ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the total never reads 0 under rows when memberships fail', (
+    WidgetTester tester,
+  ) async {
+    await _pump(
+      tester,
+      _FakeMembershipsRepository(
+        membershipsError: const PostgrestException(
+          message: 'permission denied for table memberships',
+          code: '42501',
+        ),
+        freezes: <MembershipFreeze>[
+          _freeze(
+            resumedOn: DateTime.utc(2026, 11, 9),
+            days: 7,
+            endedBy: 'auto',
+          ),
+        ],
+      ),
+    );
+
+    // Floor of what the rows account for, with no "earlier freezes" note
+    // invented from a total that never loaded.
+    expect(find.text('7'), findsOneWidget);
+    expect(find.textContaining('before 2 Dec 2026'), findsNothing);
+    expect(
+      find.text('Added to the end date when each freeze ends'),
       findsOneWidget,
     );
   });
@@ -289,6 +339,11 @@ void main() {
     );
 
     expect(find.textContaining('refused'), findsOneWidget);
-    expect(find.text('No freezes on record. Freeze a membership from the Actions tab.'), findsNothing);
+    expect(
+      find.text(
+        'No freezes on record. Freeze a membership from the Actions tab.',
+      ),
+      findsNothing,
+    );
   });
 }

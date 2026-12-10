@@ -60,7 +60,7 @@ void main() {
           // Even a plan with no freeze days and a used freeze: the gym's
           // switch is the most general reason.
           m: _membership(freezeDays: 0),
-          alreadyFrozen: true,
+          available: 0,
           used: const FreezeUsed(days: 7),
         ),
         'Turned off',
@@ -72,7 +72,7 @@ void main() {
         freezeLine(
           orgEnabled: true,
           m: _membership(freezeDays: 0),
-          alreadyFrozen: false,
+          available: 0,
         ),
         'Not on this plan',
       );
@@ -83,7 +83,7 @@ void main() {
         freezeLine(
           orgEnabled: true,
           m: _membership(),
-          alreadyFrozen: true,
+          available: 0,
           used: FreezeUsed(days: 7, frozenOn: DateTime.utc(2026, 12, 2)),
         ),
         'Used: 7 days, 02 Dec 2026',
@@ -95,7 +95,7 @@ void main() {
         freezeLine(
           orgEnabled: true,
           m: _membership(),
-          alreadyFrozen: true,
+          available: 0,
           used: const FreezeUsed(days: 1),
         ),
         'Used: 1 day',
@@ -104,10 +104,20 @@ void main() {
 
     test('plain Used when it is used but the details are not to hand', () {
       expect(
+        freezeLine(orgEnabled: true, m: _membership(), available: 0),
+        'Used',
+      );
+    });
+
+    test('never says days are available when the server says none are', () {
+      // The plan carries 30 days, but the server's `freeze_available` is 0
+      // (a freeze already taken, say): the disabled tile must read "Used",
+      // not "7 days available".
+      expect(
         freezeLine(
           orgEnabled: true,
-          m: _membership(),
-          alreadyFrozen: true,
+          m: _membership(freezeDays: 30),
+          available: 0,
         ),
         'Used',
       );
@@ -118,7 +128,7 @@ void main() {
         freezeLine(
           orgEnabled: true,
           m: _membership(status: MembershipStatus.upcoming, freezeDays: 30),
-          alreadyFrozen: false,
+          available: 7,
         ),
         // One freeze is never longer than 7 days, whatever the plan carries.
         '7 days, once it starts',
@@ -130,7 +140,7 @@ void main() {
         freezeLine(
           orgEnabled: true,
           m: _membership(freezeDays: 30),
-          alreadyFrozen: false,
+          available: 7,
         ),
         '7 days available',
       );
@@ -138,7 +148,7 @@ void main() {
         freezeLine(
           orgEnabled: true,
           m: _membership(freezeDays: 3),
-          alreadyFrozen: false,
+          available: 3,
         ),
         '3 days available',
       );
@@ -146,7 +156,7 @@ void main() {
         freezeLine(
           orgEnabled: true,
           m: _membership(freezeDays: 1),
-          alreadyFrozen: false,
+          available: 1,
         ),
         '1 day available',
       );
@@ -172,10 +182,9 @@ void main() {
 
   group('freezeUsedFor', () {
     test('reads the history row that credited days', () {
-      final FreezeUsed? used = freezeUsedFor(
-        _membership(),
-        <MembershipFreeze>[_freezeRow(days: 6, resumedOn: DateTime.utc(2026, 12, 8))],
-      );
+      final FreezeUsed? used = freezeUsedFor(_membership(), <MembershipFreeze>[
+        _freezeRow(days: 6, resumedOn: DateTime.utc(2026, 12, 8)),
+      ]);
       expect(used?.days, 6);
       expect(used?.frozenOn, DateTime.utc(2026, 12, 2));
     });
@@ -193,7 +202,11 @@ void main() {
     test('another membership\'s freeze is not this one\'s', () {
       expect(
         freezeUsedFor(_membership(), <MembershipFreeze>[
-          _freezeRow(membershipId: 'ms-0', days: 7, resumedOn: DateTime.utc(2026, 12, 9)),
+          _freezeRow(
+            membershipId: 'ms-0',
+            days: 7,
+            resumedOn: DateTime.utc(2026, 12, 9),
+          ),
         ]),
         isNull,
       );
@@ -256,6 +269,25 @@ void main() {
         ),
         'Frozen 3 days',
       );
+    });
+  });
+
+  group('freezeRowsDays', () {
+    final DateTime today = DateTime.utc(2026, 12, 5);
+
+    test('a closed row counts what it credited, a running one what elapsed', () {
+      expect(
+        freezeRowsDays(<MembershipFreeze>[
+          _freezeRow(resumedOn: DateTime.utc(2026, 11, 9), days: 7),
+          // Frozen 2 Dec, today 5 Dec: 3 days so far, whatever it is booked for.
+          _freezeRow(plannedUntil: DateTime.utc(2026, 12, 9)),
+        ], today),
+        10,
+      );
+    });
+
+    test('no rows is 0', () {
+      expect(freezeRowsDays(const <MembershipFreeze>[], today), 0);
     });
   });
 
