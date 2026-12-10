@@ -14,6 +14,7 @@ import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/members/member.dart';
 import 'package:logfitness_flutter/data/members/member_overview.dart';
 import 'package:logfitness_flutter/data/memberships/membership.dart';
+import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
 import 'package:logfitness_flutter/data/payments/invoice.dart';
 import 'package:logfitness_flutter/data/payments/payment.dart';
 import 'package:logfitness_flutter/data/payments/payment_with_collector.dart';
@@ -859,6 +860,11 @@ class _PaymentsTab extends ConsumerWidget {
 /// as long as the repository was missing, because an empty attendance tab
 /// and a missing one look identical to a desk and only one of them is a
 /// claim about the member.
+///
+/// "Still inside" is the console's Out and Duration columns in a line, and is
+/// only said when the gym records check-out (`track_check_out`, off unless the
+/// owner turned it on). A gym with no exit reader never closes a visit, so
+/// every row would claim its member never left.
 class _AttendanceTab extends ConsumerWidget {
   const _AttendanceTab({required this.memberId});
 
@@ -867,6 +873,9 @@ class _AttendanceTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final visits = ref.watch(memberAttendanceProvider(memberId));
+    // Off until the setting is read: off is what an unset key means, and the
+    // visits are worth showing without waiting on it.
+    final bool trackCheckOut = ref.watch(trackCheckOutProvider).value ?? false;
 
     return AsyncValueView<List<AttendanceDetail>>(
       value: visits,
@@ -883,7 +892,7 @@ class _AttendanceTab extends ConsumerWidget {
             <String>[
               if (visit.branchName != null) visit.branchName!,
               if (visit.checkedInAt != null) formatTime(visit.checkedInAt!),
-              if (visit.isOpen) 'still inside',
+              if (trackCheckOut && visit.isOpen) 'still inside',
             ].join(' · '),
             // Who let them in -- a person, or the card reader that took the
             // tap.

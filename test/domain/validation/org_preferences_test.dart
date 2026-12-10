@@ -2,8 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/domain/validation/org_preferences.dart';
 
 void main() {
-  PreferencesValidation v(String w, [String l = 'en']) =>
-      validatePreferences(cancellationWindow: w, notificationLocale: l);
+  PreferencesValidation v(String w, [String l = 'en', bool out = false]) =>
+      validatePreferences(
+        cancellationWindow: w,
+        trackCheckOut: out,
+        notificationLocale: l,
+      );
 
   test('accepts bounds 0 and 10080, trims', () {
     expect(v('0').values!.cancellationWindowMinutes, 0);
@@ -50,5 +54,49 @@ void main() {
     expect(ok.cancellationWindowMinutes, 30);
     expect(ok.notificationLocale, 'ne');
     expect(OrgPreferences.fromSettings(null).notificationLocale, 'en');
+  });
+
+  group('track_check_out', () {
+    test('a gym that never saved the setting has it OFF', () {
+      expect(trackCheckOutFromSettings(<String, dynamic>{}), isFalse);
+      expect(trackCheckOutFromSettings(null), isFalse);
+      expect(
+        OrgPreferences.fromSettings(<String, dynamic>{}).trackCheckOut,
+        isFalse,
+      );
+    });
+
+    test('only a stored true turns it on', () {
+      expect(
+        trackCheckOutFromSettings(<String, dynamic>{'track_check_out': true}),
+        isTrue,
+      );
+      // The console reads `=== true`: a string, a number or a null is not on.
+      for (final Object? junk in <Object?>['true', 1, 'on', null, <int>[]]) {
+        expect(
+          trackCheckOutFromSettings(<String, dynamic>{'track_check_out': junk}),
+          isFalse,
+          reason: '$junk',
+        );
+      }
+      expect(
+        trackCheckOutFromSettings(<String, dynamic>{'track_check_out': false}),
+        isFalse,
+      );
+    });
+
+    test('the other settings do not decide it', () {
+      final OrgPreferences p = OrgPreferences.fromSettings(<String, dynamic>{
+        'class_cancellation_window_minutes': 30,
+        'notification_locale': 'ne',
+      });
+      expect(p.trackCheckOut, isFalse);
+      expect(p.cancellationWindowMinutes, 30);
+    });
+
+    test('validation carries the owner\'s choice through unchanged', () {
+      expect(v('60', 'en', true).values!.trackCheckOut, isTrue);
+      expect(v('60', 'en', false).values!.trackCheckOut, isFalse);
+    });
   });
 }

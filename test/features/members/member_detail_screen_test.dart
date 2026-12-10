@@ -15,6 +15,7 @@ import 'package:logfitness_flutter/data/members/member_overview.dart';
 import 'package:logfitness_flutter/data/members/members_repository.dart';
 import 'package:logfitness_flutter/data/memberships/membership.dart';
 import 'package:logfitness_flutter/data/memberships/memberships_repository.dart';
+import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
 import 'package:logfitness_flutter/data/payments/invoice.dart';
 import 'package:logfitness_flutter/data/payments/payment.dart';
 import 'package:logfitness_flutter/data/payments/payment_with_collector.dart';
@@ -219,6 +220,20 @@ class _FakeAttendanceRepository implements AttendanceRepository {
       throw UnimplementedError('${invocation.memberName} is not faked');
 }
 
+/// What the profile reads the gym's check-out setting from.
+class _FakeOrgsRepository implements OrgsRepository {
+  _FakeOrgsRepository({this.trackCheckOut = false});
+
+  final bool trackCheckOut;
+
+  @override
+  Future<bool> getTrackCheckOut(String orgId) async => trackCheckOut;
+
+  @override
+  Never noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName} is not faked');
+}
+
 AttendanceDetail _visit({bool isOverride = false}) => AttendanceDetail(
   id: 'a-1',
   memberId: 'm-1',
@@ -236,6 +251,7 @@ List<dynamic> _overrides({
   _FakeMembershipsRepository? memberships,
   _FakePaymentsRepository? payments,
   _FakeAttendanceRepository? attendance,
+  bool trackCheckOut = false,
 }) {
   const AppClaims claims = AppClaims(
     orgId: 'org-1',
@@ -255,6 +271,9 @@ List<dynamic> _overrides({
       attendance ?? _FakeAttendanceRepository(),
     ),
     branchesRepositoryProvider.overrideWithValue(_FakeBranchesRepository()),
+    orgsRepositoryProvider.overrideWithValue(
+      _FakeOrgsRepository(trackCheckOut: trackCheckOut),
+    ),
     claimsProvider.overrideWithValue(claims),
     principalProvider.overrideWithValue(
       AsyncValue<Principal>.data(Principal.staff(claims)),
@@ -559,5 +578,46 @@ void main() {
 
     // The row a manager looks for when a month's numbers do not add up.
     expect(find.byIcon(Icons.report_gmailerrorred_outlined), findsOneWidget);
+  });
+
+  group('a visit still open', () {
+    Future<void> openAttendance(
+      WidgetTester tester, {
+      required bool trackCheckOut,
+    }) async {
+      await _pump(
+        tester,
+        _overrides(
+          members: _FakeMembersRepository(),
+          attendance: _FakeAttendanceRepository(
+            rows: <AttendanceDetail>[_visit()],
+          ),
+          trackCheckOut: trackCheckOut,
+        ),
+      );
+      await tester.tap(find.text('Attendance'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('is marked "still inside" when the gym records check-out', (
+      WidgetTester tester,
+    ) async {
+      await openAttendance(tester, trackCheckOut: true);
+
+      expect(find.textContaining('still inside'), findsOneWidget);
+    });
+
+    testWidgets('is just a visit when the gym does not record check-out', (
+      WidgetTester tester,
+    ) async {
+      await openAttendance(tester, trackCheckOut: false);
+
+      // Without check-outs every visit looks open; saying so would tell the
+      // desk that everyone who ever came in is still in the building.
+      expect(find.textContaining('still inside'), findsNothing);
+      // The visit itself is still there, with its branch and time.
+      expect(find.text('09 Sep 2026'), findsOneWidget);
+      expect(find.textContaining('Thamel'), findsWidgets);
+    });
   });
 }

@@ -48,6 +48,7 @@ class _PreferencesFormState extends ConsumerState<_PreferencesForm> {
   late final TextEditingController _window;
   late String _locale;
   Map<PreferencesField, String> _errors = <PreferencesField, String>{};
+  late bool _trackCheckOut;
 
   @override
   void initState() {
@@ -55,6 +56,7 @@ class _PreferencesFormState extends ConsumerState<_PreferencesForm> {
     _window = TextEditingController(
       text: widget.initial.cancellationWindowMinutes.toString(),
     );
+    _trackCheckOut = widget.initial.trackCheckOut;
     _locale = widget.initial.notificationLocale;
   }
 
@@ -67,6 +69,7 @@ class _PreferencesFormState extends ConsumerState<_PreferencesForm> {
   Future<void> _save() async {
     final PreferencesValidation result = validatePreferences(
       cancellationWindow: _window.text,
+      trackCheckOut: _trackCheckOut,
       notificationLocale: _locale,
     );
     setState(() => _errors = result.errors);
@@ -114,6 +117,28 @@ class _PreferencesFormState extends ConsumerState<_PreferencesForm> {
               errorText: _errors[PreferencesField.cancellationWindow],
               border: const OutlineInputBorder(),
             ),
+          ),
+          const SizedBox(height: Brand.spaceLg),
+          const Divider(),
+          const SizedBox(height: Brand.spaceSm),
+          Text('Attendance', style: theme.textTheme.titleSmall),
+          SwitchListTile(
+            key: const ValueKey<String>('preferences-track-check-out'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Record when members leave (check-out)'),
+            // The console's wording, word for word.
+            subtitle: const Text(
+              'Turn this on only if your gym has a way to check people out, '
+              'such as an exit reader. While it is off, the Check out button, '
+              'the \u201cIn the gym now\u201d list, and the Out and Duration '
+              'columns are hidden, because without check-outs everyone who '
+              'came in would look like they never left. Visits are still '
+              'recorded either way.',
+            ),
+            value: _trackCheckOut,
+            onChanged: saving
+                ? null
+                : (bool v) => setState(() => _trackCheckOut = v),
           ),
           const SizedBox(height: Brand.spaceLg),
           const Divider(),

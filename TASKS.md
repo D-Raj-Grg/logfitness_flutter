@@ -683,6 +683,26 @@ Work is on branch `feat/v2`.
       was unreadable for any owner whose gym had sent one. The three invite
       wordings join `kEditableTemplateEvents`, as in the console. PLANNING.md
       §3/§5 record the exception to "unknown fails loudly".
+- [x] **2.2 Check-out is a setting (`track_check_out`).** The owner's "Record when
+      members leave (check-out)" switch is in Preferences (label and help text
+      word for word from the console; `set_org_setting`, owner only). A missing
+      value is OFF, and only a stored `true` turns it on (`trackCheckOutFromSettings`,
+      `OrgsRepository.getTrackCheckOut`, `trackCheckOutProvider`; saving
+      Preferences re-reads it). The one place this app shows check-out state is
+      the member profile's Attendance tab: its "still inside" marker (the
+      console's Out/Duration "In the gym") is now said only when the setting is
+      on. This app has **no** Check out button, "In the gym now" roster, or
+      Out/Duration log table yet (`AttendanceRepository.inGymNow` and
+      `checkOutMember` exist with no screen on them), so there was nothing else
+      to hide; see the Discovered item below.
+- [ ] **Discovered (Task 2.2): the check-out surfaces the console gates do not exist
+      here.** The console's check-in page has the "In the gym now" stat and
+      roster with a Check out button per row, its attendance log tables (check-in
+      page, history, staff check-ins panel, member attendance) have Out and
+      Duration columns, and `checkOut` refuses with "Check-out is turned off for
+      this gym." when the setting is off. None of it is built in Gym Tross. Build
+      it behind `trackCheckOutProvider` (off = hidden), and have the Check out
+      handler refuse the same way.
 - [x] **Task 6.1 — Drop the member side of Gym Tross completely** (member-app TASKS
       "Gym Tross cleanup"). Deleted `lib/features/member/**`, the `/member` route,
       `current_member`, the member QR mint, and the member class-booking data layer;
