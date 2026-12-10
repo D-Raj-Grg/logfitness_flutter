@@ -71,8 +71,9 @@ class SignInNotice extends _$SignInNotice {
 /// may be rebuilt by the sign-out it triggers.
 Future<void> turnAwayNonStaff(
   AuthRepository repository,
-  SignInNotice notice,
-) async {
+  SignInNotice notice, {
+  String message = kStaffOnlyMessage,
+}) async {
   // Step out of the caller's synchronous build first: signing out notifies
   // the session listeners, and Riverpod refuses a provider that modifies
   // another while it is still building.
@@ -82,7 +83,7 @@ Future<void> turnAwayNonStaff(
   } on Exception {
     // Nothing more to do: the account still never reaches a shell.
   }
-  notice.show(kStaffOnlyMessage);
+  notice.show(message);
 }
 
 /// Resolves [Principal] for the current session. The router and every
@@ -200,8 +201,9 @@ class AuthController extends _$AuthController {
   /// `LinkOutcome.notLinked`, a value the UI renders directly. When there is
   /// no staff row at all, or the linked row is not active (no staff claims
   /// after the refresh and `current_staff()` finds nothing), the account
-  /// cannot use the app, so it is also signed out with [kStaffOnlyMessage]
-  /// and the outcome is `notLinked(noInvitation)`.
+  /// cannot use the app, so it is also signed out -- with [kStaffOnlyMessage]
+  /// for no staff row, [kInactiveStaffMessage] for an inactive one -- and the
+  /// outcome is `notLinked(noInvitation)`.
   Future<void> linkPrincipal() async {
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(() async {
@@ -220,7 +222,7 @@ class AuthController extends _$AuthController {
         // says staff, this account cannot use the app -- sign it out.
         if (claims?.isStaff != true &&
             await repository.currentStaff() == null) {
-          await _turnAway(repository);
+          await _turnAway(repository, message: kInactiveStaffMessage);
           return const LinkOutcome.notLinked(LinkFailure.noInvitation);
         }
         ref.invalidate(sessionProvider);
@@ -236,10 +238,18 @@ class AuthController extends _$AuthController {
     });
   }
 
-  /// Signs a non-staff (or no longer active) account out with
-  /// [kStaffOnlyMessage] and drops every provider scoped to its session.
-  Future<void> _turnAway(AuthRepository repository) async {
-    await turnAwayNonStaff(repository, ref.read(signInNoticeProvider.notifier));
+  /// Signs an account that cannot use the app out with [message] (by
+  /// default [kStaffOnlyMessage]) and drops every provider scoped to its
+  /// session.
+  Future<void> _turnAway(
+    AuthRepository repository, {
+    String message = kStaffOnlyMessage,
+  }) async {
+    await turnAwayNonStaff(
+      repository,
+      ref.read(signInNoticeProvider.notifier),
+      message: message,
+    );
     ref.invalidate(sessionProvider);
     ref.invalidate(claimsProvider);
     ref.invalidate(principalProvider);

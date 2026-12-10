@@ -342,28 +342,26 @@ void main() {
     expect(fakeRepository.signOutCallCount, 0);
   });
 
-  test(
-    'a deactivated colleague (linked, but no staff claims and no active row) '
-    'is signed out instead of spinning on /link',
-    () async {
-      // link_staff_account() returns the existing id whatever the row's
-      // status; the hook and current_staff() only see active staff.
-      fakeRepository
-        ..refreshedSession = _sessionWithClaims(const {})
-        ..staffRow = null;
+  test('a deactivated colleague (linked, but no staff claims and no active row) '
+      'is signed out instead of spinning on /link', () async {
+    // link_staff_account() returns the existing id whatever the row's
+    // status; the hook and current_staff() only see active staff.
+    fakeRepository
+      ..refreshedSession = _sessionWithClaims(const {})
+      ..staffRow = null;
 
-      await container.read(authControllerProvider.notifier).linkPrincipal();
+    await container.read(authControllerProvider.notifier).linkPrincipal();
 
-      final state = container.read(authControllerProvider);
-      expect(state.hasError, isFalse);
-      expect(
-        state.value,
-        const LinkOutcome.notLinked(LinkFailure.noInvitation),
-      );
-      expect(fakeRepository.signOutCallCount, 1);
-      expect(container.read(signInNoticeProvider), kStaffOnlyMessage);
-    },
-  );
+    final state = container.read(authControllerProvider);
+    expect(state.hasError, isFalse);
+    expect(state.value, const LinkOutcome.notLinked(LinkFailure.noInvitation));
+    expect(fakeRepository.signOutCallCount, 1);
+    expect(
+      container.read(signInNoticeProvider),
+      'This staff login is not active. Ask your gym owner to turn it back on.',
+    );
+    expect(container.read(signInNoticeProvider), isNot(kStaffOnlyMessage));
+  });
 
   test(
     'a link whose token is still claimless but has an active row stays linked',

@@ -13,6 +13,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 const kStaffOnlyMessage =
     'Gym Tross is for gym staff. Members, use the LOG Fitness app.';
 
+/// Shown on the login screen after an account that IS linked to a staff row,
+/// but a deactivated one, is signed out. Distinct from [kStaffOnlyMessage]:
+/// this person is staff, and the members sentence would mislead them.
+const kInactiveStaffMessage =
+    'This staff login is not active. Ask your gym owner to turn it back on.';
+
 /// Generic fallback shown for anything not specifically mapped below --
 /// deliberately vague because the underlying cause (network blip, a
 /// Supabase outage, an error code this app does not yet recognise) is not
