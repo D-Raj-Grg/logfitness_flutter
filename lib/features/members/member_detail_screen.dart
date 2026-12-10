@@ -29,6 +29,7 @@ import 'package:logfitness_flutter/features/documents/document_service.dart';
 import 'package:logfitness_flutter/data/attendance/attendance_detail.dart';
 import 'package:logfitness_flutter/data/attendance/attendance_repository.dart';
 import 'package:logfitness_flutter/features/members/member_admin_panel.dart';
+import 'package:logfitness_flutter/features/members/member_pin_sheet.dart';
 import 'package:logfitness_flutter/features/memberships/freeze_line.dart';
 import 'package:logfitness_flutter/features/memberships/membership_action_panel.dart';
 import 'package:logfitness_flutter/features/members/member_detail_controller.dart';
@@ -40,6 +41,7 @@ import 'package:logfitness_flutter/features/notifications/member_messages_tab.da
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/payments/record_payment_screen.dart';
 import 'package:logfitness_flutter/features/payments/renew_membership_screen.dart';
+import 'package:logfitness_flutter/features/requests/member_renewal_requests_panel.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 class MemberDetailScreen extends ConsumerWidget {
@@ -979,6 +981,12 @@ class _ActionsTab extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(Brand.spaceMd),
       children: <Widget>[
+        // A renewal asked for on the balance page sits right above the Renew
+        // that answers it (the console's order). Nothing when there is none.
+        MemberRenewalRequestsPanel(
+          memberId: profile.member.id,
+          fullName: profile.overview.fullName,
+        ),
         MembershipActionPanel(
           member: profile.member,
           membership: current,
@@ -1003,6 +1011,12 @@ class _ActionsTab extends ConsumerWidget {
         MemberAdminPanel(
           member: profile.member,
           cardNo: profile.overview.cardNo,
+        ),
+        // The member's LOG Fitness app PIN; nothing for a trainer.
+        MemberPinTile(
+          memberId: profile.member.id,
+          fullName: profile.overview.fullName,
+          phone: profile.overview.phone,
         ),
       ],
     );

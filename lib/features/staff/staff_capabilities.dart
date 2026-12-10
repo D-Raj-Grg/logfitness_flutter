@@ -119,6 +119,16 @@ enum StaffCapability {
   /// own branches (`canScopePlan`), which RLS enforces independently.
   managePlans,
 
+  /// The gym's closed days: weekly days off and one-off holidays (Settings ->
+  /// Gym schedule).
+  ///
+  /// Owner and manager, matching the console's `requireRole('owner',
+  /// 'manager')` on `/settings/schedule`. The database says the same:
+  /// `add_org_holiday` and `remove_org_holiday` admit those two roles, and
+  /// `set_org_setting` admits a manager for the one key `weekly_off` while
+  /// every other key stays owner-only.
+  manageGymSchedule,
+
   /// Send one member or one walk-in a message by hand.
   ///
   /// Front desk and up, and not a guess: `member_message_target` gates on
@@ -297,6 +307,26 @@ enum StaffCapability {
   /// anyone else, and the console's `BULK_ROLES` is the same pair. A manager's
   /// reach is their own branches (`has_branch_access`), an owner's the org.
   bulkInviteToApp,
+
+  // --- 2.0 parity programme (appended; ordering above is unchanged) -------
+  /// Close a member's renewal request (Mark done / Reject) and see the
+  /// Requests destination.
+  ///
+  /// Front desk and up, as `handle_renewal_request` says
+  /// (`jwt_can_serve_members()`) and as the console's
+  /// `requireRole('owner', 'manager', 'front_desk')` on `/members/requests`
+  /// says. A branch-scoped caller is still refused outside their branches by
+  /// the RPC itself.
+  handleMemberRequests,
+
+  /// Set, generate, text or remove a member's LOG Fitness app PIN, and read
+  /// whether they have one.
+  ///
+  /// Front desk and up: `member_pin_authorize` admits
+  /// `jwt_can_serve_members()` and bounds a non-owner to the member's home
+  /// branch, and the console's PIN actions are requireRole of the same three.
+  /// A trainer never sees a PIN control.
+  managePins,
 }
 
 /// "Check-in (scan and manual), collect payment, walk-in signup, renewals,
@@ -313,6 +343,9 @@ const Set<StaffCapability> _frontDesk = <StaffCapability>{
   StaffCapability.sendAnnouncement,
   StaffCapability.manageCards,
   StaffCapability.inviteToApp,
+
+  StaffCapability.handleMemberRequests,
+  StaffCapability.managePins,
 };
 
 /// "Everything front desk can do, plus member management, freezes,
@@ -327,6 +360,7 @@ const Set<StaffCapability> _manager = <StaffCapability>{
   StaffCapability.viewNotificationLog,
   StaffCapability.managePlans,
   StaffCapability.numberCards,
+  StaffCapability.manageGymSchedule,
   StaffCapability.bulkInviteToApp,
   StaffCapability.manageStaff,
   StaffCapability.manageStaffCards,

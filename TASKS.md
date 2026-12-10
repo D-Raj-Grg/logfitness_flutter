@@ -952,6 +952,66 @@ Work is on branch `feat/v2`.
       `NotificationRule.isImmediate`, which left out `membership_renewed` (the
       console lists five). Not done: the console's "Via" filter, and the log does not
       show queued PIN texts (`pin_messages_waiting`) the way the console merges them in.
+- [x] **Task 4.1 — Renewal requests.** A "Requests" destination (Front desk group,
+      side menu only, desk and up via `handleMemberRequests`) lists pending
+      `renewal_requests` with the member's `member_overview` slice, as the console's
+      `/members/requests`: "Typed on the page: …", "asked N×", plan and expiry, Renew,
+      Mark done, Reject with "Note (optional)" (`handle_renewal_request`). The badge
+      counts pending requests in the branch scope; a failed count is no badge. The
+      list is re-read on open, on pull-to-refresh and every 45 s while the
+      destination is on screen and the app is in the foreground. A refusal keeps
+      the database's own sentence (`rpcFailure`) and leaves the row in place. The
+      member profile's Actions tab shows a pending ask as a banner and past asks
+      folded, as `member-renewal-requests.tsx`.
+- [x] **Task 4.2 — Member PIN controls.** A "Member app PIN" row on the member
+      profile's Actions tab (desk and up, `managePins`; a trainer sees nothing) opens
+      one sheet with the console's `member-pin-controls.tsx` flows: status ("No PIN" /
+      "PIN set <date>" / "Locked until …"), Generate new PIN (shown once with Copy PIN;
+      the sheet cannot be dismissed by the barrier, back or a drag while it shows), Send new
+      PIN by SMS (off with the console's hint when the record has no phone), Set
+      custom PIN (exactly 6 digits), Remove PIN. The generated PIN lives only in an
+      auto-disposing provider the sheet watches: gone when the sheet closes or the app
+      goes to the background, and the state's `toString` is redacted.
+- [x] **Task 4.3 — Forgot-PIN requests.** The Requests destination now has two tabs,
+      Renewals and PIN resets (counts on the tabs). The PIN resets tab lists pending
+      `pin_reset_requests` with the member's card and phone, as the console's "App PIN
+      resets": Send new PIN by SMS (off with "No phone on the record"; the dialog stays
+      open on the RPC's refusal, e.g. "This member has no mobile number to text…" /
+      "SMS is not set up for this gym…"), Hand over at desk (the Task 4.2 PIN sheet),
+      Dismiss (`handle_pin_reset_request`). The badge is renewals + PIN resets, each
+      count failing to 0 on its own. A new PIN from the profile sheet refreshes the
+      list and badge (it closes the request in the database).
+- [ ] **Discovered (Task 4.3):** wire the Task 2.5 delivery-log "Send new PIN" row action
+      to `showMemberPinSheet` once 2.5 and 4.3 are both on `feat/v2` (2.5 was not in the
+      4.3 worktree). `pin_messages_waiting` (console `lib/db/notifications.ts`) belongs
+      with the notifications repository / delivery log, not the requests repository.
+- [x] **Tasks 4.1–4.3 fix round 1.** The PIN sheet is not draggable (a drag popped the
+      reveal past `PopScope`) and cannot be dismissed while an action is in flight; a
+      generate response without a PIN is a failure. Badge counts refresh through one
+      mechanism (`staff_badge_refresh.dart`): when the side menu opens, on resume, and
+      every 2 minutes while the app is in the foreground and signed in; the Visitors
+      destination now carries `newAppBookingsCountProvider` as its badge. The console's
+      "Auto-send is on…" sentence is on the PIN resets tab (`getPinResetAutoSms`).
+      `rpcFailure` moved to `features/common`.
+
+- [x] **5.1 Gym schedule.** Settings -> Gym schedule (owner and manager,
+      `StaffCapability.manageGymSchedule`): weekly days off through
+      `set_org_setting('weekly_off', [..])` and one-off holidays through
+      `add_org_holiday` / `remove_org_holiday`, in the console's sentences
+      (`OrgScheduleRepository`, `ScheduleScreen`, `holiday_form.dart`). The
+      attendance calendar that reads them is the LOG Fitness app's.
+
+- [x] **5.2 Send now.** "Send now" beside "Save wording" in the wording editor of
+      Settings -> Notifications, one per message, for the renewal reminder,
+      dues reminder, birthday greeting and visitor follow-up (owner only, the
+      card's own gate), as the console places it: a sheet that counts who
+      would be texted and who is left out (reminded in the last 3 days, no
+      usable number), shows one message as it will read, can try it on one
+      number first, and then queues it (`previewSendNow` /
+      `sendNotificationNow`, `SendNowSheet`, `SendNowController`). It sends
+      the saved wording; a wording box with unsaved changes is named in the
+      sheet. The 2.0 brief put the button on the rule rows; that was
+      reversed in fix round 1 (console parity).
 
 ## Open questions
 
