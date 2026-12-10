@@ -24,6 +24,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/notifications/notification_template.dart';
+import 'package:logfitness_flutter/data/notifications/send_now.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/format/sms_segments.dart';
@@ -32,6 +33,8 @@ import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/notifications/notification_labels.dart';
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_actions.dart';
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_controllers.dart';
+import 'package:logfitness_flutter/features/settings/notifications/send_now_sheet.dart';
+import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// Which placeholders actually carry a value for each reason. `VARIABLES`
 /// upstream. Offering one that resolves to nothing is how a reminder ships with
@@ -304,6 +307,16 @@ class _TemplateCardState extends ConsumerState<_TemplateCard> {
     final bool visitor =
         event == NotificationEvent.visitorWelcome ||
         event == NotificationEvent.visitorFollowUp;
+    // "Send now" belongs to the wording, as on the console: it sends this
+    // message, as saved, to everyone it applies to today. Owner only -- the
+    // two RPCs refuse anyone else with `42501` -- and the card checks it
+    // itself rather than relying on the screen around it, because this is the
+    // one button here that texts every member.
+    final bool canSendNow =
+        kSendNowEvents.contains(event) &&
+        ref
+            .watch(staffCapabilitiesProvider)
+            .contains(StaffCapability.configureNotifications);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -418,6 +431,21 @@ class _TemplateCardState extends ConsumerState<_TemplateCard> {
                 key: ValueKey<String>('template-reset-${event.wire}'),
                 onPressed: saving ? null : () => unawaited(_reset()),
                 child: const Text('Use the standard wording'),
+              ),
+            if (canSendNow)
+              TextButton(
+                key: ValueKey<String>('template-send-now-${event.wire}'),
+                // Read when pressed: the sheet is told whether the box holds
+                // wording that is not saved yet, because what goes out is the
+                // saved wording.
+                onPressed: () => unawaited(
+                  showSendNowSheet(
+                    context,
+                    event: event,
+                    unsaved: _body.text != (widget.preview?.body ?? ''),
+                  ),
+                ),
+                child: const Text('Send now'),
               ),
           ],
         ),

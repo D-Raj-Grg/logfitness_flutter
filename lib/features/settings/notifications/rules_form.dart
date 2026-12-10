@@ -18,15 +18,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/notifications/notification_rule.dart';
-import 'package:logfitness_flutter/data/notifications/send_now.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_actions.dart';
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_controllers.dart';
-import 'package:logfitness_flutter/features/settings/notifications/send_now_sheet.dart';
-import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// The sentence describing one rule. `ruleTitle()` upstream, verbatim.
 String notificationRuleTitle(NotificationRule rule) => switch (rule.event) {
@@ -236,30 +233,11 @@ class _RuleRowState extends ConsumerState<_RuleRow> {
     super.dispose();
   }
 
-  /// Whether what is on screen differs from what is saved. "Send now" works
-  /// from the saved row, so it says so when this is true.
-  bool get _hasUnsavedChanges {
-    final NotificationRule rule = widget.rule;
-    return _enabled != rule.enabled ||
-        _sendAt != rule.sendAt ||
-        rupeesFieldToPaisa(_minAmount.text) != rule.minAmountPaisa ||
-        int.tryParse(_repeatAfterDays.text.trim()) != rule.repeatAfterDays;
-  }
-
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final NotificationRule rule = widget.rule;
     final bool saving = ref.watch(notificationSettingsActionsProvider);
-    // Owner only, like the rest of this screen: `send_now_preview` and
-    // `send_notification_now` refuse anyone else with `42501`. The rules list is
-    // readable by any staff, which is why the row checks and not only the
-    // screen around it.
-    final bool canSendNow =
-        kSendNowEvents.contains(rule.event) &&
-        ref
-            .watch(staffCapabilitiesProvider)
-            .contains(StaffCapability.configureNotifications);
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: Brand.spaceSm),
@@ -345,27 +323,10 @@ class _RuleRowState extends ConsumerState<_RuleRow> {
             alignment: Alignment.centerLeft,
             child: Padding(
               padding: const EdgeInsets.only(left: Brand.spaceLg),
-              child: Wrap(
-                spacing: Brand.spaceSm,
-                children: <Widget>[
-                  OutlinedButton(
-                    key: ValueKey<String>('rule-save-${rule.id}'),
-                    onPressed: saving ? null : () => unawaited(_save()),
-                    child: const Text('Save'),
-                  ),
-                  if (canSendNow)
-                    TextButton(
-                      key: ValueKey<String>('rule-send-now-${rule.id}'),
-                      onPressed: () => unawaited(
-                        showSendNowSheet(
-                          context,
-                          event: rule.event,
-                          unsaved: _hasUnsavedChanges,
-                        ),
-                      ),
-                      child: const Text('Send now'),
-                    ),
-                ],
+              child: OutlinedButton(
+                key: ValueKey<String>('rule-save-${rule.id}'),
+                onPressed: saving ? null : () => unawaited(_save()),
+                child: const Text('Save'),
               ),
             ),
           ),

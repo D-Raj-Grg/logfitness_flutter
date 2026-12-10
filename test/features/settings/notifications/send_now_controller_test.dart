@@ -338,5 +338,29 @@ void main() {
         'That test has just been sent. Give it a minute.',
       );
     });
+
+    test('a permission refusal of a test keeps its own sentence, not the '
+        'owner-only one', () async {
+      // The test goes through `send_announcement_test`, whose gate is not
+      // "owner only", so rewriting its 42501 as "Only an owner can send this
+      // by hand." would say something the database never did.
+      const PostgrestException refusal = PostgrestException(
+        message: 'You cannot send announcements',
+        code: '42501',
+      );
+      final h = _harness();
+      h.announcements.error = refusal;
+
+      final SendNowActionResult result = await _controller(
+        h.container,
+      ).sendTest(body: 'Hi', to: '9800000000');
+
+      final AppFailure failure = (result as SendNowActionFailed).failure;
+      expect(failure.isRefusal, isTrue);
+      expect(failure.message, mapError(refusal).message);
+      expect(failure.message, isNot('Only an owner can send this by hand.'));
+      // And the controller is free again for the next press.
+      expect(h.container.read(sendNowControllerProvider), isFalse);
+    });
   });
 }

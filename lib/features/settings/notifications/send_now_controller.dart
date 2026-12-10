@@ -80,8 +80,9 @@ const AppFailure _unknownMessage = AppFailure(
   'Unknown message.',
 );
 
-/// The console's `rpcErrorMessage` for these two RPCs: the database's own
-/// sentence, and for the owner-only refusal the sentence it raises.
+/// The console's `rpcErrorMessage` for `send_now_preview` and
+/// `send_notification_now`: the database's own sentence, and for their
+/// owner-only refusal the sentence they raise.
 AppFailure sendNowFailure(Object error, [StackTrace? stackTrace]) {
   final AppFailure failure = mapError(error, stackTrace);
   if (failure.isRefusal) {
@@ -151,9 +152,16 @@ class SendNowController extends Notifier<bool> {
       if (number.length < 3) {
         throw const AppFailure(FailureKind.invalid, 'Which number?');
       }
-      await ref
-          .read(announcementsRepositoryProvider)
-          .sendAnnouncementTest(body: text, to: number);
+      try {
+        await ref
+            .read(announcementsRepositoryProvider)
+            .sendAnnouncementTest(body: text, to: number);
+      } catch (error, stackTrace) {
+        // Not `sendNowFailure`: a test goes through `send_announcement_test`,
+        // which is gated by `jwt_can_announce()`, not by "owner only", so the
+        // owner-only sentence would be wrong if that gate ever widens.
+        return SendNowActionFailed(mapError(error, stackTrace));
+      }
       return const SendNowTestQueued();
     });
   }

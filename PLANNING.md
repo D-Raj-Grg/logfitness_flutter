@@ -236,7 +236,9 @@ set. Staff read `org_holidays` directly. `StaffCapability.manageGymSchedule` tra
 `{queued, no_number, skipped_recent}`. Owner only (`42501`, "Only an owner can send this by hand"), SMS
 only, and only for `renewal_reminder`, `dues_reminder`, `birthday_greeting` and `visitor_follow_up`
 (`kSendNowEvents`). Postgres picks the people and renders each message; the app only shows the count
-and the sample. The sheet's "try it on one number" reuses `send_announcement_test`.
+and the sample. The sheet's "try it on one number" reuses `send_announcement_test`. The button
+lives in the wording editor beside "Save wording" (one per event, as the console), not on the rule
+rows: the RPCs render the saved wording, so the sheet warns when the wording box has unsaved text.
 
 Seventeen of these, plus the fourteen notification RPCs above and the four
 notification tables behind them, now have a **second consumer**. Changing an argument list or

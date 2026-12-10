@@ -45,7 +45,12 @@ void _say(ScaffoldMessengerState messenger, String message) {
 }
 
 class ScheduleScreen extends ConsumerWidget {
-  const ScheduleScreen({super.key});
+  const ScheduleScreen({this.today, super.key});
+
+  /// The gym's today, where the holiday date picker opens. Null means
+  /// `todayInOrgTimezone()`; a test passes one so it does not depend on the
+  /// clock it happens to run on.
+  final DateTime? today;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -78,7 +83,7 @@ class ScheduleScreen extends ConsumerWidget {
           const SizedBox(height: Brand.spaceMd),
           const _WeeklyOffCard(),
           const SizedBox(height: Brand.spaceMd),
-          const _HolidaysCard(),
+          _HolidaysCard(today: today),
           const SizedBox(height: Brand.spaceXl),
         ],
       ),
@@ -167,13 +172,19 @@ class _WeeklyOffForm extends ConsumerStatefulWidget {
 class _WeeklyOffFormState extends ConsumerState<_WeeklyOffForm> {
   late final Set<int> _days = widget.saved.toSet();
 
+  /// This form's own write. The shared busy flag disables every button while
+  /// any write runs, but only the button that started it says "Saving...".
+  bool _saving = false;
+
   Future<void> _save() async {
     // Taken before the await: a successful save re-reads the weekly days, which
     // replaces this form, and a snackbar needs a messenger that outlives it.
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    setState(() => _saving = true);
     final ScheduleActionResult result = await ref
         .read(scheduleActionsProvider.notifier)
         .saveWeeklyOff(_days.toList()..sort());
+    if (mounted) setState(() => _saving = false);
 
     switch (result) {
       case ScheduleActionSucceeded(:final String message):
@@ -210,7 +221,7 @@ class _WeeklyOffFormState extends ConsumerState<_WeeklyOffForm> {
         FilledButton(
           key: const ValueKey<String>('weekly-off-save'),
           onPressed: busy ? null : () => unawaited(_save()),
-          child: Text(busy ? 'Saving...' : 'Save weekly days off'),
+          child: Text(_saving ? 'Saving...' : 'Save weekly days off'),
         ),
       ],
     );
@@ -222,25 +233,29 @@ class _WeeklyOffFormState extends ConsumerState<_WeeklyOffForm> {
 // ---------------------------------------------------------------------------
 
 class _HolidaysCard extends StatelessWidget {
-  const _HolidaysCard();
+  const _HolidaysCard({this.today});
+
+  final DateTime? today;
 
   @override
   Widget build(BuildContext context) {
-    return const _CardShell(
+    return _CardShell(
       title: 'Holidays',
       description:
           'One-off days the gym is closed, for every branch. $_kHelper',
       children: <Widget>[
-        _AddHolidayForm(),
-        SizedBox(height: Brand.spaceMd),
-        _HolidayList(),
+        _AddHolidayForm(today: today),
+        const SizedBox(height: Brand.spaceMd),
+        const _HolidayList(),
       ],
     );
   }
 }
 
 class _AddHolidayForm extends ConsumerStatefulWidget {
-  const _AddHolidayForm();
+  const _AddHolidayForm({this.today});
+
+  final DateTime? today;
 
   @override
   ConsumerState<_AddHolidayForm> createState() => _AddHolidayFormState();
@@ -251,6 +266,9 @@ class _AddHolidayFormState extends ConsumerState<_AddHolidayForm> {
   DateTime? _date;
   Map<HolidayField, String> _errors = <HolidayField, String>{};
 
+  /// This form's own write; see the weekly form.
+  bool _adding = false;
+
   @override
   void dispose() {
     _name.dispose();
@@ -259,12 +277,22 @@ class _AddHolidayFormState extends ConsumerState<_AddHolidayForm> {
 
   Future<void> _pickDate() async {
     FocusScope.of(context).unfocus();
-    final DateTime now = DateTime.now();
+    // The gym's day, not the phone's: the picker pre-selects `initialDate`, so
+    // OK on an untouched picker commits it, and a phone on another timezone
+    // (or left on UTC) would close the gym's yesterday or tomorrow for every
+    // member's attendance calendar. `plainDate` reads the calendar day off
+    // either shape (a UTC-midnight date or a local one) without converting it.
+    final DateTime shown = plainDate(
+      _date ?? widget.today ?? todayInOrgTimezone(),
+    );
     final DateTime earliest = DateTime(2000);
     final DateTime latest = DateTime(2100, 12, 31);
+    DateTime initial = DateTime(shown.year, shown.month, shown.day);
+    if (initial.isAfter(latest)) initial = latest;
+    if (initial.isBefore(earliest)) initial = earliest;
     final DateTime? picked = await showDatePicker(
       context: context,
-      initialDate: _date ?? (now.isAfter(latest) ? latest : now),
+      initialDate: initial,
       firstDate: earliest,
       lastDate: latest,
     );
@@ -283,10 +311,12 @@ class _AddHolidayFormState extends ConsumerState<_AddHolidayForm> {
     if (!result.isValid) return;
 
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    setState(() => _adding = true);
     final ScheduleActionResult outcome = await ref
         .read(scheduleActionsProvider.notifier)
         .addHoliday(result.onDate!, result.name!);
     if (!mounted) return;
+    setState(() => _adding = false);
 
     switch (outcome) {
       case ScheduleActionSucceeded(:final String message):
@@ -350,7 +380,7 @@ class _AddHolidayFormState extends ConsumerState<_AddHolidayForm> {
         FilledButton(
           key: const ValueKey<String>('holiday-add'),
           onPressed: busy ? null : () => unawaited(_add()),
-          child: Text(busy ? 'Adding...' : 'Add holiday'),
+          child: Text(_adding ? 'Adding...' : 'Add holiday'),
         ),
       ],
     );

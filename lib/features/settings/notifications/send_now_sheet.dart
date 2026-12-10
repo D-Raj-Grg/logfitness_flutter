@@ -19,9 +19,9 @@
 // belongs to the Scaffold underneath and is covered by the sheet. Only the
 // final "queued" message, which closes the sheet, goes to a snackbar.
 //
-// **The saved settings are what goes out.** The preview and the send are both
-// computed in Postgres from what is stored, so an unsaved edit on the row is
-// not part of either; the sheet says so when there is one.
+// **The saved wording is what goes out.** The preview and the send are both
+// rendered in Postgres from what is stored, so an unsaved edit in the wording
+// box is not part of either; the sheet says so when there is one.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -70,7 +70,7 @@ class SendNowSheet extends ConsumerStatefulWidget {
 
   final NotificationEvent event;
 
-  /// The row it was opened from has changes that are not saved yet.
+  /// The wording box it was opened from holds changes that are not saved yet.
   final bool unsaved;
 
   @override
@@ -132,18 +132,28 @@ class _SendNowSheetState extends ConsumerState<SendNowSheet> {
     // Read before the pop: after it this context's Scaffold is gone.
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     final NavigatorState navigator = Navigator.of(context);
+    final ModalRoute<Object?>? route = ModalRoute.of(context);
     final SendNowActionResult result = await ref
         .read(sendNowControllerProvider.notifier)
         .send(widget.event, includeRecent: _includeRecent);
-    if (!mounted) return;
 
     switch (result) {
       case SendNowQueued(:final String message):
-        await navigator.maybePop(true);
+        // Said even if the sheet is already gone: the send went through, and
+        // "nothing to report" about the one action that texts every member
+        // would invite pressing it again. The messenger was read above.
+        // `pop`, not `maybePop`: the `PopScope` below is still holding the
+        // sheet open while `_sending` is true, and this is the one close it
+        // exists to let through. Only while the sheet is still the top route:
+        // a swipe closes it past the `PopScope`, and for as long as it slides
+        // away it is still mounted, so a bare `pop` would take the screen
+        // underneath with it.
+        if (route?.isCurrent ?? false) navigator.pop(true);
         messenger
           ..hideCurrentSnackBar()
           ..showSnackBar(SnackBar(content: Text(message)));
       case SendNowActionFailed(:final AppFailure failure):
+        if (!mounted) return;
         // Verbatim, and the sheet stays open: "There is no SIM or SMS gateway
         // set up yet", "This message has no wording yet" are whole sentences.
         setState(() {
@@ -151,7 +161,7 @@ class _SendNowSheetState extends ConsumerState<SendNowSheet> {
           _sendError = failure.message;
         });
       case SendNowTestQueued():
-        setState(() => _sending = false);
+        if (mounted) setState(() => _sending = false);
     }
   }
 
@@ -190,133 +200,138 @@ class _SendNowSheetState extends ConsumerState<SendNowSheet> {
     final String label = notificationEventLabel(widget.event);
     final String? sample = preview?.sampleBody;
 
-    return Padding(
-      // The keyboard's height, so the number field and Send stay above it.
-      padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom,
-      ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(
-          Brand.spaceMd,
-          0,
-          Brand.spaceMd,
-          Brand.spaceMd,
+    return PopScope(
+      // Not while the send is in flight: closing the sheet would hide the
+      // answer to the action that texts every member.
+      canPop: !_sending,
+      child: Padding(
+        // The keyboard's height, so the number field and Send stay above it.
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(
-              'Send the ${label.toLowerCase()} now',
-              style: theme.textTheme.titleLarge,
-            ),
-            const SizedBox(height: Brand.spaceXs),
-            Text(
-              kSendNowAudience[widget.event] ?? '',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+            Brand.spaceMd,
+            0,
+            Brand.spaceMd,
+            Brand.spaceMd,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                'Send the ${label.toLowerCase()} now',
+                style: theme.textTheme.titleLarge,
               ),
-            ),
-            const SizedBox(height: Brand.spaceMd),
-
-            if (widget.unsaved) ...<Widget>[
-              Container(
-                key: const ValueKey<String>('send-now-unsaved'),
-                padding: const EdgeInsets.all(Brand.spaceSm),
-                decoration: BoxDecoration(
-                  color: scheme.tertiaryContainer,
-                  borderRadius: BorderRadius.circular(Brand.radiusMedium),
+              const SizedBox(height: Brand.spaceXs),
+              Text(
+                kSendNowAudience[widget.event] ?? '',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
                 ),
-                child: Text(
-                  'This reminder has unsaved changes. This sends what is '
-                  'saved; save first if you want the new settings.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onTertiaryContainer,
+              ),
+              const SizedBox(height: Brand.spaceMd),
+
+              if (widget.unsaved) ...<Widget>[
+                Container(
+                  key: const ValueKey<String>('send-now-unsaved'),
+                  padding: const EdgeInsets.all(Brand.spaceSm),
+                  decoration: BoxDecoration(
+                    color: scheme.tertiaryContainer,
+                    borderRadius: BorderRadius.circular(Brand.radiusMedium),
+                  ),
+                  child: Text(
+                    'The wording box has unsaved changes. This sends the saved '
+                    'wording; save first if you want the new one.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: scheme.onTertiaryContainer,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(height: Brand.spaceMd),
-            ],
+                const SizedBox(height: Brand.spaceMd),
+              ],
 
-            _CountBox(
-              preview: preview,
-              failure: _loadFailure,
-              reach: reach,
-              includeRecent: _includeRecent,
-              nameWord: widget.event == NotificationEvent.visitorFollowUp
-                  ? 'visitor'
-                  : 'member',
-            ),
-
-            if (preview != null && preview.recent > 0)
-              CheckboxListTile(
-                key: const ValueKey<String>('send-now-recent'),
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                value: _includeRecent,
-                title: Text(
-                  'Include the ${preview.recent} reminded in the last 3 days',
-                ),
-                onChanged: busy
-                    ? null
-                    : (bool? on) =>
-                          setState(() => _includeRecent = on ?? false),
+              _CountBox(
+                preview: preview,
+                failure: _loadFailure,
+                reach: reach,
+                includeRecent: _includeRecent,
+                nameWord: widget.event == NotificationEvent.visitorFollowUp
+                    ? 'visitor'
+                    : 'member',
               ),
 
-            if (sample != null && sample.isNotEmpty) ...<Widget>[
-              const SizedBox(height: Brand.spaceSm),
-              Container(
-                key: const ValueKey<String>('send-now-sample'),
-                padding: const EdgeInsets.all(Brand.spaceSm),
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(Brand.radiusMedium),
+              if (preview != null && preview.recent > 0)
+                CheckboxListTile(
+                  key: const ValueKey<String>('send-now-recent'),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: _includeRecent,
+                  title: Text(
+                    'Include the ${preview.recent} reminded in the last 3 days',
+                  ),
+                  onChanged: busy
+                      ? null
+                      : (bool? on) =>
+                            setState(() => _includeRecent = on ?? false),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      '${preview?.sampleName} would read',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: scheme.onSurfaceVariant,
+
+              if (sample != null && sample.isNotEmpty) ...<Widget>[
+                const SizedBox(height: Brand.spaceSm),
+                Container(
+                  key: const ValueKey<String>('send-now-sample'),
+                  padding: const EdgeInsets.all(Brand.spaceSm),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(Brand.radiusMedium),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        '${preview?.sampleName} would read',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: Brand.spaceXs),
-                    Text(sample),
-                  ],
+                      const SizedBox(height: Brand.spaceXs),
+                      Text(sample),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: Brand.spaceMd),
-              _TestOnOneNumber(
-                controller: _testPhone,
-                enabled: !busy && _testPhone.text.trim().isNotEmpty,
-                testing: _testing,
-                note: _testNote,
-                noteIsError: _testNoteIsError,
-                onSend: () => unawaited(_sendTest(sample)),
-              ),
-            ],
+                const SizedBox(height: Brand.spaceMd),
+                _TestOnOneNumber(
+                  controller: _testPhone,
+                  enabled: !busy && _testPhone.text.trim().isNotEmpty,
+                  testing: _testing,
+                  note: _testNote,
+                  noteIsError: _testNoteIsError,
+                  onSend: () => unawaited(_sendTest(sample)),
+                ),
+              ],
 
-            const SizedBox(height: Brand.spaceMd),
-            if (_sendError != null) ...<Widget>[
-              Text(
-                _sendError!,
-                key: const ValueKey<String>('send-now-error'),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: scheme.error,
+              const SizedBox(height: Brand.spaceMd),
+              if (_sendError != null) ...<Widget>[
+                Text(
+                  _sendError!,
+                  key: const ValueKey<String>('send-now-error'),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: scheme.error,
+                  ),
                 ),
+                const SizedBox(height: Brand.spaceSm),
+              ],
+              FilledButton(
+                key: const ValueKey<String>('send-now-send'),
+                onPressed:
+                    busy || preview == null || !preview.canSend || reach == 0
+                    ? null
+                    : () => unawaited(_send()),
+                child: Text(_sending ? 'Queueing…' : 'Send to $reach'),
               ),
-              const SizedBox(height: Brand.spaceSm),
             ],
-            FilledButton(
-              key: const ValueKey<String>('send-now-send'),
-              onPressed:
-                  busy || preview == null || !preview.canSend || reach == 0
-                  ? null
-                  : () => unawaited(_send()),
-              child: Text(_sending ? 'Queueing…' : 'Send to $reach'),
-            ),
-          ],
+          ),
         ),
       ),
     );

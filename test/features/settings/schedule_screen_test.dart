@@ -3,6 +3,8 @@
 //
 // `Override` is not exported by flutter_riverpod 3.1.0, so every overrides
 // list stays an untyped literal.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +12,7 @@ import 'package:logfitness_flutter/app/theme.dart';
 import 'package:logfitness_flutter/data/orgs/org_schedule.dart';
 import 'package:logfitness_flutter/data/orgs/org_schedule_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/features/auth/auth_controller.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
 import 'package:logfitness_flutter/features/settings/schedule/schedule_screen.dart';
@@ -36,6 +39,9 @@ class _FakeSchedule implements OrgScheduleRepository {
   int reads = 0;
   Object? writeError;
 
+  /// Holds a write until the test completes it.
+  Completer<void>? writeGate;
+
   @override
   Future<List<int>?> weeklyOff(String orgId) async {
     reads++;
@@ -50,6 +56,7 @@ class _FakeSchedule implements OrgScheduleRepository {
 
   @override
   Future<void> setWeeklyOff(List<int> days) async {
+    await writeGate?.future;
     if (writeError != null) throw writeError!;
     savedWeeklyOff.add(days);
     weeklyOffNow = days;
@@ -57,6 +64,7 @@ class _FakeSchedule implements OrgScheduleRepository {
 
   @override
   Future<void> addOrgHoliday(DateTime onDate, String name) async {
+    await writeGate?.future;
     if (writeError != null) throw writeError!;
     added.add((onDate, name.trim()));
     holidays = <OrgHoliday>[
@@ -84,6 +92,7 @@ Future<void> _pump(
   WidgetTester tester,
   _FakeSchedule schedule, {
   StaffRole role = StaffRole.owner,
+  DateTime? today,
 }) async {
   final AppClaims claims = AppClaims(
     orgId: 'org-1',
@@ -106,7 +115,10 @@ Future<void> _pump(
           AsyncValue<Principal>.data(Principal.staff(claims)),
         ),
       ],
-      child: MaterialApp(theme: appLightTheme, home: const ScheduleScreen()),
+      child: MaterialApp(
+        theme: appLightTheme,
+        home: ScheduleScreen(today: today),
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -302,6 +314,67 @@ void main() {
       expect(find.text('Choose a date'), findsOneWidget);
     });
 
+    testWidgets("the picker opens on the gym's day, not the phone's", (
+      tester,
+    ) async {
+      final _FakeSchedule schedule = _FakeSchedule();
+      // Far from the device's date, so only the injected gym day can produce it.
+      await _pump(tester, schedule, today: DateTime.utc(2031, 3, 31));
+
+      await tester.tap(find.byKey(const ValueKey<String>('holiday-date')));
+      await tester.pumpAndSettle();
+      // OK on an untouched picker commits what it pre-selected.
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.text('31 Mar 2031'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('holiday-name')),
+        'Dashain',
+      );
+      await _tapAddHoliday(tester);
+
+      expect(schedule.added, <(DateTime, String)>[
+        (DateTime.utc(2031, 3, 31), 'Dashain'),
+      ]);
+    });
+
+    testWidgets("with no day given the picker opens on the org's today", (
+      tester,
+    ) async {
+      await _pump(tester, _FakeSchedule());
+
+      await tester.tap(find.byKey(const ValueKey<String>('holiday-date')));
+      await tester.pumpAndSettle();
+      final DateTime gymToday = todayInOrgTimezone();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      expect(find.text(formatPlainDate(gymToday)), findsOneWidget);
+    });
+
+    testWidgets('reopening the picker starts on the day already chosen', (
+      tester,
+    ) async {
+      final _FakeSchedule schedule = _FakeSchedule();
+      await _pump(tester, schedule, today: DateTime.utc(2031, 3, 31));
+
+      await tester.tap(find.byKey(const ValueKey<String>('holiday-date')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('12'));
+      await tester.pump();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.text('12 Mar 2031'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey<String>('holiday-date')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('12 Mar 2031'), findsOneWidget);
+    });
+
     testWidgets('a name over 80 characters is refused before the round trip', (
       tester,
     ) async {
@@ -423,6 +496,65 @@ void main() {
 
       expect(find.text('Holiday not found'), findsOneWidget);
       expect(find.text('Holiday removed.'), findsNothing);
+    });
+  });
+
+  group('only the button that started a write says so', () {
+    testWidgets('adding a holiday does not relabel the weekly save', (
+      tester,
+    ) async {
+      final _FakeSchedule schedule = _FakeSchedule()
+        ..writeGate = Completer<void>();
+      await _pump(tester, schedule);
+
+      await _pickHolidayDate(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('holiday-name')),
+        'Dashain',
+      );
+      final Finder add = find.byKey(const ValueKey<String>('holiday-add'));
+      await tester.ensureVisible(add);
+      await tester.tap(add);
+      await tester.pump();
+
+      expect(find.text('Adding...'), findsOneWidget);
+      expect(find.text('Saving...'), findsNothing);
+      expect(find.text('Save weekly days off'), findsOneWidget);
+      // Both are off while a write runs.
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.byKey(const ValueKey<String>('weekly-off-save')),
+            )
+            .onPressed,
+        isNull,
+      );
+
+      schedule.writeGate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Add holiday'), findsOneWidget);
+    });
+
+    testWidgets('saving the weekly days does not relabel Add holiday', (
+      tester,
+    ) async {
+      final _FakeSchedule schedule = _FakeSchedule()
+        ..writeGate = Completer<void>();
+      await _pump(tester, schedule);
+
+      await _tapDay(tester, 6);
+      final Finder save = find.byKey(const ValueKey<String>('weekly-off-save'));
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pump();
+
+      expect(find.text('Saving...'), findsOneWidget);
+      expect(find.text('Adding...'), findsNothing);
+      expect(find.text('Add holiday'), findsOneWidget);
+
+      schedule.writeGate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Weekly days off saved.'), findsOneWidget);
     });
   });
 
