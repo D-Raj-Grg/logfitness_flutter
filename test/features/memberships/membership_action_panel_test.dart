@@ -14,6 +14,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/members/member.dart';
 import 'package:logfitness_flutter/data/memberships/membership.dart';
+import 'package:logfitness_flutter/data/memberships/membership_rpc_results.dart';
+import 'package:logfitness_flutter/data/memberships/memberships_repository.dart';
 import 'package:logfitness_flutter/data/payments/payment.dart';
 import 'package:logfitness_flutter/data/payments/payment_rpc_results.dart';
 import 'package:logfitness_flutter/data/payments/payment_with_collector.dart';
@@ -21,6 +23,7 @@ import 'package:logfitness_flutter/data/payments/payments_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
 import 'package:logfitness_flutter/features/common/reason_dialog.dart';
+import 'package:logfitness_flutter/features/memberships/freeze_line.dart';
 import 'package:logfitness_flutter/features/memberships/membership_action_panel.dart';
 import 'package:logfitness_flutter/features/memberships/refund_payment_screen.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
@@ -41,6 +44,10 @@ Member _member({MemberStatus status = MemberStatus.active}) => Member(
 
 Membership _membership({
   MembershipStatus status = MembershipStatus.active,
+  PlanType planType = PlanType.time,
+  int freezeDays = 15,
+  DateTime? frozenOn,
+  DateTime? frozenUntil,
 }) =>
     Membership(
       id: 'ms-1',
@@ -49,14 +56,17 @@ Membership _membership({
       memberId: 'member-1',
       planId: 'plan-1',
       planName: 'Monthly',
-      planType: PlanType.time,
+      planType: planType,
       startDate: DateTime.utc(2026, 9, 1),
       endDate: DateTime.utc(2026, 10, 1),
       pricePaisa: 400000,
       discountPaisa: 0,
       signupFeePaisa: 0,
       status: status,
+      frozenOn: frozenOn,
+      frozenUntil: frozenUntil,
       frozenDays: 0,
+      freezeDays: freezeDays,
       createdAt: DateTime.utc(2026, 9, 1),
       updatedAt: DateTime.utc(2026, 9, 1),
     );
@@ -104,14 +114,57 @@ class _FakePaymentsRepository implements PaymentsRepository {
       throw UnimplementedError('${invocation.memberName} is not faked');
 }
 
+class _FakeMembershipsRepository implements MembershipsRepository {
+  int freezeCalls = 0;
+  Map<String, Object?> lastArgs = <String, Object?>{};
+  Object? error;
+
+  @override
+  Future<FreezeMembershipResult> freezeMembership(
+    String membershipId, {
+    String? notes,
+    DateTime? frozenUntil,
+  }) async {
+    freezeCalls++;
+    lastArgs = <String, Object?>{
+      'membershipId': membershipId,
+      'notes': notes,
+      'frozenUntil': frozenUntil,
+    };
+    if (error != null) {
+      throw error!;
+    }
+    return FreezeMembershipResult(
+      membershipId: membershipId,
+      frozenOn: _today,
+      frozenUntil: frozenUntil,
+      days: frozenUntil!.difference(_today).inDays,
+    );
+  }
+
+  @override
+  Never noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName} is not faked');
+}
+
+/// The gym's today for these tests, handed to the panel so a preview and a
+/// booking do not depend on the clock the test happens to run on.
+final DateTime _today = DateTime.utc(2026, 9, 10);
+
 Widget _panelUnder(
   StaffRole role, {
   Member? member,
   Membership? membership,
   List<PaymentWithCollector> payments = const <PaymentWithCollector>[],
+  int freezeAvailable = 7,
+  bool freezeEnabled = true,
+  FreezeUsed? freezeUsed,
+  _FakeMembershipsRepository? memberships,
 }) {
   return ProviderScope(
     overrides: [
+      if (memberships != null)
+        membershipsRepositoryProvider.overrideWithValue(memberships),
       // The capability set is what the panel reads. Overriding it directly
       // keeps this a test of §4's consequences rather than of the auth stack.
       staffCapabilitiesProvider.overrideWithValue(capabilitiesFor(role)),
@@ -128,6 +181,10 @@ Widget _panelUnder(
             member: member ?? _member(),
             membership: membership ?? _membership(),
             payments: payments,
+            today: _today,
+            freezeAvailable: freezeAvailable,
+            freezeEnabled: freezeEnabled,
+            freezeUsed: freezeUsed,
           ),
         ),
       ),
@@ -357,25 +414,6 @@ void main() {
       expect(find.text('A reason is required.'), findsOneWidget);
     });
 
-    testWidgets('freezing states that the paused days come back',
-        (WidgetTester tester) async {
-      await tester.pumpWidget(_panelUnder(StaffRole.manager));
-
-      await tester.tap(find.byKey(freezeActionKey));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.textContaining('days paused are added back on'),
-        ),
-        findsOneWidget,
-      );
-      // A freeze takes a note, not a date range -- the RPC stamps the start
-      // from the org's today and measures the end at unfreeze.
-      expect(find.text('Note (optional)'), findsOneWidget);
-    });
-
     testWidgets('reversing asks what arrived, not what goes back',
         (WidgetTester tester) async {
       await tester.pumpWidget(
@@ -437,6 +475,316 @@ void main() {
         find.descendant(
           of: find.byType(AlertDialog),
           matching: find.textContaining('show as expired until a new plan'),
+        ),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('freezing', () {
+    final Finder freezeTile = find.byKey(freezeActionKey);
+
+    testWidgets('is offered with the days on offer when it is available',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(_panelUnder(StaffRole.manager));
+
+      final ListTile tile = tester.widget<ListTile>(freezeTile);
+      expect(tile.enabled, isTrue);
+      // The console's line, from `freezeLine()`: 15 plan days is still one
+      // freeze of at most 7.
+      expect(
+        find.descendant(of: freezeTile, matching: find.text('7 days available')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the sheet is a fixed length with the console\'s preview',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(_panelUnder(StaffRole.manager));
+
+      await tester.tap(freezeTile);
+      await tester.pumpAndSettle();
+
+      // Once on the tile behind the sheet, once as the sheet's own title.
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.text('Freeze membership'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'Pauses the membership for 7 days, once per membership. It '
+          'unfreezes on its own and the days are added to the end date.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('7'), findsOneWidget);
+      expect(find.text('days frozen'), findsOneWidget);
+      // Today is 10 Sep, so it resumes on the 17th, and the 1 Oct end date
+      // moves out by the same 7 days.
+      expect(
+        find.text(
+          'Active again 17 Sep 2026. End date moves 01 Oct 2026 → 08 Oct 2026.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'It unfreezes on its own after 7 days. A membership can be frozen '
+          'only once; unfreezing early credits only the days actually paused.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Notes (optional)'), findsOneWidget);
+      for (final String preset in <String>[
+        'Travelling',
+        'Injury',
+        'Medical leave',
+        'Exams',
+      ]) {
+        expect(find.widgetWithText(ChoiceChip, preset), findsOneWidget);
+      }
+      expect(find.widgetWithText(FilledButton, 'Freeze 7 days'), findsOneWidget);
+    });
+
+    testWidgets('a short plan books fewer days and says so',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _panelUnder(
+          StaffRole.manager,
+          membership: _membership(freezeDays: 1),
+          freezeAvailable: 1,
+        ),
+      );
+
+      await tester.tap(freezeTile);
+      await tester.pumpAndSettle();
+
+      expect(find.text('day frozen'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Freeze 1 day'), findsOneWidget);
+      expect(find.textContaining('Active again 11 Sep 2026.'), findsOneWidget);
+    });
+
+    testWidgets('books today + N with the chosen note and says when it resumes',
+        (WidgetTester tester) async {
+      final _FakeMembershipsRepository repository =
+          _FakeMembershipsRepository();
+      await tester.pumpWidget(
+        _panelUnder(StaffRole.manager, memberships: repository),
+      );
+
+      await tester.tap(freezeTile);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Travelling'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Freeze 7 days'));
+      await tester.pumpAndSettle();
+
+      expect(repository.freezeCalls, 1);
+      expect(repository.lastArgs['membershipId'], 'ms-1');
+      expect(repository.lastArgs['notes'], 'Travelling');
+      // The org's today, not the device's: 10 Sep + 7.
+      expect(repository.lastArgs['frozenUntil'], DateTime.utc(2026, 9, 17));
+      expect(
+        find.text(
+          'Membership frozen for 7 days. It unfreezes on its own on '
+          '17 Sep 2026.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('tapping the chosen preset again clears it',
+        (WidgetTester tester) async {
+      final _FakeMembershipsRepository repository =
+          _FakeMembershipsRepository();
+      await tester.pumpWidget(
+        _panelUnder(StaffRole.manager, memberships: repository),
+      );
+
+      await tester.tap(freezeTile);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Injury'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Injury'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Freeze 7 days'));
+      await tester.pumpAndSettle();
+
+      expect(repository.lastArgs['notes'], isNull);
+    });
+
+    testWidgets('the server\'s refusal is shown verbatim',
+        (WidgetTester tester) async {
+      final _FakeMembershipsRepository repository =
+          _FakeMembershipsRepository()
+            ..error = const PostgrestException(
+              message: 'A freeze on this plan can last at most 5 days',
+              code: '23514',
+            );
+      await tester.pumpWidget(
+        _panelUnder(StaffRole.manager, memberships: repository),
+      );
+
+      await tester.tap(freezeTile);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Freeze 7 days'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('A freeze on this plan can last at most 5 days'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a plan without freezing says why, and cannot be tapped',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _panelUnder(
+          StaffRole.manager,
+          membership: _membership(freezeDays: 0),
+          freezeAvailable: 0,
+        ),
+      );
+
+      expect(tester.widget<ListTile>(freezeTile).enabled, isFalse);
+      expect(
+        find.descendant(of: freezeTile, matching: find.text('Not on this plan')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a gym that switched it off says Turned off',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _panelUnder(
+          StaffRole.manager,
+          freezeAvailable: 0,
+          freezeEnabled: false,
+        ),
+      );
+
+      expect(tester.widget<ListTile>(freezeTile).enabled, isFalse);
+      expect(
+        find.descendant(of: freezeTile, matching: find.text('Turned off')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a membership already frozen once says what it used',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _panelUnder(
+          StaffRole.manager,
+          freezeAvailable: 0,
+          freezeUsed: FreezeUsed(days: 7, frozenOn: DateTime.utc(2026, 9, 2)),
+        ),
+      );
+
+      expect(tester.widget<ListTile>(freezeTile).enabled, isFalse);
+      expect(
+        find.descendant(
+          of: freezeTile,
+          matching: find.text('Used: 7 days, 02 Sep 2026'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a membership that has not started cannot be frozen yet',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _panelUnder(
+          StaffRole.manager,
+          membership: _membership(status: MembershipStatus.upcoming),
+          freezeAvailable: 0,
+        ),
+      );
+
+      expect(tester.widget<ListTile>(freezeTile).enabled, isFalse);
+      expect(
+        find.descendant(
+          of: freezeTile,
+          matching: find.text('7 days, once it starts'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a session pack has no freeze line at all',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _panelUnder(
+          StaffRole.manager,
+          membership: _membership(planType: PlanType.sessionPack, freezeDays: 0),
+          freezeAvailable: 0,
+        ),
+      );
+
+      expect(freezeTile, findsNothing);
+    });
+
+    testWidgets('a running freeze says how long and when it resumes',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _panelUnder(
+          StaffRole.manager,
+          membership: _membership(
+            status: MembershipStatus.frozen,
+            frozenOn: DateTime.utc(2026, 9, 8),
+            frozenUntil: DateTime.utc(2026, 9, 15),
+          ),
+          freezeAvailable: 0,
+        ),
+      );
+
+      // Today is 10 Sep: booked 7 days, 5 to go.
+      expect(find.text('Frozen 7 days, 5 left'), findsOneWidget);
+      expect(find.text('Resumes 15 Sep 2026'), findsOneWidget);
+    });
+
+    testWidgets('an old open-ended freeze says it has no end date',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _panelUnder(
+          StaffRole.manager,
+          membership: _membership(
+            status: MembershipStatus.frozen,
+            frozenOn: DateTime.utc(2026, 9, 7),
+          ),
+          freezeAvailable: 0,
+        ),
+      );
+
+      expect(find.text('Frozen 3 days'), findsOneWidget);
+      expect(find.text('No end date, unfreeze by hand'), findsOneWidget);
+    });
+
+    testWidgets('unfreezing mentions the booked resume date',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _panelUnder(
+          StaffRole.manager,
+          membership: _membership(
+            status: MembershipStatus.frozen,
+            frozenOn: DateTime.utc(2026, 9, 8),
+            frozenUntil: DateTime.utc(2026, 9, 15),
+          ),
+          freezeAvailable: 0,
+        ),
+      );
+
+      await tester.tap(find.byKey(unfreezeActionKey));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.textContaining(
+            'It is booked to unfreeze on its own on 15 Sep 2026.',
+          ),
         ),
         findsOneWidget,
       );
