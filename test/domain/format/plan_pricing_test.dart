@@ -205,6 +205,130 @@ void main() {
       expect(rows.map((SaleFee r) => r.name), <String>['Alpha', 'Beta']);
     });
 
+    test(
+      'saleFees mirrors sale_fees for once vs every_sale, first vs repeat sale',
+      () {
+        // The fixture and every number below are those of the backend's own gate,
+        // `logfitness_saas/supabase/tests/fees.sql` (sections 2-6), run against
+        // `public.sale_fees(p_plan_id, p_is_first)` from
+        // `20261027100000_fee_catalogue.sql`. That function returns
+        // `(fee_id, name, charge_rule, charged_paisa, waived_paisa, sort_order)`
+        // with `sort_order` the row's position (`row_number() - 1`), so each
+        // quote is compared in that shape, in that order.
+        final List<Fee> gateFixture = <Fee>[
+          // once, plan X only
+          fee(
+            'f-reg',
+            'Registration fee',
+            FeeChargeRule.once,
+            50000,
+            plans: <String>['plan-x'],
+            sort: 0,
+          ),
+          // once, all plans
+          fee(
+            'f-card',
+            'Card fee',
+            FeeChargeRule.once,
+            20000,
+            allPlans: true,
+            sort: 1,
+          ),
+          // every_sale, plan X only
+          fee(
+            'f-locker',
+            'Locker',
+            FeeChargeRule.everySale,
+            10000,
+            plans: <String>['plan-x'],
+            sort: 2,
+          ),
+        ];
+
+        List<(String, String, FeeChargeRule, int, int, int)> sale(
+          String planId, {
+          required bool isFirst,
+          List<Fee>? fees,
+        }) {
+          final List<SaleFee> rows = saleFees(
+            fees: fees ?? gateFixture,
+            planId: planId,
+            isFirstMembership: isFirst,
+          );
+          return <(String, String, FeeChargeRule, int, int, int)>[
+            for (int i = 0; i < rows.length; i++)
+              (
+                rows[i].feeId!,
+                rows[i].name,
+                rows[i].chargeRule,
+                rows[i].chargedPaisa,
+                rows[i].waivedPaisa,
+                i,
+              ),
+          ];
+        }
+
+        int charged(List<(String, String, FeeChargeRule, int, int, int)> r) =>
+            r.fold<int>(0, (int sum, row) => sum + row.$4);
+
+        // fees.sql section 2: a first sale of plan X (price 100000) records all
+        // three fees, charged 50000 + 20000 + 10000, nothing waived; subtotal
+        // 180000.
+        final firstX = sale('plan-x', isFirst: true);
+        expect(firstX, <(String, String, FeeChargeRule, int, int, int)>[
+          ('f-reg', 'Registration fee', FeeChargeRule.once, 50000, 0, 0),
+          ('f-card', 'Card fee', FeeChargeRule.once, 20000, 0, 1),
+          ('f-locker', 'Locker', FeeChargeRule.everySale, 10000, 0, 2),
+        ]);
+        expect(charged(firstX), 80000);
+        expect(100000 + charged(firstX), 180000);
+
+        // Section 3: the renewal takes the once-fees back off (registration
+        // charged 0, waived 50000) and charges the every_sale fee again;
+        // subtotal 100000 + 10000 = 110000. The card fee is also a once-fee, so
+        // it follows the same rule: 0 charged, 20000 waived.
+        final repeatX = sale('plan-x', isFirst: false);
+        expect(repeatX, <(String, String, FeeChargeRule, int, int, int)>[
+          ('f-reg', 'Registration fee', FeeChargeRule.once, 0, 50000, 0),
+          ('f-card', 'Card fee', FeeChargeRule.once, 0, 20000, 1),
+          ('f-locker', 'Locker', FeeChargeRule.everySale, 10000, 0, 2),
+        ]);
+        expect(100000 + charged(repeatX), 110000);
+
+        // Section 4: plan Y is on no fee's list, so it carries only the
+        // all-plans card fee, and a repeat sale waives it.
+        expect(
+          sale('plan-y', isFirst: true),
+          <(String, String, FeeChargeRule, int, int, int)>[
+            ('f-card', 'Card fee', FeeChargeRule.once, 20000, 0, 0),
+          ],
+        );
+        expect(
+          sale('plan-y', isFirst: false),
+          <(String, String, FeeChargeRule, int, int, int)>[
+            ('f-card', 'Card fee', FeeChargeRule.once, 0, 20000, 0),
+          ],
+        );
+
+        // Section 5: an all-plans fee reaches a plan created after the fee, here
+        // one the catalogue has never heard of.
+        expect(
+          sale('plan-z-created-later', isFirst: true).map((row) => row.$2),
+          <String>['Card fee'],
+        );
+
+        // Section 6: with the all-plans card fee deactivated, plan Y quotes no
+        // rows at all and its subtotal is the plain 50000.
+        final List<Fee> cardOff = <Fee>[
+          for (final Fee f in gateFixture)
+            f.id == 'f-card' ? f.copyWith(isActive: false) : f,
+        ];
+        final noFees = sale('plan-y', isFirst: true, fees: cardOff);
+        expect(noFees, isEmpty);
+        expect(50000 + charged(noFees), 50000);
+      },
+    );
+
     test('a catalogue with nothing for the plan quotes nothing', () {
       final FeeQuote quote = feeQuote(
         plan: _plan(),

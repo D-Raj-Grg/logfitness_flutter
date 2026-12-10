@@ -213,6 +213,7 @@ Mirrors `logfitness_saas`' fees catalogue (see its TASKS.md). Supersedes the fix
 - [x] `saleFees` / `feeQuote` mirror `sale_fees()`; renew and register screens quote from the catalogue when the org's switch is on and from the plan's joining fee when it is off. Summary lines show each fee and, on a renewal, each once-fee taken back off.
 - [x] Invoice lines and savings banner read the sale's recorded `membership_fees`, with the legacy signup columns as fallback for older sales.
 - [x] Plan form shows the plan's fees read-only once the catalogue is on; the legacy joining fee input stays while it is off.
+- [x] 2.0 parity Task 1.1: merged into the 2.0 line; `Fee` is freezed + json_serializable (`Fee.fromRow` kept as an alias of `fromJson`); `saleFees` is pinned to the backend's `sale_fees()` by the cases of `supabase/tests/fees.sql`.
 - [x] ~~Bump version, build, TestFlight.~~ Superseded 2026-12-10: no 1.6 release; the fees catalogue ships inside the single 2.0.0 release (Task 7.1). That build must still be on every LOG Fitness staff device before the cutover in `logfitness_saas/TASKS.md`.
 
 - `find.byType(FilledButton)` does not match `FilledButton.icon`, which builds a

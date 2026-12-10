@@ -2,53 +2,41 @@
 // registration or a member card. Mirrors `public.fees`
 // (`logfitness_saas/supabase/migrations/20261027100000_fee_catalogue.sql`).
 //
-// Plain class rather than freezed: it is read whole through one repository and
-// never serialised anywhere else.
-import 'package:flutter/foundation.dart';
+// Generated like every other row model (freezed + json_serializable, snake_case
+// off build.yaml). A missing column or an unknown `charge_rule` fails the
+// decode loudly rather than defaulting; `plan_ids` is `not null default '{}'`
+// in the table, so it is always present.
+import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 
-@immutable
-class Fee {
-  const Fee({
-    required this.id,
-    required this.orgId,
-    required this.name,
-    required this.chargeRule,
-    required this.amountPaisa,
-    required this.allPlans,
-    required this.planIds,
-    required this.isActive,
-    required this.sortOrder,
-  });
+part 'fee.freezed.dart';
+part 'fee.g.dart';
 
-  factory Fee.fromRow(Map<String, dynamic> row) => Fee(
-    id: row['id'] as String,
-    orgId: row['org_id'] as String,
-    name: row['name'] as String,
-    chargeRule: FeeChargeRule.fromDb(row['charge_rule'] as String),
+@freezed
+abstract class Fee with _$Fee {
+  @JsonSerializable(fieldRename: FieldRename.snake)
+  const factory Fee({
+    required String id,
+    required String orgId,
+    required String name,
+    required FeeChargeRule chargeRule,
     // Money is integer paisa end to end. Never a double, never converted here.
-    amountPaisa: (row['amount_paisa'] as num).toInt(),
-    allPlans: row['all_plans'] as bool,
-    planIds: <String>[
-      for (final Object? id in (row['plan_ids'] as List<dynamic>? ?? <dynamic>[]))
-        id as String,
-    ],
-    isActive: row['is_active'] as bool,
-    sortOrder: (row['sort_order'] as num).toInt(),
-  );
+    required int amountPaisa,
+    // On for every plan, including plans created later. `planIds` is then empty.
+    required bool allPlans,
+    required List<String> planIds,
+    required bool isActive,
+    required int sortOrder,
+  }) = _Fee;
 
-  final String id;
-  final String orgId;
-  final String name;
-  final FeeChargeRule chargeRule;
-  final int amountPaisa;
+  const Fee._();
 
-  /// On for every plan, including plans created later. [planIds] is then empty.
-  final bool allPlans;
-  final List<String> planIds;
-  final bool isActive;
-  final int sortOrder;
+  factory Fee.fromJson(Map<String, dynamic> json) => _$FeeFromJson(json);
+
+  /// One PostgREST row of `public.fees`. Same decode as [Fee.fromJson]; the
+  /// name stays because the repository and its tests already say "row".
+  factory Fee.fromRow(Map<String, dynamic> row) => Fee.fromJson(row);
 
   /// Whether this fee reaches [planId]. Mirrors `sale_fees()`:
   /// `all_plans or plan = any(plan_ids)`. Active-ness is the caller's filter.
