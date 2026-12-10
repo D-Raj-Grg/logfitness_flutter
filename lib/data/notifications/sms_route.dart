@@ -2,8 +2,9 @@
 //
 // Dart twin of three things in the console: the `SmsSendingStatus` type and the
 // rule inside `getSmsSendingStatus` (`lib/db/notifications.ts`), the
-// `SmsModemDevice` / `SmsModemStatus` shapes (`lib/db/sms-modem.ts`) and
-// `smsModemOnline` (`lib/notifications/sms-modem.ts`).
+// `SmsModemDevice` / `SmsModemStatus` shapes (`lib/db/sms-modem.ts`) and the
+// status helpers in `lib/notifications/sms-modem.ts`. Two readers: the delivery
+// log's route banner and Settings > Notifications > Sending.
 //
 // ONE ROUTE PER GYM, NO FALLBACK (migration `20261210010000_sms_single_route`).
 // `orgs.settings.sms_route` is `sim` or `gateway`; a SIM-route SMS waits for the
@@ -42,11 +43,8 @@ enum SmsRoute {
   };
 }
 
-/// The slice of an `sms_modems` row that decides "online" and "set up".
-///
-/// The console's type carries twenty more columns (signal, balance, forwarding,
-/// pacing) for the SIM Phone page, which is console-only. This build asks for
-/// the six it can act on.
+/// An `sms_modems` row, less the call-forwarding and delivery-report columns,
+/// which belong to the console's Phone page.
 @immutable
 class SmsModemStatus {
   const SmsModemStatus({
@@ -56,23 +54,59 @@ class SmsModemStatus {
     this.lastSeenAt,
     this.simState,
     this.regState,
+    this.dailyLimit = kSmsDailyLimitDefault,
+    this.balanceUssd,
+    this.fw,
+    this.csq,
+    this.operatorName,
+    this.balanceText,
+    this.balanceAt,
+    this.sentToday = 0,
+    this.sentDay,
+    this.lastError,
+    this.updatedAt,
+    this.sendGapSec = kSmsSendGapDefault,
+    this.networkPauseMin = kSmsNetworkPauseDefault,
   });
 
   factory SmsModemStatus.fromRow(Map<String, dynamic> row) {
-    final Object? seen = row['last_seen_at'];
+    DateTime? instant(String key) {
+      final Object? value = row[key];
+      return value is String ? DateTime.tryParse(value) : null;
+    }
+
+    int number(String key, int fallback) =>
+        (row[key] as num?)?.toInt() ?? fallback;
+
     return SmsModemStatus(
       deviceId: row['device_id'] as String,
       enabled: row['enabled'] == true,
       paused: row['paused'] == true,
-      lastSeenAt: seen is String ? DateTime.tryParse(seen) : null,
+      lastSeenAt: instant('last_seen_at'),
       simState: row['sim_state'] as String?,
       regState: row['reg_state'] as String?,
+      dailyLimit: number('daily_limit', kSmsDailyLimitDefault),
+      balanceUssd: row['balance_ussd'] as String?,
+      fw: row['fw'] as String?,
+      csq: (row['csq'] as num?)?.toInt(),
+      operatorName: row['operator'] as String?,
+      balanceText: row['balance_text'] as String?,
+      balanceAt: instant('balance_at'),
+      sentToday: number('sent_today', 0),
+      sentDay: row['sent_day'] as String?,
+      lastError: row['last_error'] as String?,
+      updatedAt: instant('updated_at'),
+      sendGapSec: number('send_gap_sec', kSmsSendGapDefault),
+      networkPauseMin: number('network_pause_min', kSmsNetworkPauseDefault),
     );
   }
 
   /// Columns read from `sms_modems`.
   static const String columns =
-      'device_id, enabled, paused, last_seen_at, sim_state, reg_state';
+      'device_id, enabled, paused, daily_limit, balance_ussd, last_seen_at, '
+      'fw, csq, operator, sim_state, reg_state, balance_text, balance_at, '
+      'sent_today, sent_day, last_error, updated_at, send_gap_sec, '
+      'network_pause_min';
 
   final String deviceId;
   final bool enabled;
@@ -80,7 +114,29 @@ class SmsModemStatus {
   final DateTime? lastSeenAt;
   final String? simState;
   final String? regState;
+  final int dailyLimit;
+  final String? balanceUssd;
+  final String? fw;
+
+  /// 0..31, 99 for unknown.
+  final int? csq;
+  final String? operatorName;
+  final String? balanceText;
+  final DateTime? balanceAt;
+  final int sentToday;
+
+  /// The gym's calendar day [sentToday] counts, `YYYY-MM-DD`.
+  final String? sentDay;
+  final String? lastError;
+  final DateTime? updatedAt;
+  final int sendGapSec;
+  final int networkPauseMin;
 }
+
+/// The column defaults, shown for a modem that has never reported.
+const int kSmsDailyLimitDefault = 300;
+const int kSmsSendGapDefault = 30;
+const int kSmsNetworkPauseDefault = 30;
 
 /// A device flagged as carrying a SIM, with its modem row once it has reported.
 @immutable
@@ -90,6 +146,7 @@ class SmsModemDevice {
     required this.name,
     required this.branchId,
     required this.status,
+    this.lastSeenAt,
     this.modem,
   });
 
@@ -102,12 +159,13 @@ class SmsModemDevice {
       name: (row['name'] as String?) ?? '',
       branchId: row['branch_id'] as String,
       status: (row['status'] as String?) ?? '',
+      lastSeenAt: DateTime.tryParse((row['last_seen_at'] as String?) ?? ''),
       modem: modem,
     );
   }
 
   /// Columns read from `devices`.
-  static const String columns = 'id, name, branch_id, status';
+  static const String columns = 'id, name, branch_id, status, last_seen_at';
 
   final String id;
   final String name;
@@ -116,6 +174,9 @@ class SmsModemDevice {
   /// `active` or `disabled` (`device_status`). Text here, as the console has
   /// it: the only thing asked of it is "is it active".
   final String status;
+
+  /// The board's own last check-in (door traffic), not the modem's heartbeat.
+  final DateTime? lastSeenAt;
 
   /// Null until the first heartbeat -- the `sms_modems` row does not exist
   /// before the device has reported once.
@@ -142,6 +203,53 @@ bool smsModemOnline(SmsModemStatus? modem, DateTime now) {
   if (modem.simState != 'READY') return false;
   return modem.regState == 'home' || modem.regState == 'roaming';
 }
+
+/// Why a modem is not online, in one short phrase; null when it is. The order
+/// is the console's (`smsModemOfflineReason`).
+String? smsModemOfflineReason(SmsModemStatus? modem, DateTime now) {
+  if (modem == null) return 'Never reported in';
+  if (!modem.enabled) return 'Turned off here';
+  if (modem.paused) return 'Paused on the device';
+  final DateTime? seen = modem.lastSeenAt;
+  if (seen == null) return 'Never reported in';
+  if (now.difference(seen) > kSmsModemOnlineWindow) {
+    return 'Not heard from in over 3 minutes';
+  }
+  if (modem.simState != 'READY') return 'SIM: ${modem.simState ?? 'unknown'}';
+  if (modem.regState != 'home' && modem.regState != 'roaming') {
+    return 'Network: ${modem.regState ?? 'unknown'}';
+  }
+  return null;
+}
+
+/// Online as a card shows it: the modem's rule, on an active device.
+bool smsDeviceOnline(SmsModemDevice device, DateTime now) =>
+    device.isActive && smsModemOnline(device.modem, now);
+
+/// [smsModemOfflineReason], with the disabled device first.
+String? smsDeviceOfflineReason(SmsModemDevice device, DateTime now) =>
+    device.status == 'disabled'
+    ? 'Device is disabled'
+    : smsModemOfflineReason(device.modem, now);
+
+/// CSQ 0..31 to 0..4 bars. 99 is "unknown" and draws none.
+int smsSignalBars(int? csq) {
+  if (csq == null || csq == 99 || csq < 0) return 0;
+  if (csq >= 20) return 4;
+  if (csq >= 15) return 3;
+  if (csq >= 10) return 2;
+  if (csq >= 2) return 1;
+  return 0;
+}
+
+/// dBm = -113 + 2 x csq, null when the modem does not know.
+int? smsSignalDbm(int? csq) =>
+    csq == null || csq == 99 || csq < 0 ? null : -113 + 2 * csq;
+
+/// Parts sent on the gym's current day [today] (`YYYY-MM-DD`). The counter is
+/// only rolled over by the next heartbeat, so yesterday's reads as 0.
+int smsSentTodayFor(SmsModemStatus modem, String today) =>
+    modem.sentDay == today ? modem.sentToday : 0;
 
 /// Whether any active device has a modem that is online right now.
 bool anySimOnline(List<SmsModemDevice> devices, DateTime now) => devices.any(

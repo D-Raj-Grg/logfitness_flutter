@@ -1,23 +1,155 @@
-// The SIM modems the gym has set up, and what each last reported.
+// The SIM modems the gym has set up: what each last reported, the owner's
+// settings for them and for the SMS route, and the commands sent to them.
 //
-// Mirrors `listSmsModemDevices` in `logfitness_saas/lib/db/sms-modem.ts` -- and
-// only that one export. Switching a device on, its pacing and call forwarding
-// and the commands sent to it are the console's SIM Phone page, which is not in
-// this app; what the delivery log needs is read-only: which readers carry a SIM
-// (so a "SIM" row can name the one it went out on) and whether any is online
-// (so the route banner can say the SIM is away).
+// Mirrors `logfitness_saas/lib/db/sms-modem.ts` as far as Settings >
+// Notifications > Sending needs it, plus the three `set_org_setting` keys that
+// page writes. Flagging a device as a SIM modem rekeys it and belongs to the
+// Devices screen; call forwarding stays on the console.
 //
-// Both tables are readable by any staff of the org ("staff read devices in
-// their org", "staff read sms modems in their org"), so a manager sees the same
-// list an owner does. Nothing here filters by `org_id`: RLS is the boundary.
+// Both modem tables are readable by any staff of the org, so the delivery log
+// can name a reader for a manager too. Every write here is an RPC the database
+// keeps to the owner. Nothing filters by `org_id` on the modem tables: RLS is
+// the boundary.
 //
 // A repository is the only thing that touches `supabase` (PLANNING.md §6).
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:logfitness_flutter/data/notifications/sms_route.dart';
+import 'package:logfitness_flutter/data/phone/phone_failure.dart';
 import 'package:logfitness_flutter/data/repository_guard.dart';
+import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
+
+/// `orgs.settings.sms_retry_max` and `sms_give_up_hours`, with the gym's
+/// timezone for "sent today" and "last seen".
+class SmsSendingSettings {
+  const SmsSendingSettings({
+    this.retryMax = kSmsRetryDefault,
+    this.giveUpHours = kSmsGiveUpDefault,
+    this.timezone = kDefaultTimezone,
+  });
+
+  /// Anything absent, fractional or out of bounds reads as the default, as the
+  /// console's `intSetting` has it.
+  factory SmsSendingSettings.fromRow(Map<String, dynamic>? row) {
+    final Object? bag = row?['settings'];
+    int read(String key, int min, int max, int fallback) {
+      final Object? value = bag is Map ? bag[key] : null;
+      if (value is! num || value != value.roundToDouble()) return fallback;
+      return value >= min && value <= max ? value.toInt() : fallback;
+    }
+
+    final Object? timezone = row?['timezone'];
+    return SmsSendingSettings(
+      retryMax: read('sms_retry_max', 1, kSmsRetryMax, kSmsRetryDefault),
+      giveUpHours: read(
+        'sms_give_up_hours',
+        1,
+        kSmsGiveUpMax,
+        kSmsGiveUpDefault,
+      ),
+      timezone: timezone is String ? timezone : kDefaultTimezone,
+    );
+  }
+
+  final int retryMax;
+  final int giveUpHours;
+  final String timezone;
+}
+
+const int kSmsRetryDefault = 4;
+const int kSmsRetryMax = 10;
+const int kSmsGiveUpDefault = 24;
+const int kSmsGiveUpMax = 72;
+
+/// The four commands this app queues.
+enum DeviceCommandKind {
+  checkBalance('check_balance', 'Check balance'),
+  testSms('test_sms', 'Test SMS'),
+  restartSim('restart_sim', 'Restart SIM'),
+  restartDevice('restart_device', 'Restart device');
+
+  const DeviceCommandKind(this.wire, this.label);
+
+  final String wire;
+  final String label;
+}
+
+enum DeviceCommandStatus {
+  queued('Waiting for the device'),
+  picked('Device is on it'),
+  done('Done'),
+  failed('Failed'),
+  expired('Expired (device never picked it up)');
+
+  const DeviceCommandStatus(this.label);
+
+  final String label;
+
+  bool get finished => this == done || this == failed || this == expired;
+}
+
+/// A queued command is only marked expired lazily by the database, so the
+/// rule is applied on read too.
+const Duration kDeviceCommandExpiry = Duration(minutes: 10);
+
+/// One `device_commands` row.
+class DeviceCommand {
+  const DeviceCommand({
+    required this.id,
+    required this.kind,
+    required this.status,
+    this.result,
+    this.createdAt,
+  });
+
+  factory DeviceCommand.fromRow(
+    Map<String, dynamic> row, {
+    required DeviceCommandKind kind,
+    required DateTime now,
+  }) {
+    final DateTime? created = DateTime.tryParse(
+      (row['created_at'] as String?) ?? '',
+    );
+    DeviceCommandStatus status =
+        DeviceCommandStatus.values.asNameMap()[row['status']] ??
+        DeviceCommandStatus.queued;
+    if (status == DeviceCommandStatus.queued &&
+        created != null &&
+        now.difference(created) > kDeviceCommandExpiry) {
+      status = DeviceCommandStatus.expired;
+    }
+    return DeviceCommand(
+      id: row['id'] as String,
+      kind: kind,
+      status: status,
+      result: row['result'] as String?,
+      createdAt: created,
+    );
+  }
+
+  static const String columns =
+      'id, command, status, result, created_at, picked_at, done_at';
+
+  final String id;
+  final DeviceCommandKind kind;
+  final DeviceCommandStatus status;
+  final String? result;
+  final DateTime? createdAt;
+}
+
+/// Whether a write could have happened despite [failure]. A database answer
+/// means it did not; a lost connection, a gateway's 5xx or an unreadable reply
+/// says nothing either way.
+bool smsWriteMayHaveRun(AppFailure failure) {
+  if (failure.kind == FailureKind.offline) return true;
+  if (failure.cause is PostgrestException) {
+    return RegExp(r'^5\d\d$').hasMatch(failure.code ?? '');
+  }
+  return failure.kind == FailureKind.unknown;
+}
 
 class SmsModemRepository {
   const SmsModemRepository(this._client);
@@ -54,6 +186,106 @@ class SmsModemRepository {
                 SmsModemDevice.fromRow(row, modem: byDevice[row['id']]),
           )
           .toList(growable: false);
+    });
+  }
+
+  /// The retry policy and timezone of [orgId].
+  Future<SmsSendingSettings> sendingSettings(String orgId) {
+    return guardFailures(() async {
+      final Map<String, dynamic>? row = await _client
+          .from('orgs')
+          .select('settings, timezone')
+          .eq('id', orgId)
+          .maybeSingle();
+      return SmsSendingSettings.fromRow(row);
+    });
+  }
+
+  Future<void> setSmsRoute(SmsRoute route) =>
+      _setOrgSetting('sms_route', route.name);
+
+  Future<void> setSmsRetryMax(int tries) =>
+      _setOrgSetting('sms_retry_max', tries);
+
+  Future<void> setSmsGiveUpHours(int hours) =>
+      _setOrgSetting('sms_give_up_hours', hours);
+
+  /// Owner only, one atomic merge of one key.
+  Future<void> _setOrgSetting(String key, Object value) {
+    return guardPhoneRpc(() async {
+      await _client.rpc<Object?>(
+        'set_org_setting',
+        params: <String, dynamic>{'_key': key, '_value': value},
+      );
+    });
+  }
+
+  /// Only what is given is written: the RPC keeps the stored value for an
+  /// omitted argument, and an empty [balanceUssd] clears the code. The two
+  /// fallback arguments the function still declares are never sent.
+  Future<void> updateSmsModemSettings(
+    String deviceId, {
+    bool? enabled,
+    int? dailyLimit,
+    String? balanceUssd,
+    int? sendGapSec,
+    int? networkPauseMin,
+  }) {
+    return guardPhoneRpc(() async {
+      await _client.rpc<Object?>(
+        'update_sms_modem_settings',
+        params: rpcParams(<String, dynamic>{
+          'p_device_id': deviceId,
+          'p_enabled': enabled,
+          'p_daily_limit': dailyLimit,
+          'p_balance_ussd': balanceUssd,
+          'p_send_gap_sec': sendGapSec,
+          'p_network_pause_min': networkPauseMin,
+        }),
+      );
+    });
+  }
+
+  /// Queues a command; the device pulls it on its next heartbeat. [to] and
+  /// [body] are for [DeviceCommandKind.testSms] only.
+  Future<DeviceCommand> queueDeviceCommand(
+    String deviceId,
+    DeviceCommandKind kind, {
+    String? to,
+    String? body,
+  }) {
+    return guardPhoneRpc(() async {
+      final Map<String, dynamic> row = await _client.rpc<Map<String, dynamic>>(
+        'queue_device_command',
+        params: <String, dynamic>{
+          'p_device_id': deviceId,
+          'p_command': kind.wire,
+          'p_args': <String, dynamic>{
+            if (kind == DeviceCommandKind.testSms) ...<String, dynamic>{
+              'to': (to ?? '').replaceAll(RegExp(r'[\s-]'), ''),
+              'body': (body ?? '').trim(),
+            },
+          },
+        },
+      );
+      return DeviceCommand.fromRow(row, kind: kind, now: DateTime.now());
+    });
+  }
+
+  /// One command's progress, or null when the row cannot be seen.
+  Future<DeviceCommand?> readDeviceCommand(
+    String commandId,
+    DeviceCommandKind kind,
+  ) {
+    return guardFailures(() async {
+      final Map<String, dynamic>? row = await _client
+          .from('device_commands')
+          .select(DeviceCommand.columns)
+          .eq('id', commandId)
+          .maybeSingle();
+      return row == null
+          ? null
+          : DeviceCommand.fromRow(row, kind: kind, now: DateTime.now());
     });
   }
 }
