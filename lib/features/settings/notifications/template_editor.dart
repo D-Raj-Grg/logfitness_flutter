@@ -110,7 +110,26 @@ const Map<NotificationEvent, List<String>> kTemplateVariables =
         'due_amount',
         'payment_line',
       ],
+      // The three "Invite to the app" wordings -- page (`app_link`), iPhone,
+      // Android -- share one list upstream (`INVITE_VARIABLES`). Each must keep
+      // `{{pin}}`, which the database enforces; `login_id` is the card number,
+      // else the phone. `pin_reset` has no entry: it is not a template, the
+      // database writes its body.
+      NotificationEvent.appInvite: _kInviteVariables,
+      NotificationEvent.appInviteIos: _kInviteVariables,
+      NotificationEvent.appInviteAndroid: _kInviteVariables,
     };
+
+const List<String> _kInviteVariables = <String>[
+  'first_name',
+  'member_name',
+  'gym_name',
+  'login_id',
+  'pin',
+  'app_link',
+  'ios_link',
+  'android_link',
+];
 
 /// What the rough preview substitutes. `SAMPLE` upstream, verbatim.
 const Map<String, String> kTemplateSampleValues = <String, String>{
@@ -129,6 +148,13 @@ const Map<String, String> kTemplateSampleValues = <String, String>{
   'paid_on': '20 Sep 2026',
   'period': 'from 20 Sep 2026 to 20 Oct 2026',
   'payment_line': 'Received Rs 2,500, thank you.',
+  // The invite wordings. `pin` is a fixed sample, never a real PIN.
+  'first_name': 'Ram',
+  'login_id': '0042',
+  'pin': '123456',
+  'app_link': 'https://lordofgyms.com/app',
+  'ios_link': 'https://apps.apple.com/app/id6832487768',
+  'android_link': 'https://example.com/log-fitness.apk',
 };
 
 final RegExp _placeholder = RegExp(r'\{\{([a-z_]+)\}\}');

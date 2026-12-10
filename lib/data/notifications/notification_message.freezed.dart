@@ -21,9 +21,12 @@ mixin _$NotificationMessage {
  String? get branchId; String? get memberId; String? get staffId; String? get visitorId;/// The broadcast this row belongs to, or null for everything else --
 /// including an announcement *test*, which is a real outbox row that
 /// belongs to no announcement because nothing has been announced yet.
- String? get announcementId; NotificationChannel get channel; NotificationEvent get event;/// Resolved at send time from the org's active gateway, so a row that has
-/// not gone out yet carries none.
- NotificationProviderKind? get provider; String get toAddress; String? get subject; String get body; NotificationStatus get status; int get attempts; DateTime get scheduledFor; DateTime get nextAttemptAt; int? get providerStatus; String? get providerMessageId; String? get lastError; DateTime? get sentAt; String get dedupeKey;/// The staff member who pressed Send. Null for anything a nightly sweep
+ String? get announcementId; NotificationChannel get channel;/// A reason this build was not taught reads as `unknown` rather than
+/// failing the row -- and with it the whole page of the log it is on.
+@JsonKey(unknownEnumValue: NotificationEvent.unknown) NotificationEvent get event;/// Resolved at send time from the org's active gateway, so a row that has
+/// not gone out yet carries none. A gateway this build was not taught reads
+/// as `unknown`; null still means "not resolved yet", and stays distinct.
+@JsonKey(unknownEnumValue: NotificationProviderKind.unknown) NotificationProviderKind? get provider; String get toAddress; String? get subject; String get body; NotificationStatus get status; int get attempts; DateTime get scheduledFor; DateTime get nextAttemptAt; int? get providerStatus; String? get providerMessageId; String? get lastError; DateTime? get sentAt; String get dedupeKey;/// The staff member who pressed Send. Null for anything a nightly sweep
 /// raised, which is how the log tells the two apart.
  String? get createdBy; DateTime get createdAt; DateTime get updatedAt;
 /// Create a copy of NotificationMessage
@@ -58,7 +61,7 @@ abstract mixin class $NotificationMessageCopyWith<$Res>  {
   factory $NotificationMessageCopyWith(NotificationMessage value, $Res Function(NotificationMessage) _then) = _$NotificationMessageCopyWithImpl;
 @useResult
 $Res call({
- String id, String orgId, String? branchId, String? memberId, String? staffId, String? visitorId, String? announcementId, NotificationChannel channel, NotificationEvent event, NotificationProviderKind? provider, String toAddress, String? subject, String body, NotificationStatus status, int attempts, DateTime scheduledFor, DateTime nextAttemptAt, int? providerStatus, String? providerMessageId, String? lastError, DateTime? sentAt, String dedupeKey, String? createdBy, DateTime createdAt, DateTime updatedAt
+ String id, String orgId, String? branchId, String? memberId, String? staffId, String? visitorId, String? announcementId, NotificationChannel channel,@JsonKey(unknownEnumValue: NotificationEvent.unknown) NotificationEvent event,@JsonKey(unknownEnumValue: NotificationProviderKind.unknown) NotificationProviderKind? provider, String toAddress, String? subject, String body, NotificationStatus status, int attempts, DateTime scheduledFor, DateTime nextAttemptAt, int? providerStatus, String? providerMessageId, String? lastError, DateTime? sentAt, String dedupeKey, String? createdBy, DateTime createdAt, DateTime updatedAt
 });
 
 
@@ -187,7 +190,7 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String orgId,  String? branchId,  String? memberId,  String? staffId,  String? visitorId,  String? announcementId,  NotificationChannel channel,  NotificationEvent event,  NotificationProviderKind? provider,  String toAddress,  String? subject,  String body,  NotificationStatus status,  int attempts,  DateTime scheduledFor,  DateTime nextAttemptAt,  int? providerStatus,  String? providerMessageId,  String? lastError,  DateTime? sentAt,  String dedupeKey,  String? createdBy,  DateTime createdAt,  DateTime updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String orgId,  String? branchId,  String? memberId,  String? staffId,  String? visitorId,  String? announcementId,  NotificationChannel channel, @JsonKey(unknownEnumValue: NotificationEvent.unknown)  NotificationEvent event, @JsonKey(unknownEnumValue: NotificationProviderKind.unknown)  NotificationProviderKind? provider,  String toAddress,  String? subject,  String body,  NotificationStatus status,  int attempts,  DateTime scheduledFor,  DateTime nextAttemptAt,  int? providerStatus,  String? providerMessageId,  String? lastError,  DateTime? sentAt,  String dedupeKey,  String? createdBy,  DateTime createdAt,  DateTime updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _NotificationMessage() when $default != null:
 return $default(_that.id,_that.orgId,_that.branchId,_that.memberId,_that.staffId,_that.visitorId,_that.announcementId,_that.channel,_that.event,_that.provider,_that.toAddress,_that.subject,_that.body,_that.status,_that.attempts,_that.scheduledFor,_that.nextAttemptAt,_that.providerStatus,_that.providerMessageId,_that.lastError,_that.sentAt,_that.dedupeKey,_that.createdBy,_that.createdAt,_that.updatedAt);case _:
@@ -208,7 +211,7 @@ return $default(_that.id,_that.orgId,_that.branchId,_that.memberId,_that.staffId
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String orgId,  String? branchId,  String? memberId,  String? staffId,  String? visitorId,  String? announcementId,  NotificationChannel channel,  NotificationEvent event,  NotificationProviderKind? provider,  String toAddress,  String? subject,  String body,  NotificationStatus status,  int attempts,  DateTime scheduledFor,  DateTime nextAttemptAt,  int? providerStatus,  String? providerMessageId,  String? lastError,  DateTime? sentAt,  String dedupeKey,  String? createdBy,  DateTime createdAt,  DateTime updatedAt)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String orgId,  String? branchId,  String? memberId,  String? staffId,  String? visitorId,  String? announcementId,  NotificationChannel channel, @JsonKey(unknownEnumValue: NotificationEvent.unknown)  NotificationEvent event, @JsonKey(unknownEnumValue: NotificationProviderKind.unknown)  NotificationProviderKind? provider,  String toAddress,  String? subject,  String body,  NotificationStatus status,  int attempts,  DateTime scheduledFor,  DateTime nextAttemptAt,  int? providerStatus,  String? providerMessageId,  String? lastError,  DateTime? sentAt,  String dedupeKey,  String? createdBy,  DateTime createdAt,  DateTime updatedAt)  $default,) {final _that = this;
 switch (_that) {
 case _NotificationMessage():
 return $default(_that.id,_that.orgId,_that.branchId,_that.memberId,_that.staffId,_that.visitorId,_that.announcementId,_that.channel,_that.event,_that.provider,_that.toAddress,_that.subject,_that.body,_that.status,_that.attempts,_that.scheduledFor,_that.nextAttemptAt,_that.providerStatus,_that.providerMessageId,_that.lastError,_that.sentAt,_that.dedupeKey,_that.createdBy,_that.createdAt,_that.updatedAt);case _:
@@ -228,7 +231,7 @@ return $default(_that.id,_that.orgId,_that.branchId,_that.memberId,_that.staffId
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String orgId,  String? branchId,  String? memberId,  String? staffId,  String? visitorId,  String? announcementId,  NotificationChannel channel,  NotificationEvent event,  NotificationProviderKind? provider,  String toAddress,  String? subject,  String body,  NotificationStatus status,  int attempts,  DateTime scheduledFor,  DateTime nextAttemptAt,  int? providerStatus,  String? providerMessageId,  String? lastError,  DateTime? sentAt,  String dedupeKey,  String? createdBy,  DateTime createdAt,  DateTime updatedAt)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String orgId,  String? branchId,  String? memberId,  String? staffId,  String? visitorId,  String? announcementId,  NotificationChannel channel, @JsonKey(unknownEnumValue: NotificationEvent.unknown)  NotificationEvent event, @JsonKey(unknownEnumValue: NotificationProviderKind.unknown)  NotificationProviderKind? provider,  String toAddress,  String? subject,  String body,  NotificationStatus status,  int attempts,  DateTime scheduledFor,  DateTime nextAttemptAt,  int? providerStatus,  String? providerMessageId,  String? lastError,  DateTime? sentAt,  String dedupeKey,  String? createdBy,  DateTime createdAt,  DateTime updatedAt)?  $default,) {final _that = this;
 switch (_that) {
 case _NotificationMessage() when $default != null:
 return $default(_that.id,_that.orgId,_that.branchId,_that.memberId,_that.staffId,_that.visitorId,_that.announcementId,_that.channel,_that.event,_that.provider,_that.toAddress,_that.subject,_that.body,_that.status,_that.attempts,_that.scheduledFor,_that.nextAttemptAt,_that.providerStatus,_that.providerMessageId,_that.lastError,_that.sentAt,_that.dedupeKey,_that.createdBy,_that.createdAt,_that.updatedAt);case _:
@@ -243,7 +246,7 @@ return $default(_that.id,_that.orgId,_that.branchId,_that.memberId,_that.staffId
 
 @JsonSerializable(fieldRename: FieldRename.snake)
 class _NotificationMessage extends NotificationMessage {
-  const _NotificationMessage({required this.id, required this.orgId, this.branchId, this.memberId, this.staffId, this.visitorId, this.announcementId, required this.channel, required this.event, this.provider, required this.toAddress, this.subject, required this.body, required this.status, required this.attempts, required this.scheduledFor, required this.nextAttemptAt, this.providerStatus, this.providerMessageId, this.lastError, this.sentAt, required this.dedupeKey, this.createdBy, required this.createdAt, required this.updatedAt}): super._();
+  const _NotificationMessage({required this.id, required this.orgId, this.branchId, this.memberId, this.staffId, this.visitorId, this.announcementId, required this.channel, @JsonKey(unknownEnumValue: NotificationEvent.unknown) required this.event, @JsonKey(unknownEnumValue: NotificationProviderKind.unknown) this.provider, required this.toAddress, this.subject, required this.body, required this.status, required this.attempts, required this.scheduledFor, required this.nextAttemptAt, this.providerStatus, this.providerMessageId, this.lastError, this.sentAt, required this.dedupeKey, this.createdBy, required this.createdAt, required this.updatedAt}): super._();
   factory _NotificationMessage.fromJson(Map<String, dynamic> json) => _$NotificationMessageFromJson(json);
 
 @override final  String id;
@@ -260,10 +263,13 @@ class _NotificationMessage extends NotificationMessage {
 /// belongs to no announcement because nothing has been announced yet.
 @override final  String? announcementId;
 @override final  NotificationChannel channel;
-@override final  NotificationEvent event;
+/// A reason this build was not taught reads as `unknown` rather than
+/// failing the row -- and with it the whole page of the log it is on.
+@override@JsonKey(unknownEnumValue: NotificationEvent.unknown) final  NotificationEvent event;
 /// Resolved at send time from the org's active gateway, so a row that has
-/// not gone out yet carries none.
-@override final  NotificationProviderKind? provider;
+/// not gone out yet carries none. A gateway this build was not taught reads
+/// as `unknown`; null still means "not resolved yet", and stays distinct.
+@override@JsonKey(unknownEnumValue: NotificationProviderKind.unknown) final  NotificationProviderKind? provider;
 @override final  String toAddress;
 @override final  String? subject;
 @override final  String body;
@@ -315,7 +321,7 @@ abstract mixin class _$NotificationMessageCopyWith<$Res> implements $Notificatio
   factory _$NotificationMessageCopyWith(_NotificationMessage value, $Res Function(_NotificationMessage) _then) = __$NotificationMessageCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String orgId, String? branchId, String? memberId, String? staffId, String? visitorId, String? announcementId, NotificationChannel channel, NotificationEvent event, NotificationProviderKind? provider, String toAddress, String? subject, String body, NotificationStatus status, int attempts, DateTime scheduledFor, DateTime nextAttemptAt, int? providerStatus, String? providerMessageId, String? lastError, DateTime? sentAt, String dedupeKey, String? createdBy, DateTime createdAt, DateTime updatedAt
+ String id, String orgId, String? branchId, String? memberId, String? staffId, String? visitorId, String? announcementId, NotificationChannel channel,@JsonKey(unknownEnumValue: NotificationEvent.unknown) NotificationEvent event,@JsonKey(unknownEnumValue: NotificationProviderKind.unknown) NotificationProviderKind? provider, String toAddress, String? subject, String body, NotificationStatus status, int attempts, DateTime scheduledFor, DateTime nextAttemptAt, int? providerStatus, String? providerMessageId, String? lastError, DateTime? sentAt, String dedupeKey, String? createdBy, DateTime createdAt, DateTime updatedAt
 });
 
 

@@ -174,6 +174,85 @@ void main() {
     }
   });
 
+  group('the app invite wordings', () {
+    // The console lists the three in its editable events, so the owner can
+    // reword them from either place. `pin_reset` is not here: the database
+    // writes its body, there is nothing to edit.
+    const List<NotificationEvent> invites = <NotificationEvent>[
+      NotificationEvent.appInvite,
+      NotificationEvent.appInviteIos,
+      NotificationEvent.appInviteAndroid,
+    ];
+
+    // `INVITE_VARIABLES` in components/notifications/template-editor.tsx.
+    const List<String> consoleInviteVariables = <String>[
+      'first_name',
+      'member_name',
+      'gym_name',
+      'login_id',
+      'pin',
+      'app_link',
+      'ios_link',
+      'android_link',
+    ];
+
+    test('each lists the console\'s placeholders, {{pin}} among them', () {
+      for (final NotificationEvent event in invites) {
+        expect(
+          kTemplateVariables[event],
+          consoleInviteVariables,
+          reason: event.wire,
+        );
+      }
+    });
+
+    test('pin_reset and unknown have no wording to edit', () {
+      expect(kTemplateVariables[NotificationEvent.pinReset], isNull);
+      expect(kTemplateVariables[NotificationEvent.unknown], isNull);
+    });
+
+    testWidgets('each gets an editor with its placeholder chips', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, _FakeRepository());
+
+      for (final NotificationEvent event in invites) {
+        expect(
+          find.byKey(ValueKey<String>('template-body-${event.wire}')),
+          findsOne,
+          reason: '${event.wire} has no editor',
+        );
+        expect(
+          find.byKey(ValueKey<String>('template-var-${event.wire}-pin')),
+          findsOne,
+          reason: '${event.wire} does not offer {{pin}}',
+        );
+      }
+      expect(
+        find.byKey(const ValueKey<String>('template-body-pin_reset')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('template-body-unknown')),
+        findsNothing,
+      );
+    });
+
+    test(
+      'the preview fills the invite placeholders from the console\'s samples',
+      () {
+        expect(
+          previewTemplateBody(
+            'Hi {{first_name}}, get {{gym_name}}: {{ios_link}} '
+            'Sign in with {{login_id}} and PIN {{pin}}.',
+          ),
+          'Hi Ram, get Lord of Gyms: https://apps.apple.com/app/id6832487768 '
+          'Sign in with 0042 and PIN 123456.',
+        );
+      },
+    );
+  });
+
   test('every editable event names the placeholders it can fill', () {
     // An event on the screen with no variable list offers the owner nothing
     // to insert, which reads as "this wording takes no details" rather than

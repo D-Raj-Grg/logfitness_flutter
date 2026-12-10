@@ -10,7 +10,11 @@ _NotificationRule _$NotificationRuleFromJson(Map<String, dynamic> json) =>
     _NotificationRule(
       id: json['id'] as String,
       orgId: json['org_id'] as String,
-      event: $enumDecode(_$NotificationEventEnumMap, json['event']),
+      event: $enumDecode(
+        _$NotificationEventEnumMap,
+        json['event'],
+        unknownValue: NotificationEvent.unknown,
+      ),
       channel: $enumDecode(_$NotificationChannelEnumMap, json['channel']),
       enabled: json['enabled'] as bool,
       offsetDays: (json['offset_days'] as num).toInt(),
@@ -50,6 +54,11 @@ const _$NotificationEventEnumMap = {
   NotificationEvent.paymentReceived: 'payment_received',
   NotificationEvent.duesCleared: 'dues_cleared',
   NotificationEvent.membershipRenewed: 'membership_renewed',
+  NotificationEvent.pinReset: 'pin_reset',
+  NotificationEvent.appInvite: 'app_invite',
+  NotificationEvent.appInviteIos: 'app_invite_ios',
+  NotificationEvent.appInviteAndroid: 'app_invite_android',
+  NotificationEvent.unknown: 'unknown',
 };
 
 const _$NotificationChannelEnumMap = {

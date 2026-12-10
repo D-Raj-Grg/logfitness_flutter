@@ -646,6 +646,25 @@ Shipped by sub-projects C, D and E; ticked 2026-09-11 against the code.
       for it, stays thumb-reachable, costs ~64px of list height permanently).
       The docked bar is the one to try first. Needs a decision, not a default.
 
+## 2.0 parity programme (decided 2026-12-10)
+
+Plan: `docs/superpowers/plans/2026-12-10-gym-tross-parity.md`. One release,
+version 2.0.0, at the very end (Task 7.1); every earlier task is commit-only.
+Work is on branch `feat/v2`.
+
+- [x] **0.1 New notification enum values + tolerant decoding.** `pin_reset`,
+      `app_invite`, `app_invite_ios`, `app_invite_android` added to
+      `NotificationEvent` and `device_sim` to `NotificationProviderKind`; both
+      enums gain a read-only `unknown`, and every notification model field
+      decodes an unrecognised value to it (`@JsonKey(unknownEnumValue: …)`), so
+      the delivery log renders the row as "Other" instead of "Something went
+      wrong". `unknown.toDb()` throws; the filter sheet, template list and rule
+      list leave it out. Production already held 126 `device_sim`, 69
+      `app_invite`, 1 `app_invite_android` and 1 `pin_reset` rows, so the log
+      was unreadable for any owner whose gym had sent one. The three invite
+      wordings join `kEditableTemplateEvents`, as in the console. PLANNING.md
+      §3/§5 record the exception to "unknown fails loudly".
+
 ## Open questions
 
 - [ ] Nepali-language UI at launch, or English-only? (bites harder on the member shell)

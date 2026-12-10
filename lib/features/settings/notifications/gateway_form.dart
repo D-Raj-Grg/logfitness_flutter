@@ -60,6 +60,13 @@ class GatewayChoice {
 /// pipeline can be exercised with no gateway account, and it is what the sender
 /// falls back to; offering it here would let an owner switch messages off in a
 /// way that looks exactly like switching them on.
+///
+/// **`device_sim` and `unknown` are absent too.** The first is a gym's own
+/// phone sending through its SIM, set up from the console rather than a gateway
+/// account an owner can create here; the second is this build's stand-in for a
+/// gateway a newer server names, and `toDb()` refuses to send it. The absence
+/// is structural -- the picker iterates this map, never
+/// `NotificationProviderKind.values` -- and `gateway_choices_test.dart` pins it.
 const Map<NotificationChannel, List<GatewayChoice>>
 kGatewayChoices = <NotificationChannel, List<GatewayChoice>>{
   NotificationChannel.sms: <GatewayChoice>[

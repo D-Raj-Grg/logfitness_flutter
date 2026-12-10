@@ -17,6 +17,7 @@ abstract class NotificationRule with _$NotificationRule {
   const factory NotificationRule({
     required String id,
     required String orgId,
+    @JsonKey(unknownEnumValue: NotificationEvent.unknown)
     required NotificationEvent event,
     required NotificationChannel channel,
     required bool enabled,

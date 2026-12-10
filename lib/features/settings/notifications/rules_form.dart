@@ -48,6 +48,7 @@ String notificationRuleTitle(NotificationRule rule) => switch (rule.event) {
   NotificationEvent.duesCleared => 'When a member has nothing left outstanding',
   NotificationEvent.membershipRenewed =>
     'When an existing member buys another plan; replaces the payment receipt for that sale',
+  NotificationEvent.unknown => 'Other',
   _ => rule.event.wire.replaceAll('_', ' '),
 };
 
@@ -112,9 +113,20 @@ class RulesForm extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ThemeData theme = Theme.of(context);
-    final AsyncValue<List<NotificationRule>> rules = ref.watch(
-      notificationRulesProvider,
-    );
+    // The console lists only the reminders it has words for. A rule for an
+    // event this build cannot name would read "Other" with a checkbox and a
+    // Save button, which is an invitation to switch on something nobody can
+    // explain -- so it is dropped here, before the empty-state check as well.
+    final AsyncValue<List<NotificationRule>> rules = ref
+        .watch(notificationRulesProvider)
+        .whenData(
+          (List<NotificationRule> rows) => rows
+              .where(
+                (NotificationRule rule) =>
+                    rule.event != NotificationEvent.unknown,
+              )
+              .toList(growable: false),
+        );
 
     return Card(
       child: Padding(

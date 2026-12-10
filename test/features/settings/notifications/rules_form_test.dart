@@ -163,6 +163,36 @@ void main() {
     });
   });
 
+  test('a rule for an event this build cannot name reads Other', () {
+    expect(
+      notificationRuleTitle(_rule(event: NotificationEvent.unknown)),
+      'Other',
+    );
+  });
+
+  testWidgets('a rule this build cannot describe is not offered for editing', (
+    WidgetTester tester,
+  ) async {
+    // The console lists only the reminders it has words for. A row that reads
+    // "Other" with a checkbox and a Save button would let an owner switch on
+    // something nobody can tell them the meaning of.
+    final _FakeRepository repository = _FakeRepository(<NotificationRule>[
+      _rule(id: 'rule-known'),
+      _rule(id: 'rule-new', event: NotificationEvent.unknown),
+    ]);
+    await _pump(tester, repository);
+
+    expect(
+      find.byKey(const ValueKey<String>('rule-save-rule-known')),
+      findsOne,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('rule-save-rule-new')),
+      findsNothing,
+    );
+    expect(find.text('Other'), findsNothing);
+  });
+
   testWidgets('the visitor welcome offers no hour', (
     WidgetTester tester,
   ) async {

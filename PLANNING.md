@@ -79,7 +79,8 @@ reason. The app exposes no path that deletes or edits a financial row.
 
 **Generated types.** Model classes are produced from the schema and regenerated whenever a
 migration lands upstream. Dart enums mirror the Postgres enums value-for-value; an unknown
-value must fail loudly rather than silently fall through to a default.
+value must fail loudly rather than silently fall through to a default. **One exception
+(owner-approved 2026-12-10): `NotificationEvent` and `NotificationProviderKind`** — see §5.
 
 **Role shell.** `go_router`'s redirect reads the `role` claim and routes to the member shell or
 the staff shell. This is navigation, not authorization — the database decides what the session
@@ -132,9 +133,12 @@ notification_channel   sms | viber | email
 notification_event     renewal_reminder | dues_reminder | birthday_greeting |
                        staff_invite | test_message | custom_message |
                        visitor_welcome | visitor_follow_up | announcement |
-                       member_welcome | payment_received | dues_cleared
+                       member_welcome | payment_received | dues_cleared |
+                       membership_renewed | pin_reset | app_invite |
+                       app_invite_ios | app_invite_android
 notification_provider  sparrow_sms | aakash_sms | smspasal_sms |
-                       viber_business | resend_email | custom_http | log_only
+                       viber_business | resend_email | custom_http | log_only |
+                       device_sim
 notification_status    queued | sending | sent | failed | cancelled | skipped
 announcement_audience  members | visitors | both
 announcement_status    scheduled | sending | cancelled
@@ -150,6 +154,19 @@ from the outbox. It is mirrored as `AnnouncementState` in
 Postgres enum and the `notification_providers` table share a name and Dart
 cannot. `fromDb` throws on an unknown value **by design**, so adding a value to
 any of these four upstream needs a client release before anything can emit it.
+
+**The exception to "fail loudly" (owner-approved 2026-12-10).** `NotificationEvent`
+and `NotificationProviderKind` — and only those two — carry an `unknown` member
+and decode anything they do not recognise to it (`@JsonKey(unknownEnumValue: …)`
+on every model field, `fromDb` returns it). The delivery log is read to find out
+what happened, and it must not die because the server learned a new kind of
+message: production wrote `pin_reset`, `app_invite*` and `device_sim` rows before
+any build knew them, and the strict decoder turned each into "Something went
+wrong" for the whole log. The log row reads **"Other"**. `unknown` is read-only:
+`toDb()` throws `StateError` (it is never sent to the server), and every picker,
+filter and template/rule list uses `NotificationEvent.selectable`, which leaves
+it out. Every other enum keeps failing loudly. Adding a real value is still the
+right response; `unknown` only stops the log dying in the meantime.
 
 **RPC surface — call these, do not reimplement:**
 

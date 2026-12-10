@@ -45,6 +45,13 @@ String notificationEventLabel(NotificationEvent event) => switch (event) {
   NotificationEvent.paymentReceived => 'Payment receipt',
   NotificationEvent.duesCleared => 'Balance cleared',
   NotificationEvent.membershipRenewed => 'Membership renewed',
+  // Written by the server, not sent from a screen. The console's own words.
+  NotificationEvent.pinReset => 'App PIN reset',
+  NotificationEvent.appInvite => 'App invite',
+  NotificationEvent.appInviteIos => 'App invite — iPhone link',
+  NotificationEvent.appInviteAndroid => 'App invite — Android link',
+  // A reason a newer server knows and this build does not. Not in the console.
+  NotificationEvent.unknown => 'Other',
 };
 
 /// The short form, for a row where the recipient and the time follow it.
@@ -62,6 +69,12 @@ String notificationEventShort(NotificationEvent event) => switch (event) {
   NotificationEvent.paymentReceived => 'Receipt',
   NotificationEvent.duesCleared => 'Settled',
   NotificationEvent.membershipRenewed => 'Renewed',
+  // The console's table uses the same sentence for these as its filter does.
+  NotificationEvent.pinReset => 'App PIN reset',
+  NotificationEvent.appInvite => 'App invite',
+  NotificationEvent.appInviteIos => 'App invite — iPhone link',
+  NotificationEvent.appInviteAndroid => 'App invite — Android link',
+  NotificationEvent.unknown => 'Other',
 };
 
 String notificationChannelLabel(NotificationChannel channel) =>
@@ -81,13 +94,17 @@ String notificationGatewayLabel(NotificationProviderKind provider) =>
       NotificationProviderKind.resendEmail => 'Resend',
       NotificationProviderKind.customHttp => 'Another gateway',
       NotificationProviderKind.logOnly => 'Log only',
+      NotificationProviderKind.deviceSim => 'SIM (on device)',
+      // A gateway a newer server names and this build does not.
+      NotificationProviderKind.unknown => 'Other',
     };
 
 /// What the desk may send to a member by hand.
 ///
 /// `staff_invite` and `test_message` are absent and the database refuses them
 /// too: one is not addressed to a member and the other is an owner's gateway
-/// check.
+/// check. So are `pin_reset` and the three app invites, which the server raises
+/// itself (a PIN is made as part of sending them), and `unknown`.
 const List<NotificationEvent> kManualMemberEvents = <NotificationEvent>[
   NotificationEvent.duesReminder,
   NotificationEvent.renewalReminder,
@@ -113,6 +130,11 @@ const List<NotificationEvent> kManualVisitorEvents = <NotificationEvent>[
 /// and `send_visitor_notification` both refuse the event -- and its wording is
 /// typed into the composer for that one send rather than saved as a template
 /// somebody edits once and forgets.
+///
+/// The three app invites are here because the console's `EDITABLE_EVENTS`
+/// lists them (`app/(app)/settings/notifications/page.tsx`); each wording has
+/// to keep `{{pin}}`, which the database enforces. `pin_reset` is not: it is
+/// not a template, the database writes its body. `unknown` never is.
 const List<NotificationEvent> kEditableTemplateEvents = <NotificationEvent>[
   NotificationEvent.renewalReminder,
   NotificationEvent.duesReminder,
@@ -123,6 +145,9 @@ const List<NotificationEvent> kEditableTemplateEvents = <NotificationEvent>[
   NotificationEvent.paymentReceived,
   NotificationEvent.duesCleared,
   NotificationEvent.membershipRenewed,
+  NotificationEvent.appInvite,
+  NotificationEvent.appInviteIos,
+  NotificationEvent.appInviteAndroid,
 ];
 
 /// The picker's wording for a manual send to a member. `custom_message` reads

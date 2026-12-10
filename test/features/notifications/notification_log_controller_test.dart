@@ -16,12 +16,15 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 NotificationMessage notificationRow(
   String id, {
   NotificationStatus status = NotificationStatus.sent,
+  NotificationEvent event = NotificationEvent.renewalReminder,
+  NotificationProviderKind? provider,
 }) => NotificationMessage(
   id: id,
   orgId: 'org-1',
   branchId: 'branch-1',
   channel: NotificationChannel.sms,
-  event: NotificationEvent.renewalReminder,
+  event: event,
+  provider: provider,
   toAddress: '9800000000',
   body: 'Your membership ends on Friday.',
   status: status,
@@ -48,6 +51,10 @@ class FakeNotificationsRepository implements NotificationsRepository {
   /// Status of the rows the fake hands back. The live-refresh tests move this.
   NotificationStatus rowStatus = NotificationStatus.sent;
 
+  /// When set, every page is exactly these rows instead of the one generated
+  /// row. How a page holding a value this build cannot name is staged.
+  List<NotificationMessage>? pageRows;
+
   List<String>? lastCountBranchIds;
   List<NotificationStatus>? lastCountStatuses;
 
@@ -63,9 +70,11 @@ class FakeNotificationsRepository implements NotificationsRepository {
       throw error;
     }
     return NotificationPage(
-      rows: <NotificationMessage>[
-        notificationRow('n-${filter.page}', status: rowStatus),
-      ],
+      rows:
+          pageRows ??
+          <NotificationMessage>[
+            notificationRow('n-${filter.page}', status: rowStatus),
+          ],
       total: total,
       page: filter.page,
       pageSize: pageSize,
@@ -252,6 +261,36 @@ void main() {
         // And the failure is held rather than swallowed -- a list that
         // silently stops growing reads as a list that has ended.
         expect(state.appendFailure, isNotNull);
+      },
+    );
+
+    test(
+      'a page with an event and a gateway this build cannot name still loads',
+      () async {
+        // The server learned a new kind of message. The log must show it as
+        // "Other" next to everything else rather than fail the whole page --
+        // before this, `pin_reset` and `device_sim` rows did exactly that.
+        repository.total = 2;
+        repository.pageRows = <NotificationMessage>[
+          notificationRow(
+            'new-kind',
+            event: NotificationEvent.unknown,
+            provider: NotificationProviderKind.unknown,
+          ),
+          notificationRow('normal'),
+        ];
+
+        container.listen(notificationLogProvider, (_, _) {});
+        final NotificationLogState state = await container.read(
+          notificationLogProvider.future,
+        );
+
+        expect(container.read(notificationLogProvider).hasError, isFalse);
+        expect(
+          state.rows.map((NotificationMessage row) => row.id),
+          <String>['new-kind', 'normal'],
+        );
+        expect(state.rows.first.event, NotificationEvent.unknown);
       },
     );
 

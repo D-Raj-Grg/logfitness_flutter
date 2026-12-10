@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$NotificationTemplate {
 
- String get id; String get orgId; NotificationEvent get event; NotificationChannel get channel;/// `en` or `ne`. A CHECK constraint upstream, not an enum, so it stays a
+ String get id; String get orgId;@JsonKey(unknownEnumValue: NotificationEvent.unknown) NotificationEvent get event; NotificationChannel get channel;/// `en` or `ne`. A CHECK constraint upstream, not an enum, so it stays a
 /// String here too.
  String get locale; String? get subject; String get body; bool get isActive; String? get updatedBy; DateTime get createdAt; DateTime get updatedAt;
 /// Create a copy of NotificationTemplate
@@ -50,7 +50,7 @@ abstract mixin class $NotificationTemplateCopyWith<$Res>  {
   factory $NotificationTemplateCopyWith(NotificationTemplate value, $Res Function(NotificationTemplate) _then) = _$NotificationTemplateCopyWithImpl;
 @useResult
 $Res call({
- String id, String orgId, NotificationEvent event, NotificationChannel channel, String locale, String? subject, String body, bool isActive, String? updatedBy, DateTime createdAt, DateTime updatedAt
+ String id, String orgId,@JsonKey(unknownEnumValue: NotificationEvent.unknown) NotificationEvent event, NotificationChannel channel, String locale, String? subject, String body, bool isActive, String? updatedBy, DateTime createdAt, DateTime updatedAt
 });
 
 
@@ -165,7 +165,7 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String orgId,  NotificationEvent event,  NotificationChannel channel,  String locale,  String? subject,  String body,  bool isActive,  String? updatedBy,  DateTime createdAt,  DateTime updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String orgId, @JsonKey(unknownEnumValue: NotificationEvent.unknown)  NotificationEvent event,  NotificationChannel channel,  String locale,  String? subject,  String body,  bool isActive,  String? updatedBy,  DateTime createdAt,  DateTime updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _NotificationTemplate() when $default != null:
 return $default(_that.id,_that.orgId,_that.event,_that.channel,_that.locale,_that.subject,_that.body,_that.isActive,_that.updatedBy,_that.createdAt,_that.updatedAt);case _:
@@ -186,7 +186,7 @@ return $default(_that.id,_that.orgId,_that.event,_that.channel,_that.locale,_tha
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String orgId,  NotificationEvent event,  NotificationChannel channel,  String locale,  String? subject,  String body,  bool isActive,  String? updatedBy,  DateTime createdAt,  DateTime updatedAt)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String orgId, @JsonKey(unknownEnumValue: NotificationEvent.unknown)  NotificationEvent event,  NotificationChannel channel,  String locale,  String? subject,  String body,  bool isActive,  String? updatedBy,  DateTime createdAt,  DateTime updatedAt)  $default,) {final _that = this;
 switch (_that) {
 case _NotificationTemplate():
 return $default(_that.id,_that.orgId,_that.event,_that.channel,_that.locale,_that.subject,_that.body,_that.isActive,_that.updatedBy,_that.createdAt,_that.updatedAt);case _:
@@ -206,7 +206,7 @@ return $default(_that.id,_that.orgId,_that.event,_that.channel,_that.locale,_tha
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String orgId,  NotificationEvent event,  NotificationChannel channel,  String locale,  String? subject,  String body,  bool isActive,  String? updatedBy,  DateTime createdAt,  DateTime updatedAt)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String orgId, @JsonKey(unknownEnumValue: NotificationEvent.unknown)  NotificationEvent event,  NotificationChannel channel,  String locale,  String? subject,  String body,  bool isActive,  String? updatedBy,  DateTime createdAt,  DateTime updatedAt)?  $default,) {final _that = this;
 switch (_that) {
 case _NotificationTemplate() when $default != null:
 return $default(_that.id,_that.orgId,_that.event,_that.channel,_that.locale,_that.subject,_that.body,_that.isActive,_that.updatedBy,_that.createdAt,_that.updatedAt);case _:
@@ -221,12 +221,12 @@ return $default(_that.id,_that.orgId,_that.event,_that.channel,_that.locale,_tha
 
 @JsonSerializable(fieldRename: FieldRename.snake)
 class _NotificationTemplate implements NotificationTemplate {
-  const _NotificationTemplate({required this.id, required this.orgId, required this.event, required this.channel, required this.locale, this.subject, required this.body, required this.isActive, this.updatedBy, required this.createdAt, required this.updatedAt});
+  const _NotificationTemplate({required this.id, required this.orgId, @JsonKey(unknownEnumValue: NotificationEvent.unknown) required this.event, required this.channel, required this.locale, this.subject, required this.body, required this.isActive, this.updatedBy, required this.createdAt, required this.updatedAt});
   factory _NotificationTemplate.fromJson(Map<String, dynamic> json) => _$NotificationTemplateFromJson(json);
 
 @override final  String id;
 @override final  String orgId;
-@override final  NotificationEvent event;
+@override@JsonKey(unknownEnumValue: NotificationEvent.unknown) final  NotificationEvent event;
 @override final  NotificationChannel channel;
 /// `en` or `ne`. A CHECK constraint upstream, not an enum, so it stays a
 /// String here too.
@@ -271,7 +271,7 @@ abstract mixin class _$NotificationTemplateCopyWith<$Res> implements $Notificati
   factory _$NotificationTemplateCopyWith(_NotificationTemplate value, $Res Function(_NotificationTemplate) _then) = __$NotificationTemplateCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String orgId, NotificationEvent event, NotificationChannel channel, String locale, String? subject, String body, bool isActive, String? updatedBy, DateTime createdAt, DateTime updatedAt
+ String id, String orgId,@JsonKey(unknownEnumValue: NotificationEvent.unknown) NotificationEvent event, NotificationChannel channel, String locale, String? subject, String body, bool isActive, String? updatedBy, DateTime createdAt, DateTime updatedAt
 });
 
 

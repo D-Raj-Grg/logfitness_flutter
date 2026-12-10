@@ -3,6 +3,16 @@
 // exactly — an unrecognised wire value must fail loudly, never fall back to
 // a silent default. See PLANNING.md §5.
 //
+// ONE DELIBERATE EXCEPTION, owner-approved 2026-12-10: [NotificationEvent] and
+// [NotificationProviderKind] carry an `unknown` member and decode anything
+// they do not recognise to it. A delivery log is read to find out what
+// happened, and it must not die because the server learned a new kind of
+// message -- production wrote `pin_reset`, `app_invite*` and `device_sim` rows
+// before this app knew them, and the strict decoder turned every one of them
+// into a log that showed nothing but "Something went wrong". `unknown` is
+// read-only: `toDb()` throws, and every picker leaves it out. Every other enum
+// below still fails loudly.
+//
 // Each enum:
 //   - carries a `wire` field holding the exact Postgres string;
 //   - exposes `static X fromDb(String value)` that throws
@@ -375,11 +385,11 @@ enum NotificationChannel {
   String toDb() => wire;
 }
 
-/// Mirrors `public.notification_event`.
+/// Mirrors `public.notification_event`, plus [unknown].
 ///
-/// Twelve values, grown in five migrations: the five the schema shipped with,
-/// `custom_message` (the desk sending a member something by hand), the two
-/// visitor events, `announcement`, and the three acknowledgements from
+/// Seventeen values, grown in eight migrations: the five the schema shipped
+/// with, `custom_message` (the desk sending a member something by hand), the
+/// two visitor events, `announcement`, and the three acknowledgements from
 /// `20260920100000` -- `member_welcome` on a member's first membership,
 /// `payment_received` on every payment, `dues_cleared` when nothing is left
 /// outstanding. `staff_invite` and `test_message` are here because the column
@@ -400,6 +410,18 @@ enum NotificationChannel {
 /// this mirror has to be in a shipped build before that checkbox is ticked.
 /// They are no more manually sendable than `announcement` is -- each rides a
 /// trigger on the row that causes it.
+///
+/// `membership_renewed` (20261011100000) is the thirteenth. `pin_reset`
+/// (20261209150000) and the three app invites -- `app_invite`,
+/// `app_invite_ios`, `app_invite_android` (20261210050000) -- are written by
+/// the server when a PIN is reset or an invite is sent; no desk surface sends
+/// one by hand, and each carries a PIN that the database scrubs once sent.
+///
+/// [unknown] is not a database value. It is what any wire string this build
+/// has not been taught decodes to, so a log row for a future event still
+/// renders (as "Other") instead of failing the page. It is never sent:
+/// [toDb] throws on it, and [selectable] -- what every filter, template list
+/// and rule list should iterate -- leaves it out.
 enum NotificationEvent {
   @JsonValue('renewal_reminder')
   renewalReminder('renewal_reminder'),
@@ -426,22 +448,51 @@ enum NotificationEvent {
   @JsonValue('dues_cleared')
   duesCleared('dues_cleared'),
   @JsonValue('membership_renewed')
-  membershipRenewed('membership_renewed');
+  membershipRenewed('membership_renewed'),
+  @JsonValue('pin_reset')
+  pinReset('pin_reset'),
+  @JsonValue('app_invite')
+  appInvite('app_invite'),
+  @JsonValue('app_invite_ios')
+  appInviteIos('app_invite_ios'),
+  @JsonValue('app_invite_android')
+  appInviteAndroid('app_invite_android'),
+  @JsonValue('unknown')
+  unknown('unknown');
 
   const NotificationEvent(this.wire);
 
   final String wire;
 
-  static NotificationEvent fromDb(String value) =>
-      NotificationEvent.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('NotificationEvent', value),
+  /// Every real value, in declared order: [values] without [unknown]. What a
+  /// picker or a list of reasons iterates, so the stand-in can never be chosen.
+  static final List<NotificationEvent> selectable =
+      List<NotificationEvent>.unmodifiable(
+        values.where((NotificationEvent e) => e != unknown),
       );
 
-  String toDb() => wire;
+  /// Never throws: a string this build does not know is [unknown]. The one
+  /// exception to PLANNING.md §5; see this file's header.
+  static NotificationEvent fromDb(String value) => values.firstWhere(
+    (NotificationEvent e) => e.wire == value,
+    orElse: () => unknown,
+  );
+
+  /// Throws [StateError] on [unknown]: it stands for a value this build cannot
+  /// name, so there is nothing true to send.
+  String toDb() {
+    if (this == unknown) {
+      throw StateError(
+        'NotificationEvent.unknown stands for a value this build cannot name '
+        'and is never sent to the server.',
+      );
+    }
+    return wire;
+  }
 }
 
-/// Mirrors `public.notification_provider` -- the *gateway*, not the row.
+/// Mirrors `public.notification_provider` -- the *gateway*, not the row --
+/// plus [unknown].
 ///
 /// Named `...Kind` because `NotificationProvider` is the table's row model and
 /// Postgres lets an enum and a table share a name where Dart does not.
@@ -450,6 +501,15 @@ enum NotificationEvent {
 /// deliberately absent from the gateway picker, exactly as it is absent from
 /// the console's `CHOICES`: it is a development sink, not something an owner
 /// should be able to select and then wonder why nothing arrives.
+///
+/// `deviceSim` (20261206120000) is what a message sent from a gym's own phone
+/// carries in `notification_messages.provider`. It is read-only here for the
+/// same reason as `logOnly` and a sharper one: it is not a gateway account at
+/// all, and the SIM is set up from the console.
+///
+/// [unknown] is not a database value. It is what any gateway name this build
+/// has not been taught decodes to, so the log row still renders. [toDb] throws
+/// on it and the gateway picker has no entry for it.
 enum NotificationProviderKind {
   @JsonValue('sparrow_sms')
   sparrowSms('sparrow_sms'),
@@ -464,19 +524,34 @@ enum NotificationProviderKind {
   @JsonValue('custom_http')
   customHttp('custom_http'),
   @JsonValue('log_only')
-  logOnly('log_only');
+  logOnly('log_only'),
+  @JsonValue('device_sim')
+  deviceSim('device_sim'),
+  @JsonValue('unknown')
+  unknown('unknown');
 
   const NotificationProviderKind(this.wire);
 
   final String wire;
 
-  static NotificationProviderKind fromDb(String value) =>
-      NotificationProviderKind.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('NotificationProviderKind', value),
-      );
+  /// Never throws: a string this build does not know is [unknown]. The one
+  /// exception to PLANNING.md §5; see this file's header.
+  static NotificationProviderKind fromDb(String value) => values.firstWhere(
+    (NotificationProviderKind e) => e.wire == value,
+    orElse: () => unknown,
+  );
 
-  String toDb() => wire;
+  /// Throws [StateError] on [unknown]: it stands for a gateway this build
+  /// cannot name, so there is nothing true to send.
+  String toDb() {
+    if (this == unknown) {
+      throw StateError(
+        'NotificationProviderKind.unknown stands for a gateway this build '
+        'cannot name and is never sent to the server.',
+      );
+    }
+    return wire;
+  }
 }
 
 /// Mirrors `public.notification_status`.

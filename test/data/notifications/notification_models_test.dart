@@ -153,6 +153,69 @@ void main() {
     });
   });
 
+  group('NotificationMessage with values this build did not ship with', () {
+    // Production wrote these before this app knew them: 126 rows with
+    // provider `device_sim`, 69 `app_invite`, 1 `app_invite_android`, 1
+    // `pin_reset`. The strict decoder threw on the first one and the whole
+    // delivery log read "Something went wrong".
+    test('a PIN reset sent from a gym SIM decodes', () {
+      final message = NotificationMessage.fromJson(
+        _messageRow(
+          overrides: <String, dynamic>{
+            'event': 'pin_reset',
+            'provider': 'device_sim',
+          },
+        ),
+      );
+
+      expect(message.event, NotificationEvent.pinReset);
+      expect(message.provider, NotificationProviderKind.deviceSim);
+    });
+
+    test('the three app invites decode', () {
+      for (final MapEntry<String, NotificationEvent> pair
+          in <String, NotificationEvent>{
+            'app_invite': NotificationEvent.appInvite,
+            'app_invite_ios': NotificationEvent.appInviteIos,
+            'app_invite_android': NotificationEvent.appInviteAndroid,
+          }.entries) {
+        final message = NotificationMessage.fromJson(
+          _messageRow(overrides: <String, dynamic>{'event': pair.key}),
+        );
+        expect(message.event, pair.value, reason: pair.key);
+      }
+    });
+
+    test('an event nobody has heard of reads as unknown, not a throw', () {
+      final message = NotificationMessage.fromJson(
+        _messageRow(overrides: <String, dynamic>{'event': 'brand_new_event'}),
+      );
+
+      expect(message.event, NotificationEvent.unknown);
+      // The rest of the row is untouched: it is still a real message.
+      expect(message.id, '11111111-1111-1111-1111-111111111111');
+      expect(message.body, startsWith('Your membership'));
+    });
+
+    test('a provider nobody has heard of reads as unknown, not a throw', () {
+      final message = NotificationMessage.fromJson(
+        _messageRow(overrides: <String, dynamic>{'provider': 'carrier_pigeon'}),
+      );
+
+      expect(message.provider, NotificationProviderKind.unknown);
+    });
+
+    test('a null provider is still null, not unknown', () {
+      // `unknown` means "the server said something this build can't name".
+      // "Not sent yet" is a different statement and must stay distinguishable.
+      final message = NotificationMessage.fromJson(
+        _messageRow(overrides: <String, dynamic>{'provider': null}),
+      );
+
+      expect(message.provider, isNull);
+    });
+  });
+
   group('NotificationMessage state', () {
     NotificationMessage withStatus(NotificationStatus status) =>
         NotificationMessage.fromJson(
@@ -526,6 +589,82 @@ void main() {
       expect(
         NotificationTemplatePreview.fromJson(<String, dynamic>{}).body,
         '',
+      );
+    });
+  });
+
+  group('the other notification tables tolerate unknown values too', () {
+    // A rule, a template or a gateway row carrying a value this build can't
+    // name must not take its whole list down; the same decoder is in all four.
+    test('NotificationRule.fromJson', () {
+      final rule = NotificationRule.fromJson(<String, dynamic>{
+        'id': 'r-1',
+        'org_id': 'org-1',
+        'event': 'brand_new_event',
+        'channel': 'sms',
+        'enabled': true,
+        'offset_days': 0,
+        'min_amount_paisa': 0,
+        'repeat_after_days': 0,
+        'send_at_local': '09:00:00',
+        'created_at': '2026-09-09T10:00:00+00:00',
+        'updated_at': '2026-09-09T10:00:00+00:00',
+      });
+
+      expect(rule.event, NotificationEvent.unknown);
+    });
+
+    test('NotificationTemplate.fromJson', () {
+      final template = NotificationTemplate.fromJson(<String, dynamic>{
+        'id': 't-1',
+        'org_id': 'org-1',
+        'event': 'app_invite_ios',
+        'channel': 'sms',
+        'locale': 'en',
+        'subject': null,
+        'body': 'Hi {{first_name}}, your PIN is {{pin}}.',
+        'is_active': true,
+        'updated_by': null,
+        'created_at': '2026-09-09T10:00:00+00:00',
+        'updated_at': '2026-09-09T10:00:00+00:00',
+      });
+      expect(template.event, NotificationEvent.appInviteIos);
+
+      final newer = NotificationTemplate.fromJson(<String, dynamic>{
+        'id': 't-2',
+        'org_id': 'org-1',
+        'event': 'brand_new_event',
+        'channel': 'sms',
+        'locale': 'en',
+        'subject': null,
+        'body': 'x',
+        'is_active': true,
+        'updated_by': null,
+        'created_at': '2026-09-09T10:00:00+00:00',
+        'updated_at': '2026-09-09T10:00:00+00:00',
+      });
+      expect(newer.event, NotificationEvent.unknown);
+    });
+
+    test('NotificationProvider.fromJson', () {
+      NotificationProvider gateway(String provider) =>
+          NotificationProvider.fromJson(<String, dynamic>{
+            'id': 'p-9',
+            'org_id': 'org-1',
+            'channel': 'sms',
+            'provider': provider,
+            'is_active': true,
+            'created_at': '2026-09-10T06:00:00+00:00',
+            'updated_at': '2026-09-10T06:00:00+00:00',
+          });
+
+      expect(
+        gateway('device_sim').provider,
+        NotificationProviderKind.deviceSim,
+      );
+      expect(
+        gateway('carrier_pigeon').provider,
+        NotificationProviderKind.unknown,
       );
     });
   });

@@ -42,10 +42,16 @@ abstract class NotificationMessage with _$NotificationMessage {
     /// belongs to no announcement because nothing has been announced yet.
     String? announcementId,
     required NotificationChannel channel,
+
+    /// A reason this build was not taught reads as `unknown` rather than
+    /// failing the row -- and with it the whole page of the log it is on.
+    @JsonKey(unknownEnumValue: NotificationEvent.unknown)
     required NotificationEvent event,
 
     /// Resolved at send time from the org's active gateway, so a row that has
-    /// not gone out yet carries none.
+    /// not gone out yet carries none. A gateway this build was not taught reads
+    /// as `unknown`; null still means "not resolved yet", and stays distinct.
+    @JsonKey(unknownEnumValue: NotificationProviderKind.unknown)
     NotificationProviderKind? provider,
     required String toAddress,
     String? subject,

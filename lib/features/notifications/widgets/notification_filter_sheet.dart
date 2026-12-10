@@ -76,7 +76,11 @@ class _NotificationFilterSheet extends ConsumerWidget {
                   value: null,
                   label: kEveryReasonLabel,
                 ),
-                for (final NotificationEvent event in NotificationEvent.values)
+                // `selectable`, not `values`: `unknown` is what a reason this
+                // build cannot name decodes to, and filtering on it would send
+                // a word the server has never heard of.
+                for (final NotificationEvent event
+                    in NotificationEvent.selectable)
                   PickerOption<NotificationEvent?>(
                     value: event,
                     label: notificationEventLabel(event),

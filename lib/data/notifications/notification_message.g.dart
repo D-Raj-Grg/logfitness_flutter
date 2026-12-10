@@ -16,10 +16,15 @@ _NotificationMessage _$NotificationMessageFromJson(Map<String, dynamic> json) =>
       visitorId: json['visitor_id'] as String?,
       announcementId: json['announcement_id'] as String?,
       channel: $enumDecode(_$NotificationChannelEnumMap, json['channel']),
-      event: $enumDecode(_$NotificationEventEnumMap, json['event']),
+      event: $enumDecode(
+        _$NotificationEventEnumMap,
+        json['event'],
+        unknownValue: NotificationEvent.unknown,
+      ),
       provider: $enumDecodeNullable(
         _$NotificationProviderKindEnumMap,
         json['provider'],
+        unknownValue: NotificationProviderKind.unknown,
       ),
       toAddress: json['to_address'] as String,
       subject: json['subject'] as String?,
@@ -90,6 +95,11 @@ const _$NotificationEventEnumMap = {
   NotificationEvent.paymentReceived: 'payment_received',
   NotificationEvent.duesCleared: 'dues_cleared',
   NotificationEvent.membershipRenewed: 'membership_renewed',
+  NotificationEvent.pinReset: 'pin_reset',
+  NotificationEvent.appInvite: 'app_invite',
+  NotificationEvent.appInviteIos: 'app_invite_ios',
+  NotificationEvent.appInviteAndroid: 'app_invite_android',
+  NotificationEvent.unknown: 'unknown',
 };
 
 const _$NotificationProviderKindEnumMap = {
@@ -100,6 +110,8 @@ const _$NotificationProviderKindEnumMap = {
   NotificationProviderKind.resendEmail: 'resend_email',
   NotificationProviderKind.customHttp: 'custom_http',
   NotificationProviderKind.logOnly: 'log_only',
+  NotificationProviderKind.deviceSim: 'device_sim',
+  NotificationProviderKind.unknown: 'unknown',
 };
 
 const _$NotificationStatusEnumMap = {

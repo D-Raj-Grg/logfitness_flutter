@@ -146,6 +146,51 @@ void main() {
       expect(find.byType(NotificationTile), findsNWidgets(2));
     });
 
+    testWidgets(
+      'rows written with values this build never heard of still render',
+      (WidgetTester tester) async {
+        // The rows production already holds -- a PIN reset sent from a gym
+        // SIM -- and one from a future build. Decoded from JSON, as the
+        // repository does, so the whole path from the wire to the tile is
+        // covered. Before tolerant decoding the first of these turned the
+        // whole screen into "Something went wrong".
+        NotificationMessage decode(String id, String event, String provider) =>
+            NotificationMessage.fromJson(<String, dynamic>{
+              'id': id,
+              'org_id': 'org-1',
+              'branch_id': 'branch-1',
+              'channel': 'sms',
+              'event': event,
+              'provider': provider,
+              'to_address': '9800000000',
+              'body': 'Your PIN was reset.',
+              'status': 'sent',
+              'attempts': 1,
+              'scheduled_for': '2026-09-12T02:00:00+00:00',
+              'next_attempt_at': '2026-09-12T02:00:00+00:00',
+              'dedupe_key': 'k:$id',
+              'created_at': '2026-09-12T02:00:00+00:00',
+              'updated_at': '2026-09-12T02:00:00+00:00',
+            });
+
+        await _pump(
+          tester,
+          _FakeNotificationsRepository(
+            rows: <NotificationMessage>[
+              decode('n-1', 'pin_reset', 'device_sim'),
+              decode('n-2', 'brand_new_event', 'carrier_pigeon'),
+              _row('n-3'),
+            ],
+          ),
+        );
+
+        expect(find.byType(FailureView), findsNothing);
+        expect(find.byType(NotificationTile), findsNWidgets(3));
+        expect(find.textContaining('SMS · App PIN reset'), findsOneWidget);
+        expect(find.textContaining('SMS · Other'), findsOneWidget);
+      },
+    );
+
     testWidgets('the summary strip carries the database\'s own counts', (
       WidgetTester tester,
     ) async {

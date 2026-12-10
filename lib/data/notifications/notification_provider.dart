@@ -25,6 +25,7 @@ abstract class NotificationProvider with _$NotificationProvider {
     required String id,
     required String orgId,
     required NotificationChannel channel,
+    @JsonKey(unknownEnumValue: NotificationProviderKind.unknown)
     required NotificationProviderKind provider,
 
     /// The sender ID as an operator registered it. Null for a gateway whose

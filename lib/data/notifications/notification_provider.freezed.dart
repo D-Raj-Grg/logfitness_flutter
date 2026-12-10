@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$NotificationProvider {
 
- String get id; String get orgId; NotificationChannel get channel; NotificationProviderKind get provider;/// The sender ID as an operator registered it. Null for a gateway whose
+ String get id; String get orgId; NotificationChannel get channel;@JsonKey(unknownEnumValue: NotificationProviderKind.unknown) NotificationProviderKind get provider;/// The sender ID as an operator registered it. Null for a gateway whose
 /// sender is fixed on the account -- Aakash is the one that is.
  String? get senderId; String? get endpointUrl;/// Free-form per-gateway settings: SMSPasal's `campaign`, `routeid`,
 /// `sender_ntc` and `sender_ncell`; a custom gateway's `method`,
@@ -54,7 +54,7 @@ abstract mixin class $NotificationProviderCopyWith<$Res>  {
   factory $NotificationProviderCopyWith(NotificationProvider value, $Res Function(NotificationProvider) _then) = _$NotificationProviderCopyWithImpl;
 @useResult
 $Res call({
- String id, String orgId, NotificationChannel channel, NotificationProviderKind provider, String? senderId, String? endpointUrl, Map<String, dynamic> config, bool isActive, String? secretName, String? createdBy, DateTime createdAt, DateTime updatedAt
+ String id, String orgId, NotificationChannel channel,@JsonKey(unknownEnumValue: NotificationProviderKind.unknown) NotificationProviderKind provider, String? senderId, String? endpointUrl, Map<String, dynamic> config, bool isActive, String? secretName, String? createdBy, DateTime createdAt, DateTime updatedAt
 });
 
 
@@ -170,7 +170,7 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String orgId,  NotificationChannel channel,  NotificationProviderKind provider,  String? senderId,  String? endpointUrl,  Map<String, dynamic> config,  bool isActive,  String? secretName,  String? createdBy,  DateTime createdAt,  DateTime updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String orgId,  NotificationChannel channel, @JsonKey(unknownEnumValue: NotificationProviderKind.unknown)  NotificationProviderKind provider,  String? senderId,  String? endpointUrl,  Map<String, dynamic> config,  bool isActive,  String? secretName,  String? createdBy,  DateTime createdAt,  DateTime updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _NotificationProvider() when $default != null:
 return $default(_that.id,_that.orgId,_that.channel,_that.provider,_that.senderId,_that.endpointUrl,_that.config,_that.isActive,_that.secretName,_that.createdBy,_that.createdAt,_that.updatedAt);case _:
@@ -191,7 +191,7 @@ return $default(_that.id,_that.orgId,_that.channel,_that.provider,_that.senderId
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String orgId,  NotificationChannel channel,  NotificationProviderKind provider,  String? senderId,  String? endpointUrl,  Map<String, dynamic> config,  bool isActive,  String? secretName,  String? createdBy,  DateTime createdAt,  DateTime updatedAt)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String orgId,  NotificationChannel channel, @JsonKey(unknownEnumValue: NotificationProviderKind.unknown)  NotificationProviderKind provider,  String? senderId,  String? endpointUrl,  Map<String, dynamic> config,  bool isActive,  String? secretName,  String? createdBy,  DateTime createdAt,  DateTime updatedAt)  $default,) {final _that = this;
 switch (_that) {
 case _NotificationProvider():
 return $default(_that.id,_that.orgId,_that.channel,_that.provider,_that.senderId,_that.endpointUrl,_that.config,_that.isActive,_that.secretName,_that.createdBy,_that.createdAt,_that.updatedAt);case _:
@@ -211,7 +211,7 @@ return $default(_that.id,_that.orgId,_that.channel,_that.provider,_that.senderId
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String orgId,  NotificationChannel channel,  NotificationProviderKind provider,  String? senderId,  String? endpointUrl,  Map<String, dynamic> config,  bool isActive,  String? secretName,  String? createdBy,  DateTime createdAt,  DateTime updatedAt)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String orgId,  NotificationChannel channel, @JsonKey(unknownEnumValue: NotificationProviderKind.unknown)  NotificationProviderKind provider,  String? senderId,  String? endpointUrl,  Map<String, dynamic> config,  bool isActive,  String? secretName,  String? createdBy,  DateTime createdAt,  DateTime updatedAt)?  $default,) {final _that = this;
 switch (_that) {
 case _NotificationProvider() when $default != null:
 return $default(_that.id,_that.orgId,_that.channel,_that.provider,_that.senderId,_that.endpointUrl,_that.config,_that.isActive,_that.secretName,_that.createdBy,_that.createdAt,_that.updatedAt);case _:
@@ -226,13 +226,13 @@ return $default(_that.id,_that.orgId,_that.channel,_that.provider,_that.senderId
 
 @JsonSerializable(fieldRename: FieldRename.snake)
 class _NotificationProvider extends NotificationProvider {
-  const _NotificationProvider({required this.id, required this.orgId, required this.channel, required this.provider, this.senderId, this.endpointUrl, final  Map<String, dynamic> config = const <String, dynamic>{}, required this.isActive, this.secretName, this.createdBy, required this.createdAt, required this.updatedAt}): _config = config,super._();
+  const _NotificationProvider({required this.id, required this.orgId, required this.channel, @JsonKey(unknownEnumValue: NotificationProviderKind.unknown) required this.provider, this.senderId, this.endpointUrl, final  Map<String, dynamic> config = const <String, dynamic>{}, required this.isActive, this.secretName, this.createdBy, required this.createdAt, required this.updatedAt}): _config = config,super._();
   factory _NotificationProvider.fromJson(Map<String, dynamic> json) => _$NotificationProviderFromJson(json);
 
 @override final  String id;
 @override final  String orgId;
 @override final  NotificationChannel channel;
-@override final  NotificationProviderKind provider;
+@override@JsonKey(unknownEnumValue: NotificationProviderKind.unknown) final  NotificationProviderKind provider;
 /// The sender ID as an operator registered it. Null for a gateway whose
 /// sender is fixed on the account -- Aakash is the one that is.
 @override final  String? senderId;
@@ -290,7 +290,7 @@ abstract mixin class _$NotificationProviderCopyWith<$Res> implements $Notificati
   factory _$NotificationProviderCopyWith(_NotificationProvider value, $Res Function(_NotificationProvider) _then) = __$NotificationProviderCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String orgId, NotificationChannel channel, NotificationProviderKind provider, String? senderId, String? endpointUrl, Map<String, dynamic> config, bool isActive, String? secretName, String? createdBy, DateTime createdAt, DateTime updatedAt
+ String id, String orgId, NotificationChannel channel,@JsonKey(unknownEnumValue: NotificationProviderKind.unknown) NotificationProviderKind provider, String? senderId, String? endpointUrl, Map<String, dynamic> config, bool isActive, String? secretName, String? createdBy, DateTime createdAt, DateTime updatedAt
 });
 
 
