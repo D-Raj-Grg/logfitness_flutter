@@ -11,7 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/plans/membership_plan.dart';
-import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
+import 'package:logfitness_flutter/data/fees/fees_repository.dart' show FeeSetup;
 import 'package:logfitness_flutter/data/plans/plans_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
@@ -24,6 +24,7 @@ import 'package:logfitness_flutter/features/common/picker_field.dart';
 import 'package:logfitness_flutter/features/members/member_labels.dart';
 import 'package:logfitness_flutter/features/members/register_member_controller.dart';
 import 'package:logfitness_flutter/features/members/widgets/sale_form_kit.dart';
+import 'package:logfitness_flutter/features/settings/catalogue/fee_providers.dart';
 // Only the reference rule: `paymentMethodLabel` lives in `member_labels.dart`
 // and both libraries export it.
 import 'package:logfitness_flutter/features/payments/payment_formatting.dart'
@@ -125,12 +126,32 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
     }
   }
 
-  /// The price before the discount: the plan plus the joining fee, which a
-  /// member being registered always pays (`renew_membership` charges it on a
-  /// member's first membership, and this is that membership).
+  /// What a member being registered pays in fees. A registration is always the
+  /// member's first membership, so every once-fee applies
+  /// (`renew_membership` charges it on a member's first membership, and this is
+  /// that membership).
+  ///
+  /// Never quotes from a guess: with no setup read there is nothing to quote,
+  /// and the plan picker is not offered until there is (see [_planFields]), so
+  /// a plan is never chosen before the fees are known.
+  FeeQuote _quoteFor(MembershipPlan? plan) {
+    final FeeSetup? setup = ref.read(feeSetupProvider).value;
+    if (setup == null) {
+      return FeeQuote.none;
+    }
+    return feeQuote(
+      plan: plan,
+      fees: setup.fees,
+      catalogueEnabled: setup.catalogueEnabled,
+      standardSignupFeePaisa: setup.standardSignupFeePaisa,
+      isFirstMembership: true,
+    );
+  }
+
+  /// The price before the discount: the plan plus the fees it carries.
   int get _grossPaisa {
     final plan = _plan;
-    return plan == null ? 0 : plan.pricePaisa + plan.signupFeePaisa;
+    return plan == null ? 0 : plan.pricePaisa + _quoteFor(plan).chargedPaisa;
   }
 
   /// The discount that is actually sent.
@@ -167,6 +188,21 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
     final scope = ref.watch(branchScopeProvider);
     final names = ref.watch(branchNamesProvider);
     final saving = ref.watch(registerMemberProvider);
+
+    // Watched here, not first read when a plan is picked: the fees must be
+    // loaded (and kept loaded) before a plan can be quoted, so the plan picker
+    // waits for them. If a later read changes the fees under a plan already
+    // chosen, the "paid in full" amount is refilled, so the figure the desk sees
+    // and the figure the RPC charges cannot disagree.
+    final AsyncValue<FeeSetup> feeSetup = ref.watch(feeSetupProvider);
+    ref.listen<AsyncValue<FeeSetup>>(feeSetupProvider, (_, AsyncValue<FeeSetup> next) {
+      if (next.hasValue &&
+          _sellPlan &&
+          _plan != null &&
+          _payment == PaymentStatus.full) {
+        setState(_fillFullAmount);
+      }
+    });
 
     final options = scope.options;
     _branchId ??=
@@ -205,7 +241,9 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
         submitKey: const ValueKey<String>('register-submit'),
         submitLabel: selling ? 'Register and sell plan' : 'Register member',
         busy: saving,
-        onSubmit: _submit,
+        // A sale that cannot be quoted yet cannot be recorded. Registering
+        // without a plan needs no fees, so it stays available.
+        onSubmit: selling && !feeSetup.hasValue ? null : _submit,
         figures: figures,
       ),
       body: Form(
@@ -401,7 +439,7 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
                       'Leave off to register without a membership',
                     ),
                   ),
-                  if (_sellPlan) ..._planFields(plans),
+                  if (_sellPlan) ..._planFields(plans, feeSetup),
                 ],
               ),
               if (_sellPlan && plan != null) ...<Widget>[
@@ -419,31 +457,55 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
   }
 
   List<SummaryLine> _summaryLines(MembershipPlan plan) {
-    // A member being registered has never paid a joining fee, so it always
-    // applies — no equivalent of the renew form's isFirstMembership flag is
-    // needed here.
-    final feeSplit = signupFeeSplit(
-      planSignupFeePaisa: plan.signupFeePaisa,
-      // Zero while the read is in flight or if it failed: the waiver is a
-      // memo, and a sale must not wait on it or break without it.
-      orgStandardFeePaisa: ref.watch(orgStandardSignupFeeProvider).value ?? 0,
-      isFirstMembership: true,
-    );
+    // A member being registered has never paid a fee, so every once-fee
+    // applies -- no equivalent of the renew form's isFirstMembership flag is
+    // needed here. `build` watches the setup, so the lines follow the catalogue
+    // when it is read again.
+    final FeeQuote quote = _quoteFor(plan);
     return <SummaryLine>[
       SummaryLine(plan.name, plan.pricePaisa),
-      if (feeSplit.charged > 0) SummaryLine('Joining fee', feeSplit.charged),
-      // The waiver is a memo: it nets to nothing and leaves the total alone.
-      // It is shown so the desk can say out loud what the invoice will print.
-      if (feeSplit.waived > 0) ...<SummaryLine>[
-        SummaryLine('Joining fee', feeSplit.waived),
-        SummaryLine('Joining fee waived', feeSplit.waived, negative: true),
+      for (final SaleFee fee in quote.rows) ...<SummaryLine>[
+        if (fee.chargedPaisa > 0) SummaryLine(fee.name, fee.chargedPaisa),
+        // A fee taken back off is a memo: it nets to nothing and leaves the
+        // total alone. It is shown so the desk can say out loud what the
+        // invoice will print.
+        if (fee.waivedPaisa > 0) ...<SummaryLine>[
+          SummaryLine(fee.name, fee.waivedPaisa),
+          SummaryLine('${fee.name} off', fee.waivedPaisa, negative: true),
+        ],
       ],
       if (_discountAppliedPaisa > 0)
         SummaryLine('Discount', _discountAppliedPaisa, negative: true),
     ];
   }
 
-  List<Widget> _planFields(AsyncValue<List<MembershipPlan>> plans) {
+  List<Widget> _planFields(
+    AsyncValue<List<MembershipPlan>> plans,
+    AsyncValue<FeeSetup> feeSetup,
+  ) {
+    // No plan can be offered, and so none quoted, until the fees are read: on a
+    // catalogue org the legacy joining fee is not what the RPC charges. A failed
+    // read says so and can be retried, like the plan list below.
+    if (!feeSetup.hasValue) {
+      return <Widget>[
+        feeSetup.when(
+          loading: () => const Padding(
+            padding: EdgeInsets.all(Brand.spaceMd),
+            child: LinearProgressIndicator(),
+          ),
+          error: (Object error, StackTrace stackTrace) {
+            final AppFailure failure = mapError(error, stackTrace);
+            return FormProblem(
+              message: failure.message,
+              onRetry: failure.isRefusal
+                  ? null
+                  : () => ref.invalidate(feeSetupProvider),
+            );
+          },
+          data: (_) => const SizedBox.shrink(),
+        ),
+      ];
+    }
     return <Widget>[
       plans.when(
         loading: () => const Padding(
@@ -489,8 +551,9 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
                       subtitle: <String>[
                         planTermLabel(plan),
                         formatMoney(plan.pricePaisa),
-                        if (plan.signupFeePaisa > 0)
-                          '+ ${formatMoney(plan.signupFeePaisa)} joining fee',
+                        for (final SaleFee fee in _quoteFor(plan).rows)
+                          if (fee.chargedPaisa > 0)
+                            '+ ${formatMoney(fee.chargedPaisa)} ${fee.name.toLowerCase()}',
                       ].join(' · '),
                     ),
                 ],
