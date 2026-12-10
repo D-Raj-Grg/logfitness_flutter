@@ -565,6 +565,8 @@ void main() {
       counts: const PhoneUnreadCounts(sms: 2, calls: 1),
     );
     await _pumpShell(tester, StaffRole.manager, phone: phone);
+    // One round trip for both counts.
+    expect(phone.count('phoneUnreadCounts'), 1);
     await _openMenu(tester);
 
     final tile = find.byKey(staffDrawerItemKey('phone'));
@@ -576,8 +578,8 @@ void main() {
       find.descendant(of: badge, matching: find.text('3')),
       findsOneWidget,
     );
-    // One round trip for both counts.
-    expect(phone.count('phoneUnreadCounts'), 1);
+    // Opening the menu reads the count again, once.
+    expect(phone.count('phoneUnreadCounts'), 2);
   });
 
   testWidgets('the Phone dot and badge follow the count: on moving to another '

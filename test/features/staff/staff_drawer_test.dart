@@ -420,6 +420,8 @@ void main() {
         ),
         const Offset(0, -100),
       );
+      // `dragUntilVisible` ends on an `ensureVisible` it does not lay out.
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(staffDrawerItemKey('settings')));
       await tester.pumpAndSettle();
 

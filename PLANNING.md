@@ -116,9 +116,9 @@ table is `staff_capabilities.dart`.
 
 | Base role | Surface | Capabilities |
 | --- | --- | --- |
-| `front_desk` | Staff shell | Check-in (scan and manual) and its history, payments, renewals, walk-ins, member records (add, edit, mark left, door card, PIN, app invite), member requests, printed cards, one-off messages and announcements; freezes, cancellations and refunds when the gym role carries the key. Scoped to assigned branches. |
+| `front_desk` | Staff shell | Check-in (scan and manual) and its history, payments, renewals, walk-ins, member records (add, edit, door card, PIN, app invite), member requests, printed cards, one-off messages and announcements; marking left, archive and restore, freezes, cancellations and refunds only when the gym role carries the key. Scoped to assigned branches. |
 | `trainer` | Staff shell | The visitor log (add and follow up walk-ins), check-in history, and Settings. Classes are not built and not listed. A role offered nothing else gets a plain "no screens yet" screen. |
-| `manager` | Staff shell | Everything front desk can do, plus freezes, cancellations, date and price adjustments, refunds and reversals, archiving, arrears, plans, gym schedule, the delivery log, bulk app invites, the gym phone, and staff administration for front desk and trainers at their own branches. |
+| `manager` | Staff shell | Everything front desk can do, plus date and price adjustments, payment reversals, arrears, plans, gym schedule, the delivery log, bulk app invites, the gym phone, and staff administration for front desk and trainers at their own branches. |
 | `owner` | Staff shell | Manager capability across every branch, plus Users & Roles, gym profile, fees, preferences, SMS opt-outs, deleting visitors, and notification configuration (gateway, reminder rules, templates, Send now). The RLS policies on `notification_providers`, `notification_rules` and `notification_templates` say so independently of any gate in `staff_capabilities.dart`. Creating branches stays on the web console. |
 
 Staff roles match the `staff_role` Postgres enum exactly. `member` is a distinct principal type

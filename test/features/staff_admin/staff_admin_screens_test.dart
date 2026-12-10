@@ -216,7 +216,9 @@ void main() {
   ) async {
     await _pump(
       tester,
-      const StaffListScreen(),
+      // A shell destination: the shell's Scaffold gives the tabs their
+      // Material.
+      const Scaffold(body: StaffListScreen()),
       role: StaffRole.owner,
       rows: <StaffMember>[
         _staff('me', role: StaffRole.owner, branches: const <String>[]),

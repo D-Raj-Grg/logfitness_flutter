@@ -153,7 +153,25 @@ void main() {
     expect(repo.calls.single.on, todayInOrgTimezone());
     expect(repo.calls.single.to, isNull);
     expect(repo.calls.single.after, isNull);
-    expect(find.text(formatPlainDate(todayInOrgTimezone())), findsOneWidget);
+    // One day: the heading is that date, and From and To both read it.
+    final String today = formatPlainDate(todayInOrgTimezone());
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('check-in-history-title')),
+          )
+          .data,
+      today,
+    );
+    for (final String end in <String>['from', 'to']) {
+      expect(
+        find.descendant(
+          of: find.byKey(ValueKey<String>('check-in-history-$end')),
+          matching: find.text(today),
+        ),
+        findsOneWidget,
+      );
+    }
   });
 
   testWidgets('names who came, when, how, and who let them in', (tester) async {

@@ -387,6 +387,12 @@ Shipped by sub-projects C, D and E; ticked 2026-09-11 against the code.
 
 ## Discovered
 
+- [ ] **2026-12-10** Deleting a visitor is owner-only in the app, but the console and
+      the delete policy also admit a manager at their own branches (saas
+      `20261103110000_managers_delete_visitors.sql`). Offering it needs the button
+      hidden on another branch's visitor, and `deleteVisitor` to treat zero rows
+      deleted as a refusal: a filtered DELETE returns success, not `42501`.
+
 <!-- Format: - [ ] **YYYY-MM-DD** What was found and what to do about it -->
 
 - [ ] **2026-12-10** `AsyncValueView` still spins through Riverpod's automatic retries (about

@@ -57,6 +57,14 @@ void main() {
         StaffCapability.freezeMembership,
         StaffCapability.cancelMembership,
         StaffCapability.refundPayment,
+        // Task 3.5 split these out of broader entries above, one per
+        // permission key. `public.permissions.allowed_roles` has front_desk
+        // on all four keys: `members.edit`, `cards.view`, `visitors.manage`
+        // and `checkin.view`.
+        StaffCapability.editMembers,
+        StaffCapability.issueMemberCards,
+        StaffCapability.workVisitorCallbacks,
+        StaffCapability.viewCheckIns,
       });
     });
 
@@ -219,10 +227,17 @@ void main() {
           // the owner's call. Every seller reads the catalogue to quote a
           // sale, which is why this gates the screen and not the data.
           StaffCapability.manageFees,
+          // `roles.manage` has `allowed_roles = {owner}`.
+          StaffCapability.manageRoles,
+          // PLANNING.md §4. Stricter than the database, whose delete policy
+          // on `visitors` also admits a manager at their own branches
+          // (TASKS.md, Discovered).
+          StaffCapability.deleteVisitor,
         },
         reason:
             'an owner is a manager with reach, plus the gateway keys, the '
-            'gym profile, the fees catalogue and the SIM opt-out list',
+            'gym profile, the fees catalogue, the SIM opt-out list, Users & '
+            'Roles and deleting visitors',
       );
     });
 

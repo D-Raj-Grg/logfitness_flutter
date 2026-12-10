@@ -368,9 +368,10 @@ enum StaffCapability {
   /// [sendMemberMessage], which gated it before.
   workVisitorCallbacks,
 
-  /// Delete a visitor. Owner only, as before (the `owners delete visitors`
-  /// policy), and additionally `visitors.manage`, as the console's
-  /// `deleteVisitor` requires.
+  /// Delete a visitor. Owner only here, and additionally `visitors.manage`, as
+  /// the console's `deleteVisitor` requires. The console and the delete policy
+  /// ("owners and managers delete visitors") also admit a manager at their own
+  /// branches; this app does not offer that yet.
   deleteVisitor,
 
   /// Invite staff, edit a colleague's role, branches and status, reset their
