@@ -114,7 +114,9 @@ enum StaffCapability {
   /// `refund_payment` -- `payments.refund`.
   refundPayment,
 
-  /// Branch reports: `daily_collection` over a range, `arrears_report`.
+  /// The Reports destination and its exports -- `reports.view`, as every
+  /// console page under `/reports`. Arrears and the collection link inside it
+  /// also need `payments.view` ([viewTodaysCollection]).
   viewBranchReports,
 
   /// Add, edit, activate and deactivate membership plans (Settings -> Plans).

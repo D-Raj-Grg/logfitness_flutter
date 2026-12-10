@@ -13,10 +13,10 @@ import 'package:logfitness_flutter/features/cards/cards_screen.dart';
 import 'package:logfitness_flutter/features/members/member_list_screen.dart';
 import 'package:logfitness_flutter/features/notifications/messages_screen.dart';
 import 'package:logfitness_flutter/features/settings/settings_screen.dart';
-import 'package:logfitness_flutter/features/payments/arrears_screen.dart';
 import 'package:logfitness_flutter/features/payments/collection_sheet_screen.dart';
 import 'package:logfitness_flutter/features/phone/inbox_screen.dart';
 import 'package:logfitness_flutter/features/phone/phone_unread_controller.dart';
+import 'package:logfitness_flutter/features/reports/reports_home_screen.dart';
 
 import 'package:logfitness_flutter/features/requests/requests_controller.dart';
 import 'package:logfitness_flutter/features/requests/requests_screen.dart';
@@ -147,10 +147,8 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     requires: StaffCapability.viewTodaysCollection,
     builder: _collectionScreen,
   ),
-  // Arrears is the only report built, and it is the one a counter acts on
-  // rather than reads, so it is what Reports opens on. Phase 6's ranged
-  // collection and expiring-soon dashboards land beside it later; when they
-  // do this becomes an index and arrears becomes a row in it.
+  // The console's `/reports`: the overview and a way into each report,
+  // Arrears among them (`reports_home_screen.dart`).
   StaffDestination(
     id: 'reports',
     label: 'Reports',
@@ -300,9 +298,9 @@ Widget _visitorsScreen() => const VisitorLogScreen();
 /// closure so [staffDestinations] can stay `const`.
 Widget _collectionScreen() => const CollectionSheetScreen();
 
-/// Who owes money, sub-project D's other screen. A top-level function rather
-/// than a closure so [staffDestinations] can stay `const`.
-Widget _reportsScreen() => const ArrearsScreen();
+/// The reports overview and index. A top-level function rather than a closure
+/// so [staffDestinations] can stay `const`.
+Widget _reportsScreen() => const ReportsHomeScreen();
 
 /// The delivery log, sub-project H's screen. A top-level function rather than
 /// a closure so [staffDestinations] can stay `const`.
