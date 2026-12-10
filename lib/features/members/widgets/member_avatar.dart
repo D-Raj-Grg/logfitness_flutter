@@ -67,10 +67,23 @@ class MemberAvatar extends ConsumerWidget {
   Widget _avatar(BuildContext context, String? url) {
     final scheme = Theme.of(context).colorScheme;
 
+    // Decoded near the size it is drawn, not at the photo's 1024 px. The box
+    // is twice the circle so `cover` still has pixels for a photo that is not
+    // square.
+    final int box = (radius * 4 * MediaQuery.devicePixelRatioOf(context))
+        .ceil();
+
     return CircleAvatar(
       radius: radius,
       backgroundColor: scheme.secondaryContainer,
-      foregroundImage: url == null ? null : NetworkImage(url),
+      foregroundImage: url == null
+          ? null
+          : ResizeImage(
+              NetworkImage(url),
+              width: box,
+              height: box,
+              policy: ResizeImagePolicy.fit,
+            ),
       // Reached when the image fails to load as well as when there is none,
       // because `foregroundImage` falls back to the child on error.
       onForegroundImageError: url == null ? null : (_, _) {},

@@ -90,6 +90,9 @@ class MemberListScreen extends ConsumerStatefulWidget {
 }
 
 class _MemberListScreenState extends ConsumerState<MemberListScreen> {
+  /// Signed URLs by storage path, for the rows seen so far.
+  final Map<String, String> _photoUrls = <String, String>{};
+
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
 
@@ -303,19 +306,22 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
                     : null,
                 data: (MemberListState state) {
                   // One signing round trip for the page, not one per row.
-                  final photoUrls =
-                      ref
-                          .watch(
-                            memberPhotoUrlsProvider(
-                              MemberPhotoPaths(
-                                state.rows.map(
-                                  (MemberOverview m) => m.photoPath,
+                  // Kept across pages: a longer list is a new provider, and
+                  // faces already shown must not blink while it signs.
+                  _photoUrls.addAll(
+                    ref
+                            .watch(
+                              memberPhotoUrlsProvider(
+                                MemberPhotoPaths(
+                                  state.rows.map(
+                                    (MemberOverview m) => m.photoPath,
+                                  ),
                                 ),
                               ),
-                            ),
-                          )
-                          .value ??
-                      const <String, String>{};
+                            )
+                            .value ??
+                        const <String, String>{},
+                  );
                   // Who is on the app, a chunk of the list at a time.
                   final Map<String, MemberAppState> appState = _watchAppState(
                     ref,
@@ -347,7 +353,7 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
                       final MemberOverview row = state.rows[index];
                       return MemberTile(
                         member: row,
-                        photoUrl: photoUrls[row.photoPath],
+                        photoUrl: _photoUrls[row.photoPath],
                         appState: appState[row.id],
                         onTap: () => openMemberProfile(context, row.id),
                         menu: MemberRowMenu(member: row),
@@ -414,27 +420,8 @@ class _FilterButton extends ConsumerWidget {
   /// Null hides the entry: the role may not invite in bulk.
   final VoidCallback? onInviteToApp;
 
-  static int? _countFor(MemberListFilter? filter, MemberStatusCounts? c) {
-    if (c == null) {
-      return null;
-    }
-    return switch (filter) {
-      MemberListFilter.active => c.active,
-      MemberListFilter.expiring => c.expiring,
-      MemberListFilter.expired => c.expired,
-      MemberListFilter.frozen => c.frozen,
-      MemberListFilter.dues => c.withDues,
-      _ => null,
-    };
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Watched here, not in the menu builder, so the numbers are already there
-    // when the menu opens.
-    final MemberStatusCounts? counts = ref
-        .watch(memberStatusCountsProvider)
-        .value;
     return FilterMenuButton(
       key: const ValueKey<String>('member-list-more'),
       active: active,
@@ -448,10 +435,7 @@ class _FilterButton extends ConsumerWidget {
               key: memberFilterChipKey(filter),
               label: memberListFilterLabel(filter),
               checked: filter == status,
-              trailing: switch (_countFor(filter, counts)) {
-                final int n => Text('$n'),
-                null => null,
-              },
+              trailing: _FilterCount(filter),
               onChosen: () =>
                   ref.read(memberQueryProvider.notifier).setStatus(filter),
             ),
@@ -481,6 +465,37 @@ class _FilterButton extends ConsumerWidget {
         ];
       },
     );
+  }
+}
+
+/// One entry's number. The counts are first read when the menu that holds
+/// these is first opened, and fill in while it is open.
+class _FilterCount extends ConsumerWidget {
+  const _FilterCount(this.filter);
+
+  final MemberListFilter? filter;
+
+  static int? _countFor(MemberListFilter? filter, MemberStatusCounts? c) {
+    if (c == null) {
+      return null;
+    }
+    return switch (filter) {
+      MemberListFilter.active => c.active,
+      MemberListFilter.expiring => c.expiring,
+      MemberListFilter.expired => c.expired,
+      MemberListFilter.frozen => c.frozen,
+      MemberListFilter.dues => c.withDues,
+      _ => null,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final int? n = _countFor(
+      filter,
+      ref.watch(memberStatusCountsProvider).value,
+    );
+    return n == null ? const SizedBox.shrink() : Text('$n');
   }
 }
 

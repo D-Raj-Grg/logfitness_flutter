@@ -99,7 +99,12 @@ class _FakeMembersRepository implements MembersRepository {
   @override
   Future<MemberStatusCounts> memberStatusCounts({
     List<String>? branchIds,
-  }) async => counts;
+  }) async {
+    countCallCount++;
+    return counts;
+  }
+
+  int countCallCount = 0;
 
   @override
   Never noSuchMethod(Invocation invocation) =>
@@ -278,8 +283,11 @@ void main() {
       );
       await _pump(tester, repository);
 
-      // The counts live in the filter menu, one beside each status.
+      // The counts live in the filter menu, one beside each status, and are
+      // not read until it is opened.
+      expect(repository.countCallCount, 0);
       await _openFilterMenu(tester);
+      expect(repository.countCallCount, 1);
       for (final String n in <String>['12', '3', '4', '1', '2']) {
         expect(find.text(n), findsWidgets);
       }
