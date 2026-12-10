@@ -18,7 +18,12 @@ mixin _$MembershipPlan {
  String get id; String get orgId; String get name; String? get description; PlanType get planType; int? get durationDays; int? get sessionCount;// Money is integer paisa end to end. Never a double, never converted here.
  int get pricePaisa;// The legacy joining fee. Charged only while the org's
 // `fee_catalogue_enabled` is false; the fees catalogue replaces it.
- int get signupFeePaisa; List<String> get branchIds; bool get isActive; int get sortOrder; DateTime get createdAt; DateTime get updatedAt;
+ int get signupFeePaisa; List<String> get branchIds; bool get isActive;// Free freeze days a membership on this plan may take, once (0..30); 0
+// means the plan cannot be frozen. One freeze is still at most 7 days. A
+// membership copies it at sale, so editing it here never takes a freeze
+// away from someone who already paid. Defaulted so a row from before the
+// column existed reads as "cannot be frozen" -- the safe answer.
+ int get freezeDays; int get sortOrder; DateTime get createdAt; DateTime get updatedAt;
 /// Create a copy of MembershipPlan
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -31,16 +36,16 @@ $MembershipPlanCopyWith<MembershipPlan> get copyWith => _$MembershipPlanCopyWith
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is MembershipPlan&&(identical(other.id, id) || other.id == id)&&(identical(other.orgId, orgId) || other.orgId == orgId)&&(identical(other.name, name) || other.name == name)&&(identical(other.description, description) || other.description == description)&&(identical(other.planType, planType) || other.planType == planType)&&(identical(other.durationDays, durationDays) || other.durationDays == durationDays)&&(identical(other.sessionCount, sessionCount) || other.sessionCount == sessionCount)&&(identical(other.pricePaisa, pricePaisa) || other.pricePaisa == pricePaisa)&&(identical(other.signupFeePaisa, signupFeePaisa) || other.signupFeePaisa == signupFeePaisa)&&const DeepCollectionEquality().equals(other.branchIds, branchIds)&&(identical(other.isActive, isActive) || other.isActive == isActive)&&(identical(other.sortOrder, sortOrder) || other.sortOrder == sortOrder)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is MembershipPlan&&(identical(other.id, id) || other.id == id)&&(identical(other.orgId, orgId) || other.orgId == orgId)&&(identical(other.name, name) || other.name == name)&&(identical(other.description, description) || other.description == description)&&(identical(other.planType, planType) || other.planType == planType)&&(identical(other.durationDays, durationDays) || other.durationDays == durationDays)&&(identical(other.sessionCount, sessionCount) || other.sessionCount == sessionCount)&&(identical(other.pricePaisa, pricePaisa) || other.pricePaisa == pricePaisa)&&(identical(other.signupFeePaisa, signupFeePaisa) || other.signupFeePaisa == signupFeePaisa)&&const DeepCollectionEquality().equals(other.branchIds, branchIds)&&(identical(other.isActive, isActive) || other.isActive == isActive)&&(identical(other.freezeDays, freezeDays) || other.freezeDays == freezeDays)&&(identical(other.sortOrder, sortOrder) || other.sortOrder == sortOrder)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,orgId,name,description,planType,durationDays,sessionCount,pricePaisa,signupFeePaisa,const DeepCollectionEquality().hash(branchIds),isActive,sortOrder,createdAt,updatedAt);
+int get hashCode => Object.hash(runtimeType,id,orgId,name,description,planType,durationDays,sessionCount,pricePaisa,signupFeePaisa,const DeepCollectionEquality().hash(branchIds),isActive,freezeDays,sortOrder,createdAt,updatedAt);
 
 @override
 String toString() {
-  return 'MembershipPlan(id: $id, orgId: $orgId, name: $name, description: $description, planType: $planType, durationDays: $durationDays, sessionCount: $sessionCount, pricePaisa: $pricePaisa, signupFeePaisa: $signupFeePaisa, branchIds: $branchIds, isActive: $isActive, sortOrder: $sortOrder, createdAt: $createdAt, updatedAt: $updatedAt)';
+  return 'MembershipPlan(id: $id, orgId: $orgId, name: $name, description: $description, planType: $planType, durationDays: $durationDays, sessionCount: $sessionCount, pricePaisa: $pricePaisa, signupFeePaisa: $signupFeePaisa, branchIds: $branchIds, isActive: $isActive, freezeDays: $freezeDays, sortOrder: $sortOrder, createdAt: $createdAt, updatedAt: $updatedAt)';
 }
 
 
@@ -51,7 +56,7 @@ abstract mixin class $MembershipPlanCopyWith<$Res>  {
   factory $MembershipPlanCopyWith(MembershipPlan value, $Res Function(MembershipPlan) _then) = _$MembershipPlanCopyWithImpl;
 @useResult
 $Res call({
- String id, String orgId, String name, String? description, PlanType planType, int? durationDays, int? sessionCount, int pricePaisa, int signupFeePaisa, List<String> branchIds, bool isActive, int sortOrder, DateTime createdAt, DateTime updatedAt
+ String id, String orgId, String name, String? description, PlanType planType, int? durationDays, int? sessionCount, int pricePaisa, int signupFeePaisa, List<String> branchIds, bool isActive, int freezeDays, int sortOrder, DateTime createdAt, DateTime updatedAt
 });
 
 
@@ -68,7 +73,7 @@ class _$MembershipPlanCopyWithImpl<$Res>
 
 /// Create a copy of MembershipPlan
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? orgId = null,Object? name = null,Object? description = freezed,Object? planType = null,Object? durationDays = freezed,Object? sessionCount = freezed,Object? pricePaisa = null,Object? signupFeePaisa = null,Object? branchIds = null,Object? isActive = null,Object? sortOrder = null,Object? createdAt = null,Object? updatedAt = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? orgId = null,Object? name = null,Object? description = freezed,Object? planType = null,Object? durationDays = freezed,Object? sessionCount = freezed,Object? pricePaisa = null,Object? signupFeePaisa = null,Object? branchIds = null,Object? isActive = null,Object? freezeDays = null,Object? sortOrder = null,Object? createdAt = null,Object? updatedAt = null,}) {
   return _then(_self.copyWith(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,orgId: null == orgId ? _self.orgId : orgId // ignore: cast_nullable_to_non_nullable
@@ -81,7 +86,8 @@ as int?,pricePaisa: null == pricePaisa ? _self.pricePaisa : pricePaisa // ignore
 as int,signupFeePaisa: null == signupFeePaisa ? _self.signupFeePaisa : signupFeePaisa // ignore: cast_nullable_to_non_nullable
 as int,branchIds: null == branchIds ? _self.branchIds : branchIds // ignore: cast_nullable_to_non_nullable
 as List<String>,isActive: null == isActive ? _self.isActive : isActive // ignore: cast_nullable_to_non_nullable
-as bool,sortOrder: null == sortOrder ? _self.sortOrder : sortOrder // ignore: cast_nullable_to_non_nullable
+as bool,freezeDays: null == freezeDays ? _self.freezeDays : freezeDays // ignore: cast_nullable_to_non_nullable
+as int,sortOrder: null == sortOrder ? _self.sortOrder : sortOrder // ignore: cast_nullable_to_non_nullable
 as int,createdAt: null == createdAt ? _self.createdAt : createdAt // ignore: cast_nullable_to_non_nullable
 as DateTime,updatedAt: null == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
 as DateTime,
@@ -169,10 +175,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String orgId,  String name,  String? description,  PlanType planType,  int? durationDays,  int? sessionCount,  int pricePaisa,  int signupFeePaisa,  List<String> branchIds,  bool isActive,  int sortOrder,  DateTime createdAt,  DateTime updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String orgId,  String name,  String? description,  PlanType planType,  int? durationDays,  int? sessionCount,  int pricePaisa,  int signupFeePaisa,  List<String> branchIds,  bool isActive,  int freezeDays,  int sortOrder,  DateTime createdAt,  DateTime updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _MembershipPlan() when $default != null:
-return $default(_that.id,_that.orgId,_that.name,_that.description,_that.planType,_that.durationDays,_that.sessionCount,_that.pricePaisa,_that.signupFeePaisa,_that.branchIds,_that.isActive,_that.sortOrder,_that.createdAt,_that.updatedAt);case _:
+return $default(_that.id,_that.orgId,_that.name,_that.description,_that.planType,_that.durationDays,_that.sessionCount,_that.pricePaisa,_that.signupFeePaisa,_that.branchIds,_that.isActive,_that.freezeDays,_that.sortOrder,_that.createdAt,_that.updatedAt);case _:
   return orElse();
 
 }
@@ -190,10 +196,10 @@ return $default(_that.id,_that.orgId,_that.name,_that.description,_that.planType
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String orgId,  String name,  String? description,  PlanType planType,  int? durationDays,  int? sessionCount,  int pricePaisa,  int signupFeePaisa,  List<String> branchIds,  bool isActive,  int sortOrder,  DateTime createdAt,  DateTime updatedAt)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String orgId,  String name,  String? description,  PlanType planType,  int? durationDays,  int? sessionCount,  int pricePaisa,  int signupFeePaisa,  List<String> branchIds,  bool isActive,  int freezeDays,  int sortOrder,  DateTime createdAt,  DateTime updatedAt)  $default,) {final _that = this;
 switch (_that) {
 case _MembershipPlan():
-return $default(_that.id,_that.orgId,_that.name,_that.description,_that.planType,_that.durationDays,_that.sessionCount,_that.pricePaisa,_that.signupFeePaisa,_that.branchIds,_that.isActive,_that.sortOrder,_that.createdAt,_that.updatedAt);case _:
+return $default(_that.id,_that.orgId,_that.name,_that.description,_that.planType,_that.durationDays,_that.sessionCount,_that.pricePaisa,_that.signupFeePaisa,_that.branchIds,_that.isActive,_that.freezeDays,_that.sortOrder,_that.createdAt,_that.updatedAt);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -210,10 +216,10 @@ return $default(_that.id,_that.orgId,_that.name,_that.description,_that.planType
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String orgId,  String name,  String? description,  PlanType planType,  int? durationDays,  int? sessionCount,  int pricePaisa,  int signupFeePaisa,  List<String> branchIds,  bool isActive,  int sortOrder,  DateTime createdAt,  DateTime updatedAt)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String orgId,  String name,  String? description,  PlanType planType,  int? durationDays,  int? sessionCount,  int pricePaisa,  int signupFeePaisa,  List<String> branchIds,  bool isActive,  int freezeDays,  int sortOrder,  DateTime createdAt,  DateTime updatedAt)?  $default,) {final _that = this;
 switch (_that) {
 case _MembershipPlan() when $default != null:
-return $default(_that.id,_that.orgId,_that.name,_that.description,_that.planType,_that.durationDays,_that.sessionCount,_that.pricePaisa,_that.signupFeePaisa,_that.branchIds,_that.isActive,_that.sortOrder,_that.createdAt,_that.updatedAt);case _:
+return $default(_that.id,_that.orgId,_that.name,_that.description,_that.planType,_that.durationDays,_that.sessionCount,_that.pricePaisa,_that.signupFeePaisa,_that.branchIds,_that.isActive,_that.freezeDays,_that.sortOrder,_that.createdAt,_that.updatedAt);case _:
   return null;
 
 }
@@ -225,7 +231,7 @@ return $default(_that.id,_that.orgId,_that.name,_that.description,_that.planType
 
 @JsonSerializable(fieldRename: FieldRename.snake)
 class _MembershipPlan implements MembershipPlan {
-  const _MembershipPlan({required this.id, required this.orgId, required this.name, this.description, required this.planType, this.durationDays, this.sessionCount, required this.pricePaisa, required this.signupFeePaisa, required final  List<String> branchIds, required this.isActive, required this.sortOrder, required this.createdAt, required this.updatedAt}): _branchIds = branchIds;
+  const _MembershipPlan({required this.id, required this.orgId, required this.name, this.description, required this.planType, this.durationDays, this.sessionCount, required this.pricePaisa, required this.signupFeePaisa, required final  List<String> branchIds, required this.isActive, this.freezeDays = 0, required this.sortOrder, required this.createdAt, required this.updatedAt}): _branchIds = branchIds;
   factory _MembershipPlan.fromJson(Map<String, dynamic> json) => _$MembershipPlanFromJson(json);
 
 @override final  String id;
@@ -248,6 +254,12 @@ class _MembershipPlan implements MembershipPlan {
 }
 
 @override final  bool isActive;
+// Free freeze days a membership on this plan may take, once (0..30); 0
+// means the plan cannot be frozen. One freeze is still at most 7 days. A
+// membership copies it at sale, so editing it here never takes a freeze
+// away from someone who already paid. Defaulted so a row from before the
+// column existed reads as "cannot be frozen" -- the safe answer.
+@override@JsonKey() final  int freezeDays;
 @override final  int sortOrder;
 @override final  DateTime createdAt;
 @override final  DateTime updatedAt;
@@ -265,16 +277,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _MembershipPlan&&(identical(other.id, id) || other.id == id)&&(identical(other.orgId, orgId) || other.orgId == orgId)&&(identical(other.name, name) || other.name == name)&&(identical(other.description, description) || other.description == description)&&(identical(other.planType, planType) || other.planType == planType)&&(identical(other.durationDays, durationDays) || other.durationDays == durationDays)&&(identical(other.sessionCount, sessionCount) || other.sessionCount == sessionCount)&&(identical(other.pricePaisa, pricePaisa) || other.pricePaisa == pricePaisa)&&(identical(other.signupFeePaisa, signupFeePaisa) || other.signupFeePaisa == signupFeePaisa)&&const DeepCollectionEquality().equals(other._branchIds, _branchIds)&&(identical(other.isActive, isActive) || other.isActive == isActive)&&(identical(other.sortOrder, sortOrder) || other.sortOrder == sortOrder)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _MembershipPlan&&(identical(other.id, id) || other.id == id)&&(identical(other.orgId, orgId) || other.orgId == orgId)&&(identical(other.name, name) || other.name == name)&&(identical(other.description, description) || other.description == description)&&(identical(other.planType, planType) || other.planType == planType)&&(identical(other.durationDays, durationDays) || other.durationDays == durationDays)&&(identical(other.sessionCount, sessionCount) || other.sessionCount == sessionCount)&&(identical(other.pricePaisa, pricePaisa) || other.pricePaisa == pricePaisa)&&(identical(other.signupFeePaisa, signupFeePaisa) || other.signupFeePaisa == signupFeePaisa)&&const DeepCollectionEquality().equals(other._branchIds, _branchIds)&&(identical(other.isActive, isActive) || other.isActive == isActive)&&(identical(other.freezeDays, freezeDays) || other.freezeDays == freezeDays)&&(identical(other.sortOrder, sortOrder) || other.sortOrder == sortOrder)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,orgId,name,description,planType,durationDays,sessionCount,pricePaisa,signupFeePaisa,const DeepCollectionEquality().hash(_branchIds),isActive,sortOrder,createdAt,updatedAt);
+int get hashCode => Object.hash(runtimeType,id,orgId,name,description,planType,durationDays,sessionCount,pricePaisa,signupFeePaisa,const DeepCollectionEquality().hash(_branchIds),isActive,freezeDays,sortOrder,createdAt,updatedAt);
 
 @override
 String toString() {
-  return 'MembershipPlan(id: $id, orgId: $orgId, name: $name, description: $description, planType: $planType, durationDays: $durationDays, sessionCount: $sessionCount, pricePaisa: $pricePaisa, signupFeePaisa: $signupFeePaisa, branchIds: $branchIds, isActive: $isActive, sortOrder: $sortOrder, createdAt: $createdAt, updatedAt: $updatedAt)';
+  return 'MembershipPlan(id: $id, orgId: $orgId, name: $name, description: $description, planType: $planType, durationDays: $durationDays, sessionCount: $sessionCount, pricePaisa: $pricePaisa, signupFeePaisa: $signupFeePaisa, branchIds: $branchIds, isActive: $isActive, freezeDays: $freezeDays, sortOrder: $sortOrder, createdAt: $createdAt, updatedAt: $updatedAt)';
 }
 
 
@@ -285,7 +297,7 @@ abstract mixin class _$MembershipPlanCopyWith<$Res> implements $MembershipPlanCo
   factory _$MembershipPlanCopyWith(_MembershipPlan value, $Res Function(_MembershipPlan) _then) = __$MembershipPlanCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String orgId, String name, String? description, PlanType planType, int? durationDays, int? sessionCount, int pricePaisa, int signupFeePaisa, List<String> branchIds, bool isActive, int sortOrder, DateTime createdAt, DateTime updatedAt
+ String id, String orgId, String name, String? description, PlanType planType, int? durationDays, int? sessionCount, int pricePaisa, int signupFeePaisa, List<String> branchIds, bool isActive, int freezeDays, int sortOrder, DateTime createdAt, DateTime updatedAt
 });
 
 
@@ -302,7 +314,7 @@ class __$MembershipPlanCopyWithImpl<$Res>
 
 /// Create a copy of MembershipPlan
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? orgId = null,Object? name = null,Object? description = freezed,Object? planType = null,Object? durationDays = freezed,Object? sessionCount = freezed,Object? pricePaisa = null,Object? signupFeePaisa = null,Object? branchIds = null,Object? isActive = null,Object? sortOrder = null,Object? createdAt = null,Object? updatedAt = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? orgId = null,Object? name = null,Object? description = freezed,Object? planType = null,Object? durationDays = freezed,Object? sessionCount = freezed,Object? pricePaisa = null,Object? signupFeePaisa = null,Object? branchIds = null,Object? isActive = null,Object? freezeDays = null,Object? sortOrder = null,Object? createdAt = null,Object? updatedAt = null,}) {
   return _then(_MembershipPlan(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,orgId: null == orgId ? _self.orgId : orgId // ignore: cast_nullable_to_non_nullable
@@ -315,7 +327,8 @@ as int?,pricePaisa: null == pricePaisa ? _self.pricePaisa : pricePaisa // ignore
 as int,signupFeePaisa: null == signupFeePaisa ? _self.signupFeePaisa : signupFeePaisa // ignore: cast_nullable_to_non_nullable
 as int,branchIds: null == branchIds ? _self._branchIds : branchIds // ignore: cast_nullable_to_non_nullable
 as List<String>,isActive: null == isActive ? _self.isActive : isActive // ignore: cast_nullable_to_non_nullable
-as bool,sortOrder: null == sortOrder ? _self.sortOrder : sortOrder // ignore: cast_nullable_to_non_nullable
+as bool,freezeDays: null == freezeDays ? _self.freezeDays : freezeDays // ignore: cast_nullable_to_non_nullable
+as int,sortOrder: null == sortOrder ? _self.sortOrder : sortOrder // ignore: cast_nullable_to_non_nullable
 as int,createdAt: null == createdAt ? _self.createdAt : createdAt // ignore: cast_nullable_to_non_nullable
 as DateTime,updatedAt: null == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
 as DateTime,

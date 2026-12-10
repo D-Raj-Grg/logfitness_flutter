@@ -57,6 +57,15 @@ class OrgSettingsRepository {
           '_value': values.notificationLocale,
         },
       );
+      // The owner's freeze switch. `set_org_setting` takes a boolean for it
+      // and refuses anything else (`20261209120000_freeze_seven_days.sql`).
+      await _client.rpc<dynamic>(
+        'set_org_setting',
+        params: <String, dynamic>{
+          '_key': 'freeze_enabled',
+          '_value': values.freezeEnabled,
+        },
+      );
     });
   }
 }

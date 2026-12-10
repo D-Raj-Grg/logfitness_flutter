@@ -4,11 +4,18 @@
 // joining, edit, and register them as a member. Everything reports its
 // outcome -- a refusal from the database has to reach the person who tried it,
 // because role gating in this app is UX only (CLAUDE.md).
+//
+// A visit booked in the members' app is the same screen with one more action
+// and one fewer set. Arrived is the first thing the desk does when the person
+// walks in; until then there is no welcome SMS and no message sheet, because
+// `visitor_message_target` refuses an un-arrived booking and a button that can
+// only fail is not an action.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/visitors/visitor.dart';
+import 'package:logfitness_flutter/data/visitors/visitor_booking.dart';
 import 'package:logfitness_flutter/data/visitors/visitors_repository.dart';
 import 'package:logfitness_flutter/data/plans/membership_plan.dart';
 import 'package:logfitness_flutter/data/plans/plans_repository.dart';
@@ -23,6 +30,7 @@ import 'package:logfitness_flutter/features/notifications/visitor_message_sheet.
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_actions_controller.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_form_screen.dart';
+import 'package:logfitness_flutter/features/visitors/widgets/visitor_app_badge.dart';
 import 'package:logfitness_flutter/features/visitors/widgets/visitor_dial.dart';
 import 'package:logfitness_flutter/features/visitors/widgets/visitor_labels.dart';
 import 'package:logfitness_flutter/features/visitors/widgets/visitor_status_badge.dart';
@@ -107,8 +115,13 @@ class _Detail extends ConsumerWidget {
     // Same gate as the member profile's Send SMS, and the same rule behind it:
     // `visitor_message_target` refuses a trainer itself, so hiding the buttons
     // is a courtesy and the refusal still has to reach the screen.
-    final canSendMessage =
+    // `mark_visitor_arrived` draws the same line (owner, manager, front desk),
+    // which is why Arrived reads this too -- the console's `canWorkCallbacks`.
+    final canWorkCallbacks =
         capabilities.contains(StaffCapability.sendMemberMessage);
+
+    // Booked in the app and not yet here: no message of any kind until Arrived.
+    final pending = visitor.isPendingAppBooking;
 
     final muted = theme.textTheme.bodyMedium
         ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
@@ -124,13 +137,20 @@ class _Detail extends ConsumerWidget {
             Expanded(
               child: Text(visitor.fullName, style: theme.textTheme.headlineSmall),
             ),
+            if (visitor.isAppBooking) ...<Widget>[
+              const SizedBox(width: Brand.spaceSm),
+              const VisitorAppBadge(),
+            ],
             const SizedBox(width: Brand.spaceSm),
             VisitorStatusBadge(visitor.status),
           ],
         ),
         const SizedBox(height: Brand.spaceXs),
         Text(
+          // A booking still to come says so: the day printed bare would read as
+          // a day they came.
           '${visitorKindLabel(visitor.kind)} · '
+          '${pending ? '${visitDateLabel(visitor, todayInOrgTimezone())} ' : ''}'
           '${formatPlainDate(visitor.visitedOn)}',
           style: muted,
         ),
@@ -186,6 +206,20 @@ class _Detail extends ConsumerWidget {
             ),
           )
         else ...<Widget>[
+          if (pending && canWorkCallbacks) ...<Widget>[
+            // One tap, no confirmation: the first thing the desk does when
+            // someone who booked walks in, and the welcome SMS (if the gym's
+            // rule is on) goes out with it.
+            FilledButton.icon(
+              key: const ValueKey<String>('visitor-arrived'),
+              style:
+                  FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+              onPressed: busy ? null : () => _markArrived(context, ref),
+              icon: const Icon(Icons.how_to_reg_outlined),
+              label: Text(busy ? 'Working…' : 'Arrived'),
+            ),
+            const SizedBox(height: Brand.spaceSm),
+          ],
           // Next step: the two things a desk does with an open walk-in.
           FilledButton.icon(
             key: const ValueKey<String>('visitor-register'),
@@ -213,7 +247,7 @@ class _Detail extends ConsumerWidget {
               label: const Text('Mark as followed up'),
             ),
           ],
-          if (canSendMessage) ...<Widget>[
+          if (canWorkCallbacks && !pending) ...<Widget>[
             const SizedBox(height: Brand.spaceMd),
             // Welcome is one tap, no sheet: the gym's own wording, rendered
             // in Postgres, so it reads like the one the insert trigger sends.
@@ -327,6 +361,30 @@ class _Detail extends ConsumerWidget {
     }
   }
 
+  Future<void> _markArrived(BuildContext context, WidgetRef ref) async {
+    final result =
+        await ref.read(visitorActionsProvider.notifier).markArrived(visitor.id);
+    if (!context.mounted) {
+      return;
+    }
+    switch (result) {
+      case VisitorActionSucceeded():
+        ref.invalidate(visitorDetailProvider(visitor.id));
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(content: Text('Marked arrived.')));
+      case VisitorActionFailed(:final failure):
+        // Another desk got there first: this screen is the stale one, so read
+        // the row again and let the Arrived button go. Every other refusal
+        // leaves the row as it was -- nothing is dropped optimistically.
+        if (result.isStaleRow) {
+          ref.invalidate(visitorDetailProvider(visitor.id));
+        }
+        // The database's own sentence, verbatim.
+        showFailureSnackBar(context, failure);
+    }
+  }
+
   Future<void> _register(BuildContext context, WidgetRef ref) async {
     // Registering from a walk-in *is* a prefilled registration, and passing
     // the visitor id is what makes the new member get linked back — the
@@ -415,7 +473,20 @@ class _Timeline extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final events = <(String, String)>[
-      ('Walked in', formatPlainDate(visitor.visitedOn)),
+      // An app booking has two dates and they mean different things: when it was
+      // made, and the day the person wants to come (or came). "Walked in" would
+      // be false for one that is still to come.
+      if (visitor.isAppBooking) ...<(String, String)>[
+        ('Booked in the app', formatDate(visitor.createdAt)),
+        if (visitor.arrivedAt != null)
+          ('Arrived', formatDate(visitor.arrivedAt!))
+        else if (visitor.isPendingAppBooking)
+          (
+            visitDateLabel(visitor, todayInOrgTimezone()),
+            formatPlainDate(visitor.visitedOn),
+          ),
+      ] else
+        ('Walked in', formatPlainDate(visitor.visitedOn)),
       if (visitor.status == VisitorStatus.contacted)
         ('Followed up', formatDate(visitor.updatedAt)),
       if (visitor.status == VisitorStatus.lost)

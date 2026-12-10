@@ -1,4 +1,5 @@
-// The branch switcher in the staff shell's app bar. TASKS.md Phase 5:
+// The branch switcher in the staff shell's side menu (it was in the app bar
+// until the menu landed, Task 2.0). TASKS.md Phase 5:
 // "Branch switcher in the staff shell, options limited to branch_ids[] from
 // claims."
 //
@@ -16,42 +17,64 @@ const Key branchSwitcherKey = Key('branch-switcher');
 /// selected" value in [SelectedBranch] without a nullable menu value.
 const String _aggregateValue = '__all__';
 
+/// Whether the switcher has anything to offer, and so whether the shell
+/// should say which branch is in scope.
+///
+/// Most gyms in this market are a single outlet, and for them a branch control
+/// is a permanent no-op in a valuable strip of the screen. `canSwitch` is
+/// claims-derived, and an owner's claim says "the whole org" whether that org
+/// has one branch or fifty -- so the claim cannot answer this and the branch
+/// list has to. One branch means nothing to switch between, and an empty
+/// dropdown teaches a person at a counter that the header holds nothing
+/// useful. While the list has not loaded, the claim's answer stands.
+///
+/// Shared by [BranchSwitcher] and the app bar's scope label so the two appear
+/// and disappear together.
+final branchSwitcherOfferedProvider = Provider<bool>((ref) {
+  if (!ref.watch(branchScopeProvider).canSwitch) {
+    return false;
+  }
+  final int? realBranchCount = ref.watch(branchesProvider).value?.length;
+  return realBranchCount == null || realBranchCount >= 2;
+});
+
+/// "All branches" for an owner covers the org, including a branch created
+/// since this token was minted; for everyone else it means "all of mine". The
+/// wording has to differ, because to a manager the two are not the same claim
+/// about what they are seeing.
+String _aggregateLabel(BranchScope scope) =>
+    scope.isOrgWide ? 'All branches' : 'All my branches';
+
+/// What [scope] is looking at, in words: the branch's name, or the aggregate.
+///
+/// The one phrase for it, used by the switcher's button and by the app bar, so
+/// the two never describe the same selection differently.
+String branchScopeLabel(BranchScope scope, Map<String, String> names) {
+  final String? selected = scope.selectedBranchId;
+  return selected == null
+      ? _aggregateLabel(scope)
+      : branchLabel(selected, names);
+}
+
 /// A [PopupMenuButton] over the branches on the `branch_ids[]` claim.
 ///
 /// Renders nothing when there is only one thing to look at — a front desk
 /// assigned to a single branch has no decision to make, and an inert control
-/// in the app bar only invites one.
+/// only invites one. See [branchSwitcherOfferedProvider].
 class BranchSwitcher extends ConsumerWidget {
   const BranchSwitcher({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(branchSwitcherOfferedProvider)) {
+      return const SizedBox.shrink();
+    }
+
     final scope = ref.watch(branchScopeProvider);
-    if (!scope.canSwitch) {
-      return const SizedBox.shrink();
-    }
-
-    // Most gyms in this market are a single outlet, and for them this control
-    // is a permanent no-op sitting in the most valuable strip of the screen.
-    // `canSwitch` is claims-derived, and an owner's claim says "the whole org"
-    // whether that org has one branch or fifty — so the claim cannot answer
-    // this and the branch list has to. One branch, or none loaded yet, means
-    // no switcher: there is nothing to switch between, and an empty dropdown
-    // teaches a person at a counter that the header holds nothing useful.
-    final branches = ref.watch(branchesProvider);
-    final realBranchCount = branches.value?.length;
-    if (realBranchCount != null && realBranchCount < 2) {
-      return const SizedBox.shrink();
-    }
-
     final names = ref.watch(branchNamesProvider);
     final theme = Theme.of(context);
 
-    // "All branches" for an owner covers the org, including a branch created
-    // since this token was minted; for everyone else it means "all of mine".
-    // The wording has to differ, because to a manager the two are not the
-    // same claim about what they are seeing.
-    final aggregateLabel = scope.isOrgWide ? 'All branches' : 'All my branches';
+    final aggregateLabel = _aggregateLabel(scope);
     final selected = scope.selectedBranchId;
 
     return PopupMenuButton<String>(
@@ -87,9 +110,7 @@ class BranchSwitcher extends ConsumerWidget {
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 140),
               child: Text(
-                selected == null
-                    ? aggregateLabel
-                    : branchLabel(selected, names),
+                branchScopeLabel(scope, names),
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.labelLarge,
               ),

@@ -49,6 +49,25 @@ class OrgsRepository {
 
   static const String _table = 'orgs';
 
+  /// May the desk freeze memberships? On unless the owner turned it off -- no
+  /// stored value means on. Mirrors the console's `getFreezeEnabled`.
+  ///
+  /// `freeze_membership` refuses on its own when it is off; this only decides
+  /// whether a Freeze action is offered, and what the plan line says about it.
+  /// A row RLS hides reads as on, the same as an unset key: the server's
+  /// refusal is the rule, and a hidden button must not be the thing that
+  /// stands in for it.
+  Future<bool> getFreezeEnabled(String orgId) {
+    return guardFailures(() async {
+      final Map<String, dynamic>? row = await _client
+          .from(_table)
+          .select('settings')
+          .eq('id', orgId)
+          .maybeSingle();
+      return freezeEnabledFromSettings(row?['settings']);
+    });
+  }
+
   /// The letterhead row, or null when RLS hides it.
   Future<OrgProfile?> profile(String orgId) {
     return guardFailures(() async {

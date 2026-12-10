@@ -15,10 +15,13 @@ import 'package:logfitness_flutter/data/members/member.dart';
 import 'package:logfitness_flutter/data/members/member_overview.dart';
 import 'package:logfitness_flutter/data/members/members_repository.dart';
 import 'package:logfitness_flutter/data/memberships/membership.dart';
+import 'package:logfitness_flutter/data/memberships/membership_freeze.dart';
 import 'package:logfitness_flutter/data/memberships/memberships_repository.dart';
+import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
 import 'package:logfitness_flutter/data/payments/invoice.dart';
 import 'package:logfitness_flutter/data/payments/payment_with_collector.dart';
 import 'package:logfitness_flutter/data/payments/payments_repository.dart';
+import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 
 /// The header of the profile: the view row for plan, expiry and dues, and the
 /// table row for the fields the view does not carry (email, invite state, the
@@ -90,3 +93,30 @@ final memberPaymentsProvider =
           .read(paymentsRepositoryProvider)
           .listPaymentsForMember(memberId);
     });
+
+/// Every freeze this member has had, newest first. The Freezes tab, and the
+/// Freeze line on the Actions tab ("Used: 7 days, ...").
+///
+/// Written by a trigger and read-only here; complete from 2026-12-02.
+final memberFreezesProvider =
+    FutureProvider.family<List<MembershipFreeze>, String>((
+      ref,
+      String memberId,
+    ) async {
+      return ref
+          .read(membershipsRepositoryProvider)
+          .listFreezesForMember(memberId);
+    });
+
+/// May the desk freeze memberships at this gym? On unless the owner turned it
+/// off. Only the Freeze line's wording reads it -- `member_overview`'s
+/// `freeze_available` already folds the switch in, and `freeze_membership`
+/// refuses on its own -- so a failed read resolves to on rather than hiding
+/// the reason behind an error.
+final freezeEnabledProvider = FutureProvider<bool>((Ref ref) async {
+  final String? orgId = ref.watch(claimsProvider)?.orgId;
+  if (orgId == null) {
+    return true;
+  }
+  return ref.read(orgsRepositoryProvider).getFreezeEnabled(orgId);
+});
