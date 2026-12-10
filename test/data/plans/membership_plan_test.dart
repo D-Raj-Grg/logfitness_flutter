@@ -14,6 +14,7 @@ Map<String, dynamic> _row(Map<String, dynamic> overrides) => <String, dynamic>{
   'signup_fee_paisa': 50000,
   'branch_ids': <String>[],
   'is_active': true,
+  'freeze_days': 15,
   'sort_order': 10,
   'created_at': '2026-01-01T00:00:00+00:00',
   'updated_at': '2026-01-01T00:00:00+00:00',
@@ -35,6 +36,15 @@ void main() {
     // filter is two clauses and not just a containment test.
     expect(plan.branchIds, isEmpty);
     expect(plan.isActive, isTrue);
+    // Free freeze days (0..30); one freeze is still at most 7 of them.
+    expect(plan.freezeDays, 15);
+  });
+
+  test('a row from before freeze_days existed reads as 0: cannot be frozen', () {
+    final Map<String, dynamic> row = _row(<String, dynamic>{})
+      ..remove('freeze_days');
+
+    expect(MembershipPlan.fromJson(row).freezeDays, 0);
   });
 
   test('maps a session pack scoped to two branches', () {

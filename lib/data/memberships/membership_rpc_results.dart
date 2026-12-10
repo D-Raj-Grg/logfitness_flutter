@@ -52,6 +52,15 @@ abstract class FreezeMembershipResult with _$FreezeMembershipResult {
 
     /// `org_today(org_id)`, not the device's today. A `date`.
     @PlainDateConverter() required DateTime frozenOn,
+
+    /// The day the membership resumes on its own. Always present from
+    /// `20261209120000_freeze_seven_days.sql` on; null only in the shape the
+    /// function had before it, which the console's own type still allows.
+    @NullablePlainDateConverter() DateTime? frozenUntil,
+
+    /// `frozen_until - frozen_on`, computed in Postgres. Read it rather than
+    /// recomputing it from this phone's clock.
+    int? days,
   }) = _FreezeMembershipResult;
 
   factory FreezeMembershipResult.fromJson(Map<String, dynamic> json) =>

@@ -216,13 +216,11 @@ void main() {
 
     testWidgets('the same helper badges a bottom-bar icon', (tester) async {
       // The bar uses `staffDestinationIcon` too; this is its contract.
-      late WidgetRef captured;
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
             home: Consumer(
               builder: (context, ref, _) {
-                captured = ref;
                 return Column(
                   children: <Widget>[
                     staffDestinationIcon(ref, _requests, _requests.icon),
@@ -237,7 +235,6 @@ void main() {
 
       expect(find.byType(Badge), findsOneWidget);
       expect(find.text('3'), findsOneWidget);
-      expect(captured, isNotNull);
     });
   });
 

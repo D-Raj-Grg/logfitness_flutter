@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logfitness_flutter/data/orgs/org_settings_repository.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/validation/org_preferences.dart';
+import 'package:logfitness_flutter/features/members/member_detail_controller.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 
 final FutureProvider<OrgPreferences?> orgPreferencesProvider =
@@ -23,15 +24,25 @@ class PreferencesSaveController extends Notifier<bool> {
     state = true;
     try {
       await ref.read(orgSettingsRepositoryProvider).savePreferences(values);
-      ref.invalidate(orgPreferencesProvider);
+      _refresh();
       return null;
     } catch (error, stackTrace) {
-      // A half-applied save is possible (two keys); re-read either way.
-      ref.invalidate(orgPreferencesProvider);
+      // A half-applied save is possible (several keys); re-read either way.
+      _refresh();
       return mapError(error, stackTrace);
     } finally {
       state = false;
     }
+  }
+
+  /// Everything that read these settings. The freeze switch is also read by
+  /// the member profile -- as the switch itself, and folded into the overview's
+  /// `freeze_available` -- and both are cached, so without this a desk that has
+  /// just turned freezing off would keep seeing a live Freeze tile.
+  void _refresh() {
+    ref.invalidate(orgPreferencesProvider);
+    ref.invalidate(freezeEnabledProvider);
+    ref.invalidate(memberProfileProvider);
   }
 }
 

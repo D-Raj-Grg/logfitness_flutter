@@ -207,6 +207,19 @@ Two decisions taken while scoping it:
       the receipt gained a floor and no cadence, so it is `hasMinAmount` and
       `hasRepeat` now, mirroring the console's own split.
 
+### Fees catalogue (2026-10-27)
+
+Mirrors `logfitness_saas`' fees catalogue (see its TASKS.md). Supersedes the fixed card-fee fields of 2026-10-26.
+
+- [x] `Fee` model, `FeesRepository` (read for every seller, write for the owner), `FeeChargeRule`, `validateFee`, `feeSetupProvider` / `feeCatalogueProvider`.
+- [x] Settings, Fees: list, add, edit, activate/deactivate; owner only (`StaffCapability.manageFees`). Plan chips plus an "All plans" switch.
+- [x] `saleFees` / `feeQuote` mirror `sale_fees()`; renew and register screens quote from the catalogue when the org's switch is on and from the plan's joining fee when it is off. Summary lines show each fee and, on a renewal, each once-fee taken back off.
+- [x] Invoice lines and savings banner read the sale's recorded `membership_fees`, with the legacy signup columns as fallback for older sales.
+- [x] Plan form shows the plan's fees read-only once the catalogue is on; the legacy joining fee input stays while it is off.
+- [x] 2.0 parity Task 1.1: merged into the 2.0 line; `Fee` is freezed + json_serializable (`Fee.fromRow` kept as an alias of `fromJson`); `saleFees` is pinned to the backend's `sale_fees()` by the cases of `supabase/tests/fees.sql`.
+- [x] ~~Bump version, build, TestFlight.~~ Superseded 2026-12-10: no 1.6 release; the fees catalogue ships inside the single 2.0.0 release (Task 7.1). That build must still be on every LOG Fitness staff device before the cutover in `logfitness_saas/TASKS.md`.
+- [x] A sale never quotes from a guess: the renew screen shows no form, and the register screen no plan picker (and a disabled submit), until `feeSetupProvider` has a value; a failed read shows the failure with a retry. `projectRenewal` takes `feeSetup` as a required argument.
+
 ### Discovered
 
 - `find.byType(FilledButton)` does not match `FilledButton.icon`, which builds a
@@ -504,6 +517,16 @@ Shipped by sub-projects C, D and E; ticked 2026-09-11 against the code.
       in `_submit` (`_saleGap`), independently of what happens to be on screen. Anything else
       that relies on a validator in a long scrolling form has the same hole.
 
+- [ ] **2026-12-10** The shared empty and failure states overflow a short phone, and the
+      Members screen shows them. At 320 px wide the empty state's `Column`
+      (`async_value_view.dart:56`) overflows by 82 px on a 568 px-tall screen, 10 px at 640 px,
+      and 122 px at 1.6x text on 720 px; the failure card's `Column` (`failure_view.dart:109`)
+      overflows by 18 px at 568 px. Both are non-scrolling `Column`s inside a bounded body.
+      Found while testing the side menu (Task 2.0) at 320 px; the shell tests use a 320x720
+      surface to avoid it. Fix by letting those states scroll (a `LayoutBuilder` +
+      `SingleChildScrollView`, centred), then check every other `AsyncValueView` screen at
+      320x568.
+
 ## Discovered — audit fixes (2026-09-05)
 
 - [x] **2026-09-05** Adversarial audit of Phases 0–2 found six real defects; all fixed and covered by tests. In this repo: `/set-password` was exempt from the redirect guard unconditionally (a linked member was stranded there forever, and nothing ever navigated *to* it, so an invited member could be linked without ever setting a password); an error out of `principalProvider` — an unrecognised `staff_role` throws by design — rendered a blank splash with no way out; `PendingRefresh` routed into a shell whose stale token would have made every RLS-scoped read come back empty, with no refresh actually triggered; and `AppClaims` read a malformed claim set as "not linked yet", hiding a backend regression behind a friendly screen.
@@ -681,10 +704,10 @@ Work is on branch `feat/v2`.
       (`int? Function(WidgetRef)`) puts a count on the destination's icon in the menu and the
       bar. `activeStaffDestinationProvider` / `isStaffDestinationActive`
       (`active_staff_destination.dart`) say which destination is on screen, for polling screens
-      to gate their 45 s timers on. Branch switcher and Sign out moved out of the app bar.
-      Pre-existing, not fixed here: at 320 px wide the Members empty/error state
-      (`async_value_view.dart`, `failure_view.dart` columns) overflows its body below about
-      700 px tall.
+      to gate their 45 s timers on. Branch switcher and Sign out moved out of the app bar; the
+      app bar's subtitle now names the branch scope ("All my branches", a branch name) when
+      there is more than one branch to choose from, followed by the role. The menu button
+      carries a dot when a destination the bar is not showing has a count.
 - [x] **Task 6.1 — Drop the member side of Gym Tross completely** (member-app TASKS
       "Gym Tross cleanup"). Deleted `lib/features/member/**`, the `/member` route,
       `current_member`, the member QR mint, and the member class-booking data layer;
@@ -693,6 +716,50 @@ Work is on branch `feat/v2`.
       for gym staff. Members, use the LOG Fitness app." The `/link` step now calls
       `link_staff_account()`, as the console's `/auth/link` route does. No version bump
       (single 2.0.0 release at the end).
+- [x] **2.1 Freeze: 7-day cap, plan perk, on/off switch, resume date.** A freeze
+      is booked for `min(7, the plan's free freeze days)` from the gym's today
+      (`todayInOrgTimezone()`, never the device date) and sent as
+      `p_frozen_until`; the sheet previews "Active again …" and the end date
+      moving, with the console's note presets. The Freeze tile on the Actions
+      tab is driven by `member_overview.freeze_available` and, when it cannot be
+      used, says why in the console's `freezeLine()` words ("Turned off", "Not on
+      this plan", "Used: …", "N days, once it starts"); a running freeze shows
+      "Frozen N days, M left" and "Resumes …". New Freezes tab on the member
+      profile (`membership_freezes`). Plan form gains "Free freeze days" (0–30,
+      time plans only); Preferences gains the owner's "Allow freezing
+      memberships" switch (`freeze_enabled` via `set_org_setting`, missing key =
+      on). The member list rows have no Freeze action in this app (only SMS), so
+      there was no row menu to gate. The Actions tab now acts on the member's
+      `current_membership_id` (the row the header and `freeze_available` describe)
+      rather than the newest membership row, so Cancel, Adjust dates and
+      Unfreeze follow it too. The plans list's "N-day freeze"
+      column is not done: see the Discovered item below.
+- [ ] **Discovered (Task 2.1): show each plan's freeze length on the plans list and
+      the renew picker.** The console prints `planFreeze(plan)`
+      (`lib/plan-pricing.ts`: `min(7, freeze_days)` as "N-day freeze" for a time
+      plan, nothing otherwise) in a column of its plans table (`--` when none) and
+      after the plan name in the renew form's picker (` · N-day freeze`).
+      `plans_screen.dart` and the renew plan picker show neither, so an owner has
+      to open a plan to see whether it can be frozen, and the desk cannot tell at
+      the counter what a plan includes. The plan form already carries the field
+      (Task 2.1). Left out of 2.1 because the brief named only the form and the
+      fees-catalogue branch was editing the same screen.
+
+- [x] **2.4 Visit requests from the member app.** `Visitor` gains `source`
+      (`'desk'`/`'app'`, a string so an unknown value still renders) and
+      `arrivedAt`. `VisitorsRepository` gains `markVisitorArrived`
+      (`mark_visitor_arrived`; the `42501` branch refusal keeps the database's
+      own sentence), `countNewAppBookings` and `listAppBookingHints`, and the
+      list filter gains `source` with the console's sort (waiting first, soonest
+      day first). The log shows an "App" mark, "Wants to visit {date}" /
+      "Wanted to visit {date}", "Matches member M00xxx" / "Visited before", an
+      Arrived button (owner/manager/front desk) and a "From app" chip carrying
+      the new-booking count; the detail screen has Arrived too. An app booking
+      that has not arrived offers **no** welcome SMS and no message sheet
+      (`visitor_message_target` refuses it since `20261207100300`). The log
+      re-reads itself every 45 s while open. `newAppBookingsCountProvider` is
+      the hook for the Visitors badge in the side menu (not wired: that is the
+      drawer task).
 - [x] **Task 4.1 — Renewal requests.** A "Requests" destination (Front desk group,
       side menu only, desk and up via `handleMemberRequests`) lists pending
       `renewal_requests` with the member's `member_overview` slice, as the console's
