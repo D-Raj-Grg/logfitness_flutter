@@ -19,6 +19,7 @@ import 'package:logfitness_flutter/data/staff/staff_member.dart';
 import 'package:logfitness_flutter/data/staff/staff_role.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
+import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/staff/staff_identity.dart';
 import 'package:logfitness_flutter/features/staff_admin/invite_staff_sheet.dart';
 import 'package:logfitness_flutter/features/staff_admin/staff_admin_controller.dart';
@@ -60,13 +61,20 @@ class StaffListScreen extends ConsumerWidget {
     final List<StaffRoleOption> roles =
         ref.watch(staffRolesProvider).value ?? const <StaffRoleOption>[];
 
+    // The console's `canEditStaff` (`staff.edit`) shows Invite.
+    final bool canEditStaff = ref
+        .watch(staffCapabilitiesProvider)
+        .contains(StaffCapability.editStaff);
+
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        key: const ValueKey<String>('staff-invite'),
-        onPressed: () => _invite(context),
-        icon: const Icon(Icons.person_add_alt_1_outlined),
-        label: const Text('Invite'),
-      ),
+      floatingActionButton: canEditStaff
+          ? FloatingActionButton.extended(
+              key: const ValueKey<String>('staff-invite'),
+              onPressed: () => _invite(context),
+              icon: const Icon(Icons.person_add_alt_1_outlined),
+              label: const Text('Invite'),
+            )
+          : null,
       body: RefreshIndicator(
         onRefresh: () {
           ref.invalidate(staffRolesProvider);

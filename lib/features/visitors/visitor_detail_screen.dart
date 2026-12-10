@@ -110,7 +110,7 @@ class _Detail extends ConsumerWidget {
     // is the policy, and a non-owner who reaches this action anyway gets a
     // 42501 that the snackbar renders as a refusal. Hiding the button is a
     // courtesy, never the control (CLAUDE.md).
-    final canDelete = capabilities.contains(StaffCapability.accessAllBranches);
+    final canDelete = capabilities.contains(StaffCapability.deleteVisitor);
 
     // Same gate as the member profile's Send SMS, and the same rule behind it:
     // `visitor_message_target` refuses a trainer itself, so hiding the buttons
@@ -118,7 +118,10 @@ class _Detail extends ConsumerWidget {
     // `mark_visitor_arrived` draws the same line (owner, manager, front desk),
     // which is why Arrived reads this too -- the console's `canWorkCallbacks`.
     final canWorkCallbacks =
-        capabilities.contains(StaffCapability.sendMemberMessage);
+        capabilities.contains(StaffCapability.workVisitorCallbacks);
+
+    // The console's `canRegister` (`members.edit`).
+    final canRegister = capabilities.contains(StaffCapability.editMembers);
 
     // Booked in the app and not yet here: no message of any kind until Arrived.
     final pending = visitor.isPendingAppBooking;
@@ -221,6 +224,7 @@ class _Detail extends ConsumerWidget {
             const SizedBox(height: Brand.spaceSm),
           ],
           // Next step: the two things a desk does with an open walk-in.
+          if (canRegister)
           FilledButton.icon(
             key: const ValueKey<String>('visitor-register'),
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),

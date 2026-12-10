@@ -30,6 +30,7 @@ import 'package:logfitness_flutter/features/phone/widgets/message_bubble.dart';
 import 'package:logfitness_flutter/features/phone/widgets/phone_avatar.dart';
 import 'package:logfitness_flutter/features/phone/widgets/reply_composer.dart';
 import 'package:logfitness_flutter/features/visitors/widgets/visitor_dial.dart';
+import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// Opens the thread for [msisdn] over whatever is on screen.
 Future<void> openPhoneThread(BuildContext context, String msisdn) {
@@ -53,6 +54,16 @@ class PhoneThreadScreen extends ConsumerWidget {
     );
     final PhoneThread? loaded = thread.value;
     final String? name = loaded?.displayName;
+    // `phone.reply`: without it the thread is read-only and the composer is
+    // hidden, as the console's `canReply`. The console's `canOpenMember` is
+    // `members.view`.
+    final Set<StaffCapability> capabilities = ref.watch(
+      staffCapabilitiesProvider,
+    );
+    final bool canReply = capabilities.contains(StaffCapability.replyFromPhone);
+    final bool canOpenMember = capabilities.contains(
+      StaffCapability.lookUpMember,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -85,7 +96,7 @@ class PhoneThreadScreen extends ConsumerWidget {
           ],
         ),
         actions: <Widget>[
-          if (loaded?.member != null)
+          if (canOpenMember && loaded?.member != null)
             IconButton(
               icon: const Icon(Icons.person_outline),
               tooltip: "Open ${loaded!.member!.name}'s profile",
@@ -121,7 +132,7 @@ class PhoneThreadScreen extends ConsumerWidget {
                 data: (PhoneThread value) => _Messages(thread: value),
               ),
             ),
-            ReplyComposer(msisdn: msisdn),
+            if (canReply) ReplyComposer(msisdn: msisdn),
           ],
         ),
       ),

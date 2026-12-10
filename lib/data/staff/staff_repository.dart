@@ -331,6 +331,11 @@ StaffPasswordReset parseStaffPasswordReset(Object? data) {
 
 /// Turns anything `staff-password-reset` threw into an [AppFailure].
 ///
+/// Since per-gym roles (saas `feat/staff-permissions`) the function also
+/// answers 403 `Your role does not allow resetting staff passwords.` when the
+/// caller's role lacks `staff.edit`; like every other refusal it is a JSON
+/// `error` and is shown as written, as a refusal.
+///
 /// The function always answers a failure with JSON `{error}` -- a sentence
 /// safe to show -- and that sentence is used as written. A response with no
 /// `error` did not come from the function: a 404 then means it is not

@@ -122,8 +122,9 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
     final Set<StaffCapability> capabilities = ref.watch(
       staffCapabilitiesProvider,
     );
+    // The console's "Add member" (`members.edit`).
     final bool canRegister = capabilities.contains(
-      StaffCapability.walkInSignup,
+      StaffCapability.editMembers,
     );
     // The desk's real path: chase this month's dues straight off the list,
     // without opening a record it does not need to read. Same gate as the

@@ -613,6 +613,19 @@ class _RowActions extends ConsumerWidget {
     }
 
     final PinMessageKind? pinKind = message.pinKind;
+    // "Send new PIN" is the console's `members.pin` (`managePins`); "Send new
+    // invite" is `members.app_invite` (`inviteToApp`). Seeing the log is
+    // neither. UX only: the RPCs refuse independently.
+    final Set<StaffCapability> capabilities = ref.watch(
+      staffCapabilitiesProvider,
+    );
+    final bool canSendNewPin = switch (pinKind) {
+      PinMessageKind.reset => capabilities.contains(StaffCapability.managePins),
+      PinMessageKind.invite => capabilities.contains(
+        StaffCapability.inviteToApp,
+      ),
+      null => false,
+    };
 
     return PopupMenuButton<String>(
       key: ValueKey<String>('notification-actions-${message.id}'),
@@ -620,10 +633,7 @@ class _RowActions extends ConsumerWidget {
       onSelected: (String action) => _run(context, ref, action),
       itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
         if (message.isResendable)
-          const PopupMenuItem<String>(
-            value: _retry,
-            child: Text('Send again'),
-          ),
+          const PopupMenuItem<String>(value: _retry, child: Text('Send again')),
         if (message.canSendNewPin) ...<PopupMenuEntry<String>>[
           // Always said, wired or not: it is the answer to "why is there no
           // Send again here". Disabled so it reads as a note, not a choice --
@@ -639,7 +649,7 @@ class _RowActions extends ConsumerWidget {
               ),
             ),
           ),
-          if (onSendNewPin != null && pinKind != null)
+          if (onSendNewPin != null && pinKind != null && canSendNewPin)
             PopupMenuItem<String>(
               value: _newPin,
               child: Text(sendNewPinLabel(pinKind)),

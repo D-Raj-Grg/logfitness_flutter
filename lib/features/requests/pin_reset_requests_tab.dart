@@ -15,6 +15,7 @@ import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/members/member_pin_sheet.dart';
 import 'package:logfitness_flutter/features/requests/renewal_request_actions.dart';
 import 'package:logfitness_flutter/features/requests/requests_controller.dart';
+import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 const List<FontFeature> _tabular = <FontFeature>[FontFeature.tabularFigures()];
 
@@ -90,6 +91,10 @@ class PinResetRequestCard extends ConsumerWidget {
         ? member!.phone
         : null;
     final bool busy = ref.watch(requestActionsProvider);
+    // The console's `canReset` (`members.pin`). UX only.
+    final bool canReset = ref
+        .watch(staffCapabilitiesProvider)
+        .contains(StaffCapability.managePins);
     final TextStyle? muted = theme.textTheme.bodySmall?.copyWith(
       color: scheme.onSurfaceVariant,
     );
@@ -138,51 +143,53 @@ class PinResetRequestCard extends ConsumerWidget {
               '${relativeTimeLabel(request.lastRequestedAt) ?? formatDate(request.lastRequestedAt)}',
               style: muted,
             ),
-            const SizedBox(height: Brand.spaceSm),
-            Wrap(
-              spacing: Brand.spaceSm,
-              runSpacing: Brand.spaceXs,
-              children: <Widget>[
-                Tooltip(
-                  message: phone == null ? 'No phone on the record' : '',
-                  child: FilledButton(
-                    key: ValueKey<String>('pin-reset-sms-${request.id}'),
-                    onPressed: phone == null || busy
-                        ? null
-                        : () => _sendSms(context, ref, name, phone),
-                    child: const Text('Send new PIN by SMS'),
+            if (canReset) ...<Widget>[
+              const SizedBox(height: Brand.spaceSm),
+              Wrap(
+                spacing: Brand.spaceSm,
+                runSpacing: Brand.spaceXs,
+                children: <Widget>[
+                  Tooltip(
+                    message: phone == null ? 'No phone on the record' : '',
+                    child: FilledButton(
+                      key: ValueKey<String>('pin-reset-sms-${request.id}'),
+                      onPressed: phone == null || busy
+                          ? null
+                          : () => _sendSms(context, ref, name, phone),
+                      child: const Text('Send new PIN by SMS'),
+                    ),
                   ),
-                ),
-                OutlinedButton.icon(
-                  key: ValueKey<String>('pin-reset-desk-${request.id}'),
-                  icon: const Icon(Icons.key_outlined),
-                  label: const Text('Hand over at desk'),
-                  onPressed: () async {
-                    await showMemberPinSheet(
-                      context,
-                      memberId: request.memberId,
-                      fullName: name,
-                      phone: phone ?? '',
-                    );
-                    if (context.mounted) refreshMemberRequests(ref);
-                  },
-                ),
-                TextButton(
-                  key: ValueKey<String>('pin-reset-dismiss-${request.id}'),
-                  onPressed: busy
-                      ? null
-                      : () async {
-                          final RequestActionOutcome outcome = await ref
-                              .read(requestActionsProvider.notifier)
-                              .dismissPinReset(request.id);
-                          if (context.mounted) {
-                            showRequestOutcome(context, outcome);
-                          }
-                        },
-                  child: Text(busy ? 'Saving...' : 'Dismiss'),
-                ),
-              ],
-            ),
+                  OutlinedButton.icon(
+                    key: ValueKey<String>('pin-reset-desk-${request.id}'),
+                    icon: const Icon(Icons.key_outlined),
+                    label: const Text('Hand over at desk'),
+                    onPressed: () async {
+                      await showMemberPinSheet(
+                        context,
+                        memberId: request.memberId,
+                        fullName: name,
+                        phone: phone ?? '',
+                      );
+                      if (context.mounted) refreshMemberRequests(ref);
+                    },
+                  ),
+                  TextButton(
+                    key: ValueKey<String>('pin-reset-dismiss-${request.id}'),
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            final RequestActionOutcome outcome = await ref
+                                .read(requestActionsProvider.notifier)
+                                .dismissPinReset(request.id);
+                            if (context.mounted) {
+                              showRequestOutcome(context, outcome);
+                            }
+                          },
+                    child: Text(busy ? 'Saving...' : 'Dismiss'),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

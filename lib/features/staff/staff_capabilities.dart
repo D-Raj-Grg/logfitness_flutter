@@ -20,8 +20,10 @@
 // ============================================================================
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:logfitness_flutter/data/staff/permission_key.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/auth/auth_controller.dart';
+import 'package:logfitness_flutter/features/staff/staff_permissions.dart';
 
 /// A single thing a staff member may be offered in the app.
 ///
@@ -327,6 +329,69 @@ enum StaffCapability {
   /// branch, and the console's PIN actions are requireRole of the same three.
   /// A trainer never sees a PIN control.
   managePins,
+
+  // --- per-gym permissions (2.0 parity, Task 3.5) ---------------------------
+  // Each of these splits an action out of a broader capability above because
+  // the console gates it on a different permission key. Every one is granted
+  // to exactly the roles that already had the action, so the split narrows
+  // nothing and widens nothing on its own; [_permissionsByCapability] is what
+  // can then take it away.
+
+  /// Add a member, edit their details, and close a renewal request (Mark
+  /// done / Reject) -- `members.edit` in the console (`createMember`,
+  /// `updateMember`, `handleRenewalRequest`). Front desk and up, as the
+  /// register and edit screens always were.
+  editMembers,
+
+  /// Give or take back a member's door card -- `cards.view` in the console
+  /// (`assignMemberCard`). Front desk and up, the same people as [checkIn],
+  /// which gated it before.
+  issueMemberCards,
+
+  /// Adjust a sold membership's dates or price -- `memberships.adjust`.
+  /// Manager and up, the same people as [manageMembers], which gated it
+  /// before.
+  adjustMembership,
+
+  /// Mark a payment as never received (`reverse_payment`) --
+  /// `payments.reverse`. Manager and up, the same people as [refundPayment],
+  /// which gated it before.
+  reversePayment,
+
+  /// Mark a walk-in arrived and message them -- `visitors.manage` (the
+  /// console's `canWorkCallbacks`). Front desk and up, the same people as
+  /// [sendMemberMessage], which gated it before.
+  workVisitorCallbacks,
+
+  /// Delete a visitor. Owner only, as before (the `owners delete visitors`
+  /// policy), and additionally `visitors.manage`, as the console's
+  /// `deleteVisitor` requires.
+  deleteVisitor,
+
+  /// Invite staff, edit a colleague's role, branches and status, reset their
+  /// password, and give or take back their door card -- `staff.edit`. Owner
+  /// and manager, the same people as [manageStaff].
+  editStaff,
+
+  /// Reply to and start SMS conversations from the gym phone --
+  /// `phone.reply`. Owner and manager, the same people as [usePhone].
+  replyFromPhone,
+
+  /// The gym's branches, read-only (Settings -> Branches). Owner and manager.
+  /// No permission key: the console has no manager-facing branch list to
+  /// mirror (its `/branches` is `branches.manage`, the editor, which stays on
+  /// the console), and every staff role can read the rows anyway.
+  viewBranchList,
+
+  /// Who came: the attendance log for a day or a run of days --
+  /// `checkin.view` (the console's `/check-in/history`). Front desk and up,
+  /// the same people as [checkIn], which gated it before.
+  viewCheckIns,
+
+  /// Users & Roles: create, edit and delete the gym's roles and their
+  /// permissions -- `roles.manage`. Owner only, which is also the
+  /// permission's own ceiling (`allowed_roles = {owner}`).
+  manageRoles,
 }
 
 /// "Check-in (scan and manual), collect payment, walk-in signup, renewals,
@@ -346,6 +411,11 @@ const Set<StaffCapability> _frontDesk = <StaffCapability>{
 
   StaffCapability.handleMemberRequests,
   StaffCapability.managePins,
+
+  StaffCapability.editMembers,
+  StaffCapability.issueMemberCards,
+  StaffCapability.workVisitorCallbacks,
+  StaffCapability.viewCheckIns,
 };
 
 /// "Everything front desk can do, plus member management, freezes,
@@ -366,6 +436,12 @@ const Set<StaffCapability> _manager = <StaffCapability>{
   StaffCapability.manageStaffCards,
 
   StaffCapability.usePhone,
+
+  StaffCapability.adjustMembership,
+  StaffCapability.reversePayment,
+  StaffCapability.editStaff,
+  StaffCapability.replyFromPhone,
+  StaffCapability.viewBranchList,
 };
 
 /// PLANNING.md §4, transcribed. This is the whole role model; nothing else in
@@ -389,6 +465,8 @@ _capabilitiesByRole = <StaffRole, Set<StaffCapability>>{
     StaffCapability.manageOrgProfile,
     StaffCapability.managePhoneOptOuts,
     StaffCapability.manageFees,
+    StaffCapability.deleteVisitor,
+    StaffCapability.manageRoles,
   },
 };
 
@@ -412,9 +490,160 @@ final staffRoleProvider = Provider<StaffRole?>((ref) {
   };
 });
 
+/// The permission keys each capability needs, ALL of them, transcribed from
+/// the console's `requirePermission(...)` / `perms.includes(...)` on the
+/// matching page or action (saas `feat/staff-permissions`). A capability
+/// missing from this map needs no key.
+///
+/// A key can only take a capability away: [capabilitiesWithPermissions]
+/// starts from the role map and removes, never adds.
+const Map<StaffCapability, Set<PermissionKey>>
+_permissionsByCapability = <StaffCapability, Set<PermissionKey>>{
+  // Check-in page is `checkin.view`; scanning and manual check-in are
+  // `checkin.use`. This app's check-in screen is only the console, so it
+  // needs both.
+  StaffCapability.checkIn: <PermissionKey>{
+    PermissionKey.checkinView,
+    PermissionKey.checkinUse,
+  },
+  StaffCapability.collectPayment: <PermissionKey>{
+    PermissionKey.paymentsCollect,
+  },
+  StaffCapability.viewCheckIns: <PermissionKey>{PermissionKey.checkinView},
+  // The Cards page and every card action (`/cards`, `cards.view`).
+  StaffCapability.manageCards: <PermissionKey>{PermissionKey.cardsView},
+  // `create_card_stock_range` / the designer (only a pointer here).
+  StaffCapability.numberCards: <PermissionKey>{
+    PermissionKey.cardsView,
+    PermissionKey.cardsNumbering,
+  },
+  // The Visitors page and logging a walk-in (`createVisitor`).
+  StaffCapability.walkInSignup: <PermissionKey>{PermissionKey.visitorsView},
+  StaffCapability.renewMembership: <PermissionKey>{
+    PermissionKey.paymentsCollect,
+  },
+  // The console's Payments page (`dailyCollection`).
+  StaffCapability.viewTodaysCollection: <PermissionKey>{
+    PermissionKey.paymentsView,
+  },
+  StaffCapability.lookUpMember: <PermissionKey>{PermissionKey.membersView},
+  // `markMemberLeft` / `reactivateMember`.
+  StaffCapability.recordDeparture: <PermissionKey>{PermissionKey.membersEdit},
+  // The trainer's own sessions (`/trainer-sessions`).
+  StaffCapability.manageOwnClasses: <PermissionKey>{
+    PermissionKey.trainerSessionsView,
+  },
+  // Archive / restore (`archiveMember`, `restoreMember`).
+  StaffCapability.manageMembers: <PermissionKey>{PermissionKey.membersEdit},
+  StaffCapability.freezeMembership: <PermissionKey>{
+    PermissionKey.membershipsFreeze,
+  },
+  StaffCapability.cancelMembership: <PermissionKey>{
+    PermissionKey.membershipsCancel,
+  },
+  StaffCapability.refundPayment: <PermissionKey>{PermissionKey.paymentsRefund},
+  StaffCapability.viewBranchReports: <PermissionKey>{PermissionKey.reportsView},
+  StaffCapability.managePlans: <PermissionKey>{PermissionKey.plansManage},
+  StaffCapability.manageGymSchedule: <PermissionKey>{
+    PermissionKey.settingsSchedule,
+  },
+  StaffCapability.sendMemberMessage: <PermissionKey>{
+    PermissionKey.membersMessage,
+  },
+  StaffCapability.sendAnnouncement: <PermissionKey>{
+    PermissionKey.announcementsSend,
+  },
+  StaffCapability.viewNotificationLog: <PermissionKey>{
+    PermissionKey.notificationsView,
+  },
+  // The staff list and a colleague's record, attendance included.
+  StaffCapability.manageStaff: <PermissionKey>{PermissionKey.staffView},
+  // `assignStaffCard` / `revokeStaffCard`.
+  StaffCapability.manageStaffCards: <PermissionKey>{
+    PermissionKey.staffView,
+    PermissionKey.staffEdit,
+  },
+  StaffCapability.usePhone: <PermissionKey>{PermissionKey.phoneView},
+  StaffCapability.configureNotifications: <PermissionKey>{
+    PermissionKey.settingsNotifications,
+  },
+  StaffCapability.manageOrgProfile: <PermissionKey>{
+    PermissionKey.settingsGeneral,
+  },
+  // Opt-outs are part of "Manage the gym phone" (`phone_set_opt_out`).
+  StaffCapability.managePhoneOptOuts: <PermissionKey>{
+    PermissionKey.phoneView,
+    PermissionKey.phoneSend,
+  },
+  StaffCapability.manageFees: <PermissionKey>{PermissionKey.settingsFees},
+  // [StaffCapability.accessAllBranches] is reach, not a feature: no key.
+  StaffCapability.inviteToApp: <PermissionKey>{PermissionKey.membersAppInvite},
+  StaffCapability.bulkInviteToApp: <PermissionKey>{
+    PermissionKey.membersAppInviteBulk,
+  },
+  // The Requests destination is `members.view` (the console's
+  // `/members/requests`); its buttons carry their own keys.
+  StaffCapability.handleMemberRequests: <PermissionKey>{
+    PermissionKey.membersView,
+  },
+  StaffCapability.managePins: <PermissionKey>{PermissionKey.membersPin},
+  StaffCapability.editMembers: <PermissionKey>{PermissionKey.membersEdit},
+  StaffCapability.issueMemberCards: <PermissionKey>{PermissionKey.cardsView},
+  StaffCapability.adjustMembership: <PermissionKey>{
+    PermissionKey.membershipsAdjust,
+  },
+  StaffCapability.reversePayment: <PermissionKey>{
+    PermissionKey.paymentsReverse,
+  },
+  StaffCapability.workVisitorCallbacks: <PermissionKey>{
+    PermissionKey.visitorsManage,
+  },
+  StaffCapability.deleteVisitor: <PermissionKey>{PermissionKey.visitorsManage},
+  StaffCapability.editStaff: <PermissionKey>{
+    PermissionKey.staffView,
+    PermissionKey.staffEdit,
+  },
+  StaffCapability.replyFromPhone: <PermissionKey>{
+    PermissionKey.phoneView,
+    PermissionKey.phoneReply,
+  },
+  // [StaffCapability.viewBranchList]: no key (see its doc).
+  StaffCapability.manageRoles: <PermissionKey>{
+    PermissionKey.staffView,
+    PermissionKey.rolesManage,
+  },
+};
+
+/// The keys [capability] needs (all of them); empty when it needs none.
+Set<PermissionKey> permissionsFor(StaffCapability capability) =>
+    _permissionsByCapability[capability] ?? const <PermissionKey>{};
+
+/// What [role] is offered once its gym role's [permissions] are applied:
+/// [capabilitiesFor] with every capability whose keys are not all held taken
+/// away. `null` [permissions] means "not known yet" and leaves the role map
+/// as it is -- the database still refuses whatever the role lacks.
+Set<StaffCapability> capabilitiesWithPermissions(
+  StaffRole role,
+  Set<PermissionKey>? permissions,
+) {
+  final Set<StaffCapability> base = capabilitiesFor(role);
+  if (permissions == null) return base;
+  return Set<StaffCapability>.unmodifiable(
+    base.where(
+      (StaffCapability capability) =>
+          permissionsFor(capability).every(permissions.contains),
+    ),
+  );
+}
+
 /// What the signed-in staff member is offered. Empty for a non-staff or
 /// unresolved session, so a widget that gates on a capability fails closed.
+///
+/// The base role decides the ceiling and the gym role's permission keys
+/// (`staffPermissionsProvider`, from `get_my_permissions()`) narrow it; while
+/// the keys are unknown the role map stands alone.
 final staffCapabilitiesProvider = Provider<Set<StaffCapability>>((ref) {
   final role = ref.watch(staffRoleProvider);
-  return role == null ? const <StaffCapability>{} : capabilitiesFor(role);
+  if (role == null) return const <StaffCapability>{};
+  return capabilitiesWithPermissions(role, ref.watch(staffPermissionsProvider));
 });

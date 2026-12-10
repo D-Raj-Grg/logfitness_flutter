@@ -44,6 +44,7 @@ import 'package:logfitness_flutter/features/phone/phone_unread_controller.dart';
 import 'package:logfitness_flutter/features/phone/thread_screen.dart';
 import 'package:logfitness_flutter/features/phone/widgets/conversation_tile.dart';
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
+import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 enum PhoneTab { messages, calls, optOuts }
 
@@ -172,7 +173,11 @@ class _PhoneInboxScreenState extends ConsumerState<PhoneInboxScreen> {
           ],
         ),
       ),
-      bottomNavigationBar: _tab == PhoneTab.messages
+      bottomNavigationBar:
+          _tab == PhoneTab.messages &&
+              ref
+                  .watch(staffCapabilitiesProvider)
+                  .contains(StaffCapability.replyFromPhone)
           ? DockedAction(
               key: phoneNewMessageKey,
               label: 'New message',

@@ -812,8 +812,27 @@ Work is on branch `feat/v2`.
       sentences ("You do not have permission to add staff.") as written; RLS's own
       `42501` keeps the generic refusal. Still gated on `manageStaff`, not
       `get_my_permissions()`.
-- [ ] Switch the whole app from role capabilities to `get_my_permissions()` (staff.view /
-      staff.edit / roles.manage and the rest of the catalogue). Separate task.
+- [x] **Task 3.5 — App-wide per-person permissions.** `PermissionsRepository.getMyPermissions`
+      (the console's `getMyPermissions`: `get_my_permissions()`, unknown keys dropped;
+      `PermissionKey` mirrors `PERMISSION_KEYS`) feeds `staffPermissionsProvider`, which
+      reads on sign-in and whenever the token's staff identity (staff, gym, role,
+      branches) changes, and again on app resume and when the side menu opens.
+      `staffCapabilitiesProvider` is now the role map with every capability whose keys
+      (`permissionsFor`, transcribed from the console's `requirePermission` /
+      `perms.includes` on the matching page or action) are not all held taken away:
+      permissions only narrow. Unknown (loading, failed, or a token without staff
+      claims) falls back to the role map; a failed re-read keeps the last set. New
+      capabilities split actions the console keys differently (`editMembers`,
+      `issueMemberCards`, `adjustMembership`, `reversePayment`, `workVisitorCallbacks`,
+      `deleteVisitor`, `editStaff`, `replyFromPhone`, `viewCheckIns`, `viewBranchList`,
+      `manageRoles`), each granted to exactly the roles that had the action. Gated
+      beyond the destinations: Edit details / Add member / Convert to member, member
+      card, adjust and reverse, visitor Arrived / message / delete, request Renew /
+      Mark done / Reject and PIN actions, phone composer and New message, staff Invite /
+      Edit / Reset password / door card, the log's Send new PIN / Send new invite, and
+      every "open member" link (`members.view`). The `staff-password-reset` 403 for a
+      role without `staff.edit` is shown as written. Tests not written yet (owner:
+      testing comes later).
 - [ ] Users & Roles: create, edit and delete gym roles and their permissions
       (`save_staff_role`, `staff_role_permissions`). Separate task; the console has it.
 - [x] **2.1 Freeze: 7-day cap, plan perk, on/off switch, resume date.** A freeze

@@ -47,9 +47,14 @@ class MemberAdminPanel extends ConsumerWidget {
     // UX only. RLS is the boundary and refuses independently; a hidden button
     // is a courtesy, never an access control (CLAUDE.md).
     final canManage = capabilities.contains(StaffCapability.manageMembers);
+    // Front desk and up; the console's `members.edit` (`updateMember`).
+    final canEdit = capabilities.contains(StaffCapability.editMembers);
     // A card is a way of checking in, so whoever may check a member in may
-    // hand them one: front desk and up, as `jwt_can_serve_members()` says.
-    final canIssueCard = capabilities.contains(StaffCapability.checkIn);
+    // hand them one: front desk and up, as `jwt_can_serve_members()` says,
+    // narrowed by the console's `cards.view`.
+    final canIssueCard = capabilities.contains(
+      StaffCapability.issueMemberCards,
+    );
     // Front desk and up, the console's `DESK_ROLES`; the RPCs refuse a trainer.
     final canInvite = capabilities.contains(StaffCapability.inviteToApp);
 
@@ -57,13 +62,14 @@ class MemberAdminPanel extends ConsumerWidget {
     final ColorScheme scheme = theme.colorScheme;
 
     final List<Widget> tiles = <Widget>[
-      ListTile(
-        key: const ValueKey<String>('member-edit'),
-        leading: const Icon(Icons.edit_outlined),
-        title: const Text('Edit details'),
-        subtitle: const Text('Name, phone, contact and message consent'),
-        onTap: busy ? null : () => _edit(context),
-      ),
+      if (canEdit)
+        ListTile(
+          key: const ValueKey<String>('member-edit'),
+          leading: const Icon(Icons.edit_outlined),
+          title: const Text('Edit details'),
+          subtitle: const Text('Name, phone, contact and message consent'),
+          onTap: busy ? null : () => _edit(context),
+        ),
       // The member app: where they stand, the invite, and what became of past
       // invites. Replaces the old email-link invitation tile, which the console
       // no longer has -- members sign in with a PIN now (Task 4.4).

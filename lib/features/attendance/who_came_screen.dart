@@ -29,6 +29,7 @@ import 'package:logfitness_flutter/features/common/day_range_bar.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
+import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// The console's `ATTENDANCE_METHOD_LABELS`, word for word. Null is a row the
 /// view could not name, shown as the dash the console uses.
@@ -266,7 +267,7 @@ class _CountTile extends StatelessWidget {
 
 /// One check-in: when, who, how, who let them in -- and the two things worth
 /// noticing on a handover, an override and money owed at the door.
-class _VisitTile extends StatelessWidget {
+class _VisitTile extends ConsumerWidget {
   const _VisitTile({
     required this.visit,
     required this.showBranch,
@@ -280,7 +281,11 @@ class _VisitTile extends StatelessWidget {
   final bool showOut;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // The console's `canOpenMember` (`members.view`).
+    final bool canOpenMember = ref
+        .watch(staffCapabilitiesProvider)
+        .contains(StaffCapability.lookUpMember);
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
     final TextStyle? muted = theme.textTheme.bodySmall?.copyWith(
@@ -291,11 +296,13 @@ class _VisitTile extends StatelessWidget {
     final int due = visit.duePaisaAtCheckin ?? 0;
 
     return InkWell(
-      onTap: () => Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (_) => MemberDetailScreen(memberId: visit.memberId),
-        ),
-      ),
+      onTap: !canOpenMember
+          ? null
+          : () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => MemberDetailScreen(memberId: visit.memberId),
+              ),
+            ),
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: Brand.spaceMd,

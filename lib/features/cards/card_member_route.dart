@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/features/cards/card_actions_controller.dart';
 import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
+import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// Pushes [memberId]'s profile and, when it is popped, reads both Cards lists
 /// again.
@@ -23,6 +24,13 @@ Future<void> openMemberFromCards(
   WidgetRef ref,
   String memberId,
 ) async {
+  // The console's `canOpenMember` (`members.view`): a card role without the
+  // member list does not follow a card to its holder.
+  if (!ref
+      .read(staffCapabilitiesProvider)
+      .contains(StaffCapability.lookUpMember)) {
+    return;
+  }
   await Navigator.of(context).push<void>(
     MaterialPageRoute<void>(
       builder: (_) => MemberDetailScreen(memberId: memberId),

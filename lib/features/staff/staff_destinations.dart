@@ -237,7 +237,9 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     icon: Icons.fact_check_outlined,
     selectedIcon: Icons.fact_check,
     group: StaffDestinationGroup.insight,
-    requires: StaffCapability.checkIn,
+    // `checkin.view`, as the console's `/check-in/history`; same people as
+    // Check-in otherwise.
+    requires: StaffCapability.viewCheckIns,
     builder: _whoCameScreen,
   ),
   // Side menu only, by the same ordering: the desk reaches for a card when a

@@ -15,6 +15,7 @@ import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/payments/renew_membership_screen.dart';
 import 'package:logfitness_flutter/features/requests/renewal_request_actions.dart';
 import 'package:logfitness_flutter/features/requests/requests_controller.dart';
+import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 const List<FontFeature> _tabular = <FontFeature>[FontFeature.tabularFigures()];
 
@@ -90,6 +91,15 @@ class RenewalRequestCard extends ConsumerWidget {
     final TextStyle? muted = theme.textTheme.bodySmall?.copyWith(
       color: scheme.onSurfaceVariant,
     );
+    // The console's `canRenew` (`payments.collect`) and `canHandle`
+    // (`members.edit`). UX only; the RPCs refuse independently.
+    final Set<StaffCapability> capabilities = ref.watch(
+      staffCapabilitiesProvider,
+    );
+    final bool canRenew = capabilities.contains(
+      StaffCapability.renewMembership,
+    );
+    final bool canHandle = capabilities.contains(StaffCapability.editMembers);
 
     return Card(
       key: ValueKey<String>('renewal-request-${request.id}'),
@@ -165,23 +175,25 @@ class RenewalRequestCard extends ConsumerWidget {
               runSpacing: Brand.spaceXs,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: <Widget>[
-                FilledButton(
-                  key: ValueKey<String>('renewal-renew-${request.id}'),
-                  onPressed: () => _open(
-                    context,
-                    ref,
-                    RenewMembershipScreen(
-                      memberId: request.memberId,
-                      memberName: member?.fullName,
+                if (canRenew)
+                  FilledButton(
+                    key: ValueKey<String>('renewal-renew-${request.id}'),
+                    onPressed: () => _open(
+                      context,
+                      ref,
+                      RenewMembershipScreen(
+                        memberId: request.memberId,
+                        memberName: member?.fullName,
+                      ),
                     ),
+                    child: const Text('Renew'),
                   ),
-                  child: const Text('Renew'),
-                ),
-                RenewalRequestActions(
-                  requestId: request.id,
-                  memberId: request.memberId,
-                  fullName: name,
-                ),
+                if (canHandle)
+                  RenewalRequestActions(
+                    requestId: request.id,
+                    memberId: request.memberId,
+                    fullName: name,
+                  ),
               ],
             ),
           ],

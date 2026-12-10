@@ -53,6 +53,7 @@ import 'package:logfitness_flutter/features/staff/branch_switcher.dart';
 import 'package:logfitness_flutter/features/staff/staff_badge_refresh.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/staff/staff_destinations.dart';
+import 'package:logfitness_flutter/features/staff/staff_permissions.dart';
 import 'package:logfitness_flutter/features/staff/staff_drawer.dart';
 import 'package:logfitness_flutter/features/staff/staff_identity.dart';
 import 'package:logfitness_flutter/features/staff/staff_placeholder_screen.dart';
@@ -132,7 +133,12 @@ class StaffShell extends ConsumerWidget {
     return StaffBadgeRefresher(
       child: Scaffold(
         onDrawerChanged: (bool opened) {
-          if (opened) refreshStaffBadges(ref);
+          if (opened) {
+            refreshStaffBadges(ref);
+            // An owner's edit to this person's role shows up by the next
+            // time they open the menu.
+            refreshStaffPermissions(ref);
+          }
         },
         appBar: _StaffAppBar(title: selected.label, menuHasCount: menuHasCount),
         drawer: StaffDrawer(

@@ -25,6 +25,7 @@ import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
 import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/members/widgets/member_avatar.dart';
+import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 const Key inGymNowKey = Key('in-gym-now');
 const Key inGymNowEmptyKey = Key('in-gym-now-empty');
@@ -212,6 +213,10 @@ class _PersonRowState extends ConsumerState<_PersonRow> {
     final bool saving = ref
         .watch(checkOutControllerProvider)
         .contains(row.attendanceId);
+    // The console's `canOpenMember` (`members.view`).
+    final bool canOpenMember = ref
+        .watch(staffCapabilitiesProvider)
+        .contains(StaffCapability.lookUpMember);
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: Brand.spaceSm),
@@ -226,11 +231,14 @@ class _PersonRowState extends ConsumerState<_PersonRow> {
           const SizedBox(width: Brand.spaceMd),
           Expanded(
             child: InkWell(
-              onTap: () => Navigator.of(context).push<void>(
-                MaterialPageRoute<void>(
-                  builder: (_) => MemberDetailScreen(memberId: row.memberId),
-                ),
-              ),
+              onTap: !canOpenMember
+                  ? null
+                  : () => Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) =>
+                            MemberDetailScreen(memberId: row.memberId),
+                      ),
+                    ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[

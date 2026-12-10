@@ -25,6 +25,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/features/phone/phone_unread_controller.dart';
 import 'package:logfitness_flutter/features/requests/requests_controller.dart';
+import 'package:logfitness_flutter/features/staff/staff_permissions.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_list_controller.dart';
 
 /// How often the badge counts are re-read while the app is in the foreground.
@@ -72,6 +73,9 @@ class StaffBadgeRefresherState extends ConsumerState<StaffBadgeRefresher> {
       onStateChange: (AppLifecycleState state) {
         if (!mounted) return;
         if (state == AppLifecycleState.resumed) {
+          // Permissions are re-read on every return to the foreground (Task
+          // 3.5): a role edited on the console while the phone slept.
+          refreshStaffPermissions(ref);
           if (_timer == null) {
             refreshStaffBadges(ref);
             _start();

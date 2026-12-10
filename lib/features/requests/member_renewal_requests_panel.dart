@@ -36,10 +36,11 @@ class MemberRenewalRequestsPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // UX only: `handle_renewal_request` refuses a trainer by itself.
+    // UX only: `handle_renewal_request` refuses a trainer by itself, and
+    // anyone whose role lacks `members.edit`.
     final bool canManage = ref
         .watch(staffCapabilitiesProvider)
-        .contains(StaffCapability.handleMemberRequests);
+        .contains(StaffCapability.editMembers);
     // A failed read renders nothing rather than taking the Actions tab down
     // with it; the Requests destination is where a failure is worth showing.
     final List<RenewalRequest> requests =

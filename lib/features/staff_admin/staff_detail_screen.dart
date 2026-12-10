@@ -109,9 +109,12 @@ class _StaffRecordState extends ConsumerState<StaffRecord> {
       ref.watch(branchesProvider),
     );
     final String branchLabel = staffBranchLabel(staff, branchNames);
+    // The record's attendance and door card read with `staff.view`, as on
+    // the console's `/staff/[id]`; changing the card needs `staff.edit`
+    // (`StaffDoorCardTile`).
     final bool showAttendance = ref
         .watch(staffCapabilitiesProvider)
-        .contains(StaffCapability.manageStaffCards);
+        .contains(StaffCapability.manageStaff);
 
     final Widget details = RefreshIndicator(
       onRefresh: () async {
@@ -241,8 +244,14 @@ class StaffRecordHeader extends ConsumerWidget {
     final ThemeData theme = Theme.of(context);
     final bool busy = ref.watch(staffAdminProvider);
     final bool isSelf = staff.id == actor.staffId;
+    // The console's `canEdit`: `staff.edit`, not yourself, and within the
+    // role ceiling.
     final bool canEdit =
-        !isSelf && assignableRoles(actor.role).contains(staff.role);
+        ref
+            .watch(staffCapabilitiesProvider)
+            .contains(StaffCapability.editStaff) &&
+        !isSelf &&
+        assignableRoles(actor.role).contains(staff.role);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -530,7 +539,12 @@ class StaffDoorCardTile extends ConsumerWidget {
       staffCardsProvider(staff.id),
     );
     final bool busy = ref.watch(staffAdminProvider);
-    final bool canManage = canManageStaffCard(actor, staff);
+    // The console's `canManageCard`: `staff.edit` and who may card whom.
+    final bool canManage =
+        ref
+            .watch(staffCapabilitiesProvider)
+            .contains(StaffCapability.manageStaffCards) &&
+        canManageStaffCard(actor, staff);
 
     if (cards.hasError && !cards.hasValue) {
       return Card(

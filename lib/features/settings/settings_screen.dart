@@ -77,7 +77,7 @@ class SettingsScreen extends ConsumerWidget {
     // Owner and manager: the read-only branch list. Same set as
     // `viewBranchReports` (manager and up); branches are edited on the console.
     final bool canViewCatalogue = caps.contains(
-      StaffCapability.viewBranchReports,
+      StaffCapability.viewBranchList,
     );
     final bool canManagePlans = caps.contains(StaffCapability.managePlans);
     // Owner only: pricing the gym. Every seller reads the catalogue to quote a

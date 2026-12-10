@@ -173,8 +173,13 @@ class MembershipActionPanel extends ConsumerWidget {
     // money. §4 puts it under member management rather than under freezes,
     // and the console agrees -- `member-action-panel.tsx` gates "Adjust
     // dates" on owner-or-manager with the comment "Free days are money".
+    // Narrowed by the console's `memberships.adjust`.
     final bool canAdjustDates = capabilities.contains(
-      StaffCapability.manageMembers,
+      StaffCapability.adjustMembership,
+    );
+    // `payments.reverse`: manager and up, like refunds, but its own key.
+    final bool canReverse = capabilities.contains(
+      StaffCapability.reversePayment,
     );
 
     final Membership? current = membership;
@@ -338,7 +343,7 @@ class MembershipActionPanel extends ConsumerWidget {
           enabled: !busy && correctable.isNotEmpty,
           onTap: () => _refund(context, ref, correctable),
         ),
-      if (canRefund)
+      if (canReverse)
         _ActionTile(
           actionKey: reverseActionKey,
           // A different icon as well as different words, so the two are not

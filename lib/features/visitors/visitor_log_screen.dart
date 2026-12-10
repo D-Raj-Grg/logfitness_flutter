@@ -146,7 +146,11 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
     // answer serves both, as the console's `canWorkCallbacks` does.
     final bool canWorkCallbacks = ref
         .watch(staffCapabilitiesProvider)
-        .contains(StaffCapability.sendMemberMessage);
+        .contains(StaffCapability.workVisitorCallbacks);
+    // The console's `canOpenMember` (`members.view`).
+    final bool canOpenMember = ref
+        .watch(staffCapabilitiesProvider)
+        .contains(StaffCapability.lookUpMember);
     // Also what keeps `VisitorActions` alive across an Arrived: an unwatched
     // auto-disposed notifier is gone before the RPC answers.
     final bool busy = ref.watch(visitorActionsProvider);
@@ -247,7 +251,9 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
                         ),
                       ),
                       hint: state.hints[visitor.id],
-                      onOpenMember: (String memberId) =>
+                      onOpenMember: !canOpenMember
+                          ? null
+                          : (String memberId) =>
                           Navigator.of(context).push<void>(
                         MaterialPageRoute<void>(
                           builder: (_) => MemberDetailScreen(memberId: memberId),
