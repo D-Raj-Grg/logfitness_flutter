@@ -6,16 +6,19 @@
 //
 // NOT POLLED FROM HERE. The parallel-programme rule is that a 45 s timer runs
 // only while its destination is the one on screen and the app is resumed
-// (`active_staff_destination.dart`), so nothing in this file has a timer. The
-// provider is auto-disposed, and what that buys is the freshness a badge needs
-// without a background poll:
+// (`active_staff_destination.dart`), so nothing in this file has a timer. Who
+// reads it, and when it is read again:
 //
-//   - while the menu is open it is watched by the badge hook, so opening the
-//     menu fetches the count if nobody else is holding it;
-//   - while the Phone screen is on show it is watched by that screen, whose
-//     own poller refreshes it every 45 s;
-//   - anywhere else nothing watches it, so it is gone, and the next look
-//     fetches again.
+//   - the shell's menu button watches it (through [phoneBadge]) for the dot
+//     that says a hidden destination has something waiting, and the side menu
+//     watches it for the number -- so it is read at launch and then held;
+//   - `PhoneInboxScreen`, mounted for as long as Phone is offered, invalidates
+//     it when the desk moves to another screen and when the app comes back;
+//   - while the Phone screen is on show its poller invalidates it every 45 s;
+//   - a send, a thread marked read and calls marked seen invalidate it.
+//
+// Auto-disposed all the same: when nothing watches it, it is gone, and the next
+// look reads afresh.
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show WidgetRef;
 

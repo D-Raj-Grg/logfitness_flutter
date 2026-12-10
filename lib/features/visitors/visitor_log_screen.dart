@@ -5,8 +5,17 @@
 // rather than on the whole log, the phone sits on every row, and dialling is
 // one tap from the list.
 //
+// Visits booked in the members' app are in this log too, marked "App" and
+// carrying the day they WANT to come. The "From app" chip narrows the log to
+// them, soonest first, with the count of the ones nobody has acted on yet; the
+// desk taps Arrived when the person walks in. While the log is open it looks
+// for new bookings every 45 seconds, and again when the app comes back to the
+// foreground.
+//
 // A widget that builds a PostgREST query is a review failure (PLANNING.md §6):
 // everything here goes through the controllers in this folder.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -17,11 +26,13 @@ import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/docked_action.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
+import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/notifications/member_message_sheet.dart';
 import 'package:logfitness_flutter/features/notifications/send_message_controller.dart';
 import 'package:logfitness_flutter/features/notifications/visitor_message_sheet.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
+import 'package:logfitness_flutter/features/visitors/visitor_actions_controller.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_form_screen.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_detail_screen.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_list_controller.dart';
@@ -52,19 +63,62 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
 
+  Timer? _poll;
+
+  /// The phone's answer to a browser tab regaining focus: whatever is on
+  /// screen was painted before the phone went into a pocket. The poll also
+  /// pauses while backgrounded, so a pocket costs no queries.
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (!mounted) {
+          return;
+        }
+        _startPolling();
+        _pollOnce();
+      },
+      onInactive: _stopPolling,
+    );
+    _startPolling();
   }
 
   @override
   void dispose() {
+    _stopPolling();
+    _lifecycle.dispose();
     _scroll
       ..removeListener(_onScroll)
       ..dispose();
     _search.dispose();
     super.dispose();
+  }
+
+  void _startPolling() {
+    _poll?.cancel();
+    _poll = Timer.periodic(
+      ref.read(visitorPollIntervalProvider),
+      (_) => _pollOnce(),
+    );
+  }
+
+  void _stopPolling() {
+    _poll?.cancel();
+    _poll = null;
+  }
+
+  /// One look for new bookings: the list without a spinner, and the count on
+  /// the "From app" chip.
+  void _pollOnce() {
+    if (!mounted) {
+      return;
+    }
+    ref.invalidate(newAppBookingsCountProvider);
+    unawaited(ref.read(visitorListProvider.notifier).reloadQuietly());
   }
 
   void _onScroll() {
@@ -88,10 +142,16 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
     // UX only. `visitor_message_target` gates on {owner, manager, front_desk}
     // itself -- every role may log a walk-in, but a trainer may not text one --
     // and its refusal still reaches the screen if the action is reached
-    // anyway (CLAUDE.md).
-    final bool canSendMessage = ref
+    // anyway (CLAUDE.md). `mark_visitor_arrived` draws the same line, so one
+    // answer serves both, as the console's `canWorkCallbacks` does.
+    final bool canWorkCallbacks = ref
         .watch(staffCapabilitiesProvider)
         .contains(StaffCapability.sendMemberMessage);
+    // Also what keeps `VisitorActions` alive across an Arrived: an unwatched
+    // auto-disposed notifier is gone before the RPC answers.
+    final bool busy = ref.watch(visitorActionsProvider);
+    final int newBookings =
+        ref.watch(newAppBookingsCountProvider).value ?? 0;
 
     // The shell's branch selection is the log's branch filter. Pushed in a
     // post-frame callback because reading a provider is not a legal place to
@@ -136,6 +196,13 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
                 .read(visitorFilterProvider.notifier)
                 .setStatus(_filterFor(name)),
           ),
+          _SourceChips(
+            selected: filter.source == kVisitorSourceApp,
+            newBookings: newBookings,
+            onSelected: (bool on) => ref
+                .read(visitorFilterProvider.notifier)
+                .setSource(on ? kVisitorSourceApp : null),
+          ),
           _CountLine(listing: listing),
           Expanded(
             child: RefreshIndicator(
@@ -179,7 +246,18 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
                               VisitorDetailScreen(visitorId: visitor.id),
                         ),
                       ),
-                      onRowAction: !canSendMessage
+                      hint: state.hints[visitor.id],
+                      onOpenMember: (String memberId) =>
+                          Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => MemberDetailScreen(memberId: memberId),
+                        ),
+                      ),
+                      onArrived: !canWorkCallbacks
+                          ? null
+                          : () => _markArrived(visitor),
+                      arrivedBusy: busy,
+                      onRowAction: !canWorkCallbacks
                           ? null
                           : (VisitorRowAction action) =>
                               _onRowAction(context, visitor, action),
@@ -197,6 +275,29 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
         onPressed: () => _openForm(context),
       ),
     );
+  }
+
+  /// Someone who booked in the app has walked in. One tap, no confirmation.
+  Future<void> _markArrived(Visitor visitor) async {
+    if (ref.read(visitorActionsProvider)) {
+      return;
+    }
+    final VisitorActionResult result = await ref
+        .read(visitorActionsProvider.notifier)
+        .markArrived(visitor.id);
+    if (!mounted) {
+      return;
+    }
+    switch (result) {
+      case VisitorActionSucceeded():
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(content: Text('Marked arrived.')));
+      case VisitorActionFailed(:final failure):
+        // The database's own sentence, verbatim: "That visitor has already
+        // been marked arrived" is a fact about a double tap from two desks.
+        showFailureSnackBar(context, failure);
+    }
   }
 
   /// The row menu, mirroring the console's: the gym's own welcome in one tap,
@@ -335,6 +436,61 @@ class _StatusChips extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// "From app", with how many bookings nobody has acted on yet.
+///
+/// A second row under the status chips rather than one more in the scrolling
+/// row: it is a different question (where did they come from, not where do
+/// they stand) and it is the one with a number on it, so it has to be on screen
+/// without scrolling to be read.
+class _SourceChips extends StatelessWidget {
+  const _SourceChips({
+    required this.selected,
+    required this.newBookings,
+    required this.onSelected,
+  });
+
+  final bool selected;
+  final int newBookings;
+  final ValueChanged<bool> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        Brand.spaceMd,
+        Brand.spaceXs,
+        Brand.spaceMd,
+        0,
+      ),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: FilterChip(
+          key: const ValueKey<String>('visitor-source-app'),
+          label: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const Text('From app'),
+              if (newBookings > 0) ...<Widget>[
+                const SizedBox(width: Brand.spaceSm),
+                Semantics(
+                  label: '$newBookings new',
+                  excludeSemantics: true,
+                  child: Badge(
+                    key: const ValueKey<String>('visitor-source-app-count'),
+                    label: Text('$newBookings'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          selected: selected,
+          onSelected: onSelected,
+        ),
       ),
     );
   }

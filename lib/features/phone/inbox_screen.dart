@@ -22,8 +22,9 @@
 //   - while it is on screen and the app is in the foreground it re-reads every
 //     45 s (`PhonePoller`), and at once when Phone becomes the destination again
 //     or the app returns -- never from a hidden tab;
-//   - the unread counts are watched only while it is on screen, so that when it
-//     is not, the menu badge is read by the menu itself, on opening it.
+//   - the unread count behind the menu badge is also watched by the shell's menu
+//     button, and re-read whenever the desk moves to another screen or comes
+//     back to the app. No timer runs for it while Phone is not on screen.
 //
 // The list is searched on submit, as the console's is.
 import 'package:flutter/material.dart';
@@ -64,8 +65,30 @@ class _PhoneInboxScreenState extends ConsumerState<PhoneInboxScreen> {
   /// Whether Phone has ever been the destination on screen. See the header.
   bool _visited = false;
 
+  /// Re-reads the unread count when the app comes back. See [initState].
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // The shell mounts this screen for as long as Phone is offered, and its
+    // menu button watches the count for the "something is waiting" dot -- so
+    // the count is read at launch and held, not re-read on opening the menu.
+    // These two moments keep it honest without a background timer: moving to
+    // another screen, and coming back to the app. Both are free when nothing
+    // is watching the count (invalidating an unwatched provider reads nothing).
+    ref.listenManual<String>(
+      activeStaffDestinationProvider,
+      (String? _, String _) => ref.invalidate(phoneUnreadProvider),
+    );
+    _lifecycle = AppLifecycleListener(
+      onResume: () => ref.invalidate(phoneUnreadProvider),
+    );
+  }
+
   @override
   void dispose() {
+    _lifecycle.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -105,8 +128,8 @@ class _PhoneInboxScreenState extends ConsumerState<PhoneInboxScreen> {
     // longer applies.
     ref.watch(phoneSearchProvider);
 
-    // Watched only while on screen: anywhere else nothing holds the count, and
-    // the menu's badge reads it afresh when the menu opens.
+    // The tab counts are drawn only while Phone is on screen; off screen this
+    // widget must not rebuild every time the badge's count changes.
     final PhoneUnreadCounts counts = active
         ? ref.watch(phoneUnreadProvider).value ?? PhoneUnreadCounts.none
         : PhoneUnreadCounts.none;
