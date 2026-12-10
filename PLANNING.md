@@ -226,6 +226,21 @@ outside the owner) and the two bulk RPCs on owner / manager; they raise their
 sentence for the desk under 23514, P0002 and 42501, which the app shows as
 written. `invite_member` (the old email link) is no longer called from any
 screen, and its Dart wrapper is gone.
+phone_conversations(p_search default null, p_limit default 50)
+phone_thread(p_msisdn, p_limit default 100)    phone_send(p_to, p_body)
+phone_mark_read(p_msisdn)                      phone_mark_calls_seen()
+phone_unread_counts()                          phone_set_opt_out(p_msisdn, p_out)
+```
+
+The seven Phone RPCs are the gym SIM's inbox (2026-12-06 onward, 2.0 parity
+Task 5.3). Reading and replying (`phone_conversations`, `phone_thread`,
+`phone_send`, the two mark calls and the counts) are owner and manager; a front
+desk is refused 42501, which `StaffCapability.usePhone` mirrors so the entry is
+not offered. `phone_set_opt_out` is the owner's alone
+(`StaffCapability.managePhoneOptOuts`). The call log and the opt-out list are
+read straight from `sim_calls` and `sms_opt_outs` (RLS), and call forwarding,
+delivery reports and the SIM's own settings stay on the web console: they queue
+commands to the modem.
 
 The two card RPCs landed with `TASKS.md`'s "RFID cards" (2026-10-12). Both are
 security invoker, so RLS (`jwt_can_serve_members()`) decides who may run them.

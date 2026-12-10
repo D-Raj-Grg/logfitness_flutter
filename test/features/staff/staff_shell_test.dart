@@ -28,6 +28,8 @@ import 'package:logfitness_flutter/data/branches/branch.dart';
 import 'package:logfitness_flutter/data/branches/branches_repository.dart';
 import 'package:logfitness_flutter/data/members/member_list_query.dart';
 import 'package:logfitness_flutter/data/members/members_repository.dart';
+import 'package:logfitness_flutter/data/phone/phone_models.dart';
+import 'package:logfitness_flutter/data/phone/phone_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/auth/auth_controller.dart';
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
@@ -41,6 +43,8 @@ import 'package:logfitness_flutter/features/visitors/visitor_log_screen.dart';
 import 'package:logfitness_flutter/supabase/app_claims.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../phone/phone_fakes.dart';
 
 /// Every member throws except the two the shell actually calls, so an
 /// unexpected network read surfaces immediately instead of hanging.
@@ -203,6 +207,7 @@ Future<_FakeAuthRepository> _pumpShell(
   List<String> branchIds = const <String>['branch-1'],
   Map<String, String> branchNames = const <String, String>{},
   CurrentStaff? staff,
+  FakePhoneRepository? phone,
   List<dynamic> extraOverrides = const <dynamic>[],
 }) async {
   _sizeTo(tester, size);
@@ -226,6 +231,11 @@ Future<_FakeAuthRepository> _pumpShell(
         branchNamesProvider.overrideWithValue(branchNames),
         authRepositoryProvider.overrideWithValue(repository),
         membersRepositoryProvider.overrideWithValue(_FakeMembersRepository()),
+        // The Phone entry's badge reads unread counts whenever the menu is
+        // open, so a fake stands in or the read would go looking for a client.
+        phoneRepositoryProvider.overrideWithValue(
+          phone ?? FakePhoneRepository(),
+        ),
         ...extraOverrides,
       ],
       child: MaterialApp(theme: appLightTheme, home: const StaffShell()),
@@ -340,6 +350,7 @@ void main() {
       'notifications',
       // Staff administration, 2026-12-10 (Task 3.3): owner and manager.
       'staff',
+      'phone',
       'settings',
     });
   });
@@ -361,6 +372,7 @@ void main() {
       'notifications',
       // Staff administration, 2026-12-10 (Task 3.3): owner and manager.
       'staff',
+      'phone',
       'settings',
     });
   });
@@ -493,8 +505,105 @@ void main() {
       'reports',
       'notifications',
       'staff',
+      'phone',
       'settings',
     ]);
+  });
+
+  testWidgets('the Phone entry wears unread texts plus unseen calls', (
+    tester,
+  ) async {
+    final phone = FakePhoneRepository(
+      counts: const PhoneUnreadCounts(sms: 2, calls: 1),
+    );
+    await _pumpShell(tester, StaffRole.manager, phone: phone);
+    await _openMenu(tester);
+
+    final tile = find.byKey(staffDrawerItemKey('phone'));
+    expect(tile, findsOneWidget);
+    final badge = find.descendant(of: tile, matching: find.byType(Badge));
+    expect(badge, findsOneWidget);
+    expect(tester.widget<Badge>(badge).label, isA<Text>());
+    expect(
+      find.descendant(of: badge, matching: find.text('3')),
+      findsOneWidget,
+    );
+    // One round trip for both counts.
+    expect(phone.count('phoneUnreadCounts'), 1);
+  });
+
+  testWidgets('the Phone dot and badge follow the count: on moving to another '
+      'screen and on coming back to the app', (tester) async {
+    final phone = FakePhoneRepository(
+      counts: const PhoneUnreadCounts(sms: 2, calls: 1),
+    );
+    await _pumpShell(tester, StaffRole.manager, phone: phone);
+    final dot = find.descendant(
+      of: find.byKey(staffMenuButtonKey),
+      matching: find.byType(Badge),
+    );
+    // Phone is menu-only, so the menu button says something is waiting.
+    expect(dot, findsOneWidget);
+
+    // Dealt with elsewhere (another phone, the console). The next move to
+    // another screen reads the count again.
+    phone.counts = PhoneUnreadCounts.none;
+    await _chooseFromMenu(tester, 'visitors');
+    expect(dot, findsNothing);
+
+    // A new text arrives while the app is in the background.
+    for (final state in <AppLifecycleState>[
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    phone.counts = const PhoneUnreadCounts(sms: 1, calls: 0);
+    final before = phone.count('phoneUnreadCounts');
+    await tester.pump(const Duration(minutes: 5));
+    expect(
+      phone.count('phoneUnreadCounts'),
+      before,
+      reason: 'nothing polls the count',
+    );
+    for (final state in <AppLifecycleState>[
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pumpAndSettle();
+    expect(dot, findsOneWidget);
+  });
+
+  testWidgets('Phone is not read, or badged, for a role not offered it', (
+    tester,
+  ) async {
+    final phone = FakePhoneRepository(
+      counts: const PhoneUnreadCounts(sms: 2, calls: 1),
+    );
+    await _pumpShell(tester, StaffRole.frontDesk, phone: phone);
+    await _openMenu(tester);
+
+    expect(find.byKey(staffDrawerItemKey('phone')), findsNothing);
+    expect(phone.log, isEmpty);
+  });
+
+  testWidgets('the Phone inbox reads nothing until Phone is opened', (
+    tester,
+  ) async {
+    final phone = FakePhoneRepository();
+    await _pumpShell(tester, StaffRole.owner, phone: phone);
+
+    // Every destination is mounted at launch; the heavy conversation list is
+    // not read until the screen has been on show once.
+    expect(phone.count('phoneConversations'), 0);
+
+    await _chooseFromMenu(tester, 'phone');
+    expect(_activeDestination(tester), 'phone');
+    expect(phone.count('phoneConversations'), 1);
   });
 
   testWidgets('choosing an item closes the menu, then shows that screen', (

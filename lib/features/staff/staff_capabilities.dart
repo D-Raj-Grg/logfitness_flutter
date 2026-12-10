@@ -204,6 +204,17 @@ enum StaffCapability {
   /// desk and trainers who share a branch with them.
   manageStaffCards,
 
+  /// The gym SIM as a phone: SMS conversations, replying, and the call log.
+  ///
+  /// Owner and manager, transcribed from the database rather than from §4:
+  /// `phone_staff_org()` -- the first line of `phone_conversations`,
+  /// `phone_thread`, `phone_mark_read`, `phone_mark_calls_seen`,
+  /// `phone_unread_counts` and `phone_send` -- raises `42501` unless the caller
+  /// is the owner or a manager, and the RLS on `sim_calls` and `sms_opt_outs`
+  /// says the same. **A front desk is refused**, and so is a trainer. The
+  /// console's `/phone` is `requireRole('owner', 'manager')`.
+  usePhone,
+
   // --- owner (PLANNING.md §4, `owner` row) --------------------------------
   /// The gateway, the reminder schedule and the gym's own wording.
   ///
@@ -225,6 +236,13 @@ enum StaffCapability {
   /// `requireRole('owner')`. A manager reaching the screen anyway would be
   /// refused `42501` on save.
   manageOrgProfile,
+
+  /// Add a number to, or remove one from, the SMS opt-out list.
+  ///
+  /// Owner only: `phone_set_opt_out` raises `42501` ("Only the owner can change
+  /// who gets offers") for anyone else, as every SIM modem setting does. A
+  /// manager still *reads* the list (`usePhone`).
+  managePhoneOptOuts,
 
   /// The fees catalogue: registration, card and any other charge on top of a
   /// plan, and which plans carry it (Settings -> Fees).
@@ -290,6 +308,8 @@ const Set<StaffCapability> _manager = <StaffCapability>{
   StaffCapability.bulkInviteToApp,
   StaffCapability.manageStaff,
   StaffCapability.manageStaffCards,
+
+  StaffCapability.usePhone,
 };
 
 /// PLANNING.md §4, transcribed. This is the whole role model; nothing else in
@@ -311,6 +331,7 @@ _capabilitiesByRole = <StaffRole, Set<StaffCapability>>{
     StaffCapability.accessAllBranches,
     StaffCapability.configureNotifications,
     StaffCapability.manageOrgProfile,
+    StaffCapability.managePhoneOptOuts,
     StaffCapability.manageFees,
   },
 };

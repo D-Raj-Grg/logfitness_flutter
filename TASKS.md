@@ -860,6 +860,22 @@ Work is on branch `feat/v2`.
       re-reads itself every 45 s while open. `newAppBookingsCountProvider` is
       the hook for the Visitors badge in the side menu (not wired: that is the
       drawer task).
+- [x] **Task 5.3 — Phone inbox: SIM SMS conversations, thread, reply, calls, opt-outs.**
+      A "Phone" entry in the side menu (owner and manager, `StaffCapability.usePhone`; drawer
+      only, by ordering) opens the gym SIM as a phone: Messages (conversation list, search on
+      submit, New message), Calls (the `sim_calls` log, call back / message, marked seen on
+      open) and Opt-outs (everyone reads it; the owner adds and removes, `managePhoneOptOuts`).
+      A thread (`thread_screen.dart`) is marked read when opened, shows delivery state per
+      message, STOP / START notes, and a reply box; a number that is not a Nepali mobile says
+      it cannot be answered. The menu badge is unread texts plus unseen calls
+      (`phoneBadge`), read at launch and again on moving to another screen or returning to
+      the app (no background timer); the screen polls every 45 s only while Phone
+      is on screen, the app is in the foreground and nothing is pushed over it, and is not
+      built until Phone has been opened once (the shell mounts every destination at launch).
+      Send copy is the console's: "Enter a Nepali mobile number (98XXXXXXXX)", "Write a
+      message first", "A message is at most 1000 characters". Call forwarding, delivery
+      reports and the SIM settings stay on the web console. PLANNING.md §5 lists the RPCs.
+      No version bump (single 2.0.0 release at the end).
 
 - [x] **4.4 App invites + who is on the app.** A member's Actions tab has the
       console's "Mobile app" row (Not invited yet / Invited <date> by SMS|email /
