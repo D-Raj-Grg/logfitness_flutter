@@ -9,12 +9,15 @@
 //
 // `Override` is not exported by flutter_riverpod 3.1.0, so every `overrides`
 // list below stays an untyped literal.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/app/theme.dart';
 import 'package:logfitness_flutter/data/auth/auth_repository.dart';
 import 'package:logfitness_flutter/data/auth/current_staff.dart';
+import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/auth/auth_controller.dart';
 import 'package:logfitness_flutter/features/staff/staff_destinations.dart';
 import 'package:logfitness_flutter/features/staff/staff_drawer.dart';
@@ -61,8 +64,13 @@ const StaffDestination _settings = StaffDestination(
 
 /// Only what the header reads: no staff row, so it falls back to the app name.
 class _FakeAuthRepository implements AuthRepository {
+  _FakeAuthRepository([this.staff]);
+
+  /// A read the test finishes when it chooses; `null` answers "no row" at once.
+  final Future<CurrentStaff?>? staff;
+
   @override
-  Future<CurrentStaff?> currentStaff() async => null;
+  Future<CurrentStaff?> currentStaff() => staff ?? Future.value();
 
   @override
   Never noSuchMethod(Invocation invocation) =>
@@ -82,6 +90,7 @@ class _Harness {
     StaffDestination? selected,
     Size size = const Size(400, 800),
     double textScale = 1,
+    Future<CurrentStaff?>? staff,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -96,7 +105,7 @@ class _Harness {
             const AsyncValue<Principal>.data(Principal.notLinked()),
           ),
           claimsProvider.overrideWithValue(null),
-          authRepositoryProvider.overrideWithValue(_FakeAuthRepository()),
+          authRepositoryProvider.overrideWithValue(_FakeAuthRepository(staff)),
         ],
         child: MaterialApp(
           theme: appLightTheme,
@@ -239,6 +248,44 @@ void main() {
   });
 
   group('selection', () {
+    testWidgets('the selected background stays on its row when the names '
+        'arrive late', (tester) async {
+      final staff = Completer<CurrentStaff?>();
+      final harness = _Harness();
+      await harness.pump(
+        tester,
+        destinations: const <StaffDestination>[_members, _requests],
+        selected: _members,
+        staff: staff.future,
+      );
+      await harness.open(tester);
+
+      final row = find.byKey(staffDrawerItemKey('members'));
+      final selectedColor = appLightTheme.colorScheme.secondaryContainer;
+      final background = find.byWidgetPredicate(
+        (widget) => widget is Material && widget.color == selectedColor,
+      );
+      final before = tester.getRect(row);
+
+      staff.complete(
+        const CurrentStaff(
+          staffId: 'staff-1',
+          orgId: 'org-1',
+          orgName: 'Iron Temple Gym',
+          fullName: 'Sita Rai',
+          email: 'sita@example.com',
+          role: StaffRole.owner,
+          branchIds: <String>['branch-1'],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Iron Temple Gym'), findsOneWidget);
+      expect(tester.getRect(row), before, reason: 'the header must not grow');
+      expect(background, findsOneWidget);
+      expect(find.descendant(of: row, matching: background), findsOneWidget);
+    });
+
     testWidgets('tapping an item closes the menu and reports the choice', (
       tester,
     ) async {
@@ -285,7 +332,13 @@ void main() {
       await harness.pump(tester, destinations: const <StaffDestination>[]);
       await harness.open(tester);
 
-      expect(find.byType(NavigationDrawerDestination), findsNothing);
+      expect(
+        find.byWidgetPredicate((widget) {
+          final key = widget.key;
+          return key is ValueKey<String> && key.value.startsWith('drawer-');
+        }),
+        findsNothing,
+      );
       expect(find.text('Front desk'), findsNothing);
       expect(find.byKey(staffDrawerSignOutKey), findsOneWidget);
     });

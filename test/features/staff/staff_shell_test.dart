@@ -268,17 +268,40 @@ Future<void> _chooseFromMenu(WidgetTester tester, String id) async {
   await tester.pumpAndSettle();
 }
 
+/// The destination rows the open menu has built, top to bottom.
+List<String> _menuItems(WidgetTester tester) => <String>[
+  for (final widget in tester.widgetList(
+    find.byWidgetPredicate((widget) {
+      final key = widget.key;
+      return key is ValueKey<String> && key.value.startsWith('drawer-');
+    }),
+  ))
+    (widget.key! as ValueKey<String>).value.substring('drawer-'.length),
+];
+
+/// The rows painted with the selected background.
+List<String> _highlightedItems(WidgetTester tester) {
+  final Color selected = appLightTheme.colorScheme.secondaryContainer;
+  return <String>[
+    for (final id in _menuItems(tester))
+      if (tester
+          .widgetList<Material>(
+            find.descendant(
+              of: find.byKey(staffDrawerItemKey(id)),
+              matching: find.byType(Material),
+            ),
+          )
+          .any((material) => material.color == selected))
+        id,
+  ];
+}
+
 /// Every destination the side menu lists, in the order it lists them. Opening
 /// the menu is part of the assertion -- a destination that is unreachable is
 /// not "offered".
 Future<List<String>> _menuOrder(WidgetTester tester) async {
   await _openMenu(tester);
-  return <String>[
-    for (final destination in tester.widgetList<NavigationDrawerDestination>(
-      find.byType(NavigationDrawerDestination),
-    ))
-      (destination.key! as ValueKey<String>).value.substring('drawer-'.length),
-  ];
+  return _menuItems(tester);
 }
 
 Future<Set<String>> _offeredDestinations(WidgetTester tester) async =>
@@ -718,18 +741,9 @@ void main() {
       await _chooseFromMenu(tester, id);
       await _openMenu(tester);
 
-      final order = <String?>[
-        for (final d in tester.widgetList<NavigationDrawerDestination>(
-          find.byType(NavigationDrawerDestination),
-        ))
-          (d.key as ValueKey<String>?)?.value,
-      ];
-      final menu = tester.widget<NavigationDrawer>(find.byKey(staffDrawerKey));
-      expect(
-        menu.selectedIndex,
-        order.indexOf('drawer-$id'),
-        reason: '$id is not the highlighted item',
-      );
+      expect(_highlightedItems(tester), <String>[
+        id,
+      ], reason: '$id is not the highlighted item');
 
       // Close it again for the next round.
       _shellScaffold(tester).closeDrawer();
@@ -808,8 +822,7 @@ void main() {
     final menu = find.byKey(staffDrawerKey);
     for (final text in <String>[
       'Iron Temple Gym',
-      'Sita Rai',
-      'Branch manager',
+      'Sita Rai · Branch manager',
     ]) {
       expect(
         find.descendant(of: menu, matching: find.text(text)),
@@ -1122,7 +1135,7 @@ void main() {
     await tester.tap(find.byKey(staffMenuButtonKey));
     // `pump`, not `pumpAndSettle`: the body is a spinner, which never settles.
     await tester.pump(const Duration(milliseconds: 500));
-    expect(find.byType(NavigationDrawerDestination), findsNothing);
+    expect(_menuItems(tester), isEmpty);
     expect(find.byKey(staffDrawerSignOutKey), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

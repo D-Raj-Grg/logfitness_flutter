@@ -3,11 +3,11 @@
 //
 // STRUCTURE, AND WHY
 //
-// A side menu ([StaffDrawer], a Material 3 `NavigationDrawer`) that lists every
-// destination the role is offered, plus a bottom [NavigationBar] holding the
-// first four of them. Both are driven off the single declarative list in
-// `staff_destinations.dart` (the Dart analogue of the console's
-// `nav-items.ts`). Adding a destination is one entry in that list.
+// A side menu ([StaffDrawer]) that lists every destination the role is offered,
+// plus a bottom [NavigationBar] holding the first four of them. Both are driven
+// off the single declarative list in `staff_destinations.dart` (the Dart
+// analogue of the console's `nav-items.ts`). Adding a destination is one entry
+// in that list.
 //
 // The shell used to be a bar plus a "More" overflow sheet. That was chosen over
 // a drawer while the daily surface was three or four screens at a counter,
@@ -46,6 +46,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/features/auth/auth_controller.dart';
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
@@ -59,6 +60,13 @@ import 'package:logfitness_flutter/features/staff/staff_identity.dart';
 import 'package:logfitness_flutter/features/staff/staff_placeholder_screen.dart';
 
 const Key staffNavigationBarKey = Key('staff-navigation-bar');
+
+/// Taller than [kToolbarHeight], which crowds a title over a subtitle.
+const double _toolbarHeight = 72;
+
+/// Puts the 24 px menu glyph, centred in its 48 px button, on the screens' own
+/// [Brand.spaceMd] content gutter.
+const double _menuButtonInset = Brand.spaceXs;
 
 /// Key for the bottom-bar entry belonging to [id]. The side menu's items are
 /// keyed separately -- see [staffDrawerItemKey] -- so a test can tell which of
@@ -231,7 +239,7 @@ class _StaffAppBar extends ConsumerWidget implements PreferredSizeWidget {
   final bool menuHasCount;
 
   @override
-  Size get preferredSize => const Size.fromHeight(kToolbarHeight);
+  Size get preferredSize => const Size.fromHeight(_toolbarHeight);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -256,18 +264,25 @@ class _StaffAppBar extends ConsumerWidget implements PreferredSizeWidget {
 
     const Widget menuIcon = Icon(Icons.menu);
     return AppBar(
+      toolbarHeight: _toolbarHeight,
+      leadingWidth: _menuButtonInset + kMinInteractiveDimension,
       // An explicit button rather than the implied `DrawerButton`: the owner
       // asked for a "menu" button, and the implied one is announced as
       // "Open navigation menu" and drawn as a different glyph.
-      leading: IconButton(
-        key: staffMenuButtonKey,
-        icon: menuHasCount
-            ? const Badge(smallSize: 8, child: menuIcon)
-            : menuIcon,
-        tooltip: 'Menu',
-        onPressed: () => Scaffold.of(context).openDrawer(),
+      leading: Padding(
+        padding: const EdgeInsets.only(left: _menuButtonInset),
+        child: Center(
+          child: IconButton(
+            key: staffMenuButtonKey,
+            icon: menuHasCount
+                ? const Badge(smallSize: 8, child: menuIcon)
+                : menuIcon,
+            tooltip: 'Menu',
+            onPressed: () => Scaffold.of(context).openDrawer(),
+          ),
+        ),
       ),
-      titleSpacing: 0,
+      titleSpacing: Brand.spaceSm,
       title: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -276,19 +291,22 @@ class _StaffAppBar extends ConsumerWidget implements PreferredSizeWidget {
             title ?? 'Staff',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleMedium,
+            style: theme.textTheme.titleLarge,
           ),
           // Showing the role is a UX convenience for the counter — it tells
           // someone why a button they expected is missing. It is not an
           // access-control statement; RLS decides what this session can
           // actually read or write (PLANNING.md §3).
           if (subtitle.isNotEmpty)
-            Text(
-              subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+            Padding(
+              padding: const EdgeInsets.only(top: Brand.spaceXs / 2),
+              child: Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
         ],
