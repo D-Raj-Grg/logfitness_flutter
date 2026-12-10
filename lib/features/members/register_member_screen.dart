@@ -11,7 +11,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/plans/membership_plan.dart';
-import 'package:logfitness_flutter/data/fees/fees_repository.dart' show FeeSetup;
+import 'package:logfitness_flutter/data/fees/fees_repository.dart'
+    show FeeSetup;
 import 'package:logfitness_flutter/data/plans/plans_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
@@ -31,6 +32,7 @@ import 'package:logfitness_flutter/features/settings/catalogue/fee_providers.dar
 import 'package:logfitness_flutter/features/payments/payment_formatting.dart'
     show methodNeedsReference;
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
+import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// Plans sellable at one branch.
 final branchPlansProvider = FutureProvider.family<List<MembershipPlan>, String>(
@@ -108,6 +110,13 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
     }
     super.dispose();
   }
+
+  /// The console's `canSell` (`payments.collect`). Without it the RPC refuses
+  /// the whole registration if a plan comes with it, so none is offered or
+  /// sent.
+  bool get _canSell => ref
+      .read(staffCapabilitiesProvider)
+      .contains(StaffCapability.renewMembership);
 
   int get _discountPaisa => _parsePaisa(_discount.text);
   int get _amountPaidPaisa => _parsePaisa(_amountPaid.text);
@@ -196,7 +205,10 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
     // chosen, the "paid in full" amount is refilled, so the figure the desk sees
     // and the figure the RPC charges cannot disagree.
     final AsyncValue<FeeSetup> feeSetup = ref.watch(feeSetupProvider);
-    ref.listen<AsyncValue<FeeSetup>>(feeSetupProvider, (_, AsyncValue<FeeSetup> next) {
+    ref.listen<AsyncValue<FeeSetup>>(feeSetupProvider, (
+      _,
+      AsyncValue<FeeSetup> next,
+    ) {
       if (next.hasValue &&
           _sellPlan &&
           _plan != null &&
@@ -214,7 +226,10 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
         : ref.watch(branchPlansProvider(_branchId!));
 
     final MembershipPlan? plan = _plan;
-    final bool selling = _sellPlan;
+    final bool canSell = ref
+        .watch(staffCapabilitiesProvider)
+        .contains(StaffCapability.renewMembership);
+    final bool selling = canSell && _sellPlan;
 
     final SaleFigures figures = SaleFigures(
       emptyHint: selling
@@ -411,39 +426,41 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
                   ],
                 ),
               ),
-              sectionGap,
-              FormSection(
-                title: 'Membership',
-                children: <Widget>[
-                  SwitchListTile(
-                    key: const ValueKey<String>('register-sell-plan'),
-                    contentPadding: EdgeInsets.zero,
-                    value: _sellPlan,
-                    onChanged: (bool value) => setState(() {
-                      _sellPlan = value;
-                      if (!value) {
-                        // A null plan registers only, and the RPC refuses money
-                        // or a start date without one — so turning the sale off
-                        // has to clear the sale, not just hide it.
-                        _plan = null;
-                        _discount.clear();
-                        _discountReason = null;
-                        _discountNote.clear();
-                        _amountPaid.clear();
-                        _reference.clear();
-                        _startDate = null;
-                        _payment = PaymentStatus.full;
-                      }
-                    }),
-                    title: const Text('Sell a plan now'),
-                    subtitle: const Text(
-                      'Leave off to register without a membership',
+              if (canSell) ...<Widget>[
+                sectionGap,
+                FormSection(
+                  title: 'Membership',
+                  children: <Widget>[
+                    SwitchListTile(
+                      key: const ValueKey<String>('register-sell-plan'),
+                      contentPadding: EdgeInsets.zero,
+                      value: _sellPlan,
+                      onChanged: (bool value) => setState(() {
+                        _sellPlan = value;
+                        if (!value) {
+                          // A null plan registers only, and the RPC refuses money
+                          // or a start date without one — so turning the sale off
+                          // has to clear the sale, not just hide it.
+                          _plan = null;
+                          _discount.clear();
+                          _discountReason = null;
+                          _discountNote.clear();
+                          _amountPaid.clear();
+                          _reference.clear();
+                          _startDate = null;
+                          _payment = PaymentStatus.full;
+                        }
+                      }),
+                      title: const Text('Sell a plan now'),
+                      subtitle: const Text(
+                        'Leave off to register without a membership',
+                      ),
                     ),
-                  ),
-                  if (_sellPlan) ..._planFields(plans, feeSetup),
-                ],
-              ),
-              if (_sellPlan && plan != null) ...<Widget>[
+                    if (_sellPlan) ..._planFields(plans, feeSetup),
+                  ],
+                ),
+              ],
+              if (selling && plan != null) ...<Widget>[
                 sectionGap,
                 FormSection(title: 'Payment', children: _paymentFields()),
               ],
@@ -780,7 +797,8 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
     // discount with no reason got through in testing: refused by Postgres
     // (`check_violation`, `20260910130100_discount_reason_rpcs.sql`) and shown
     // to the desk as a failed registration rather than a missing answer.
-    final AppFailure? saleGap = _sellPlan ? _saleGap() : null;
+    final bool sell = _sellPlan && _canSell;
+    final AppFailure? saleGap = sell ? _saleGap() : null;
     if (saleGap != null) {
       showFailureSnackBar(context, saleGap);
       return;
@@ -814,23 +832,23 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
           notes: _blankToNull(_notes.text),
           // Every sale field is gated on the plan: the RPC refuses money or a
           // start date without one, so the UI must never send that shape.
-          planId: _sellPlan ? _plan?.id : null,
-          discountPaisa: _sellPlan ? _discountAppliedPaisa : 0,
-          discountReason: _sellPlan && _discountAppliedPaisa > 0
+          planId: sell ? _plan?.id : null,
+          discountPaisa: sell ? _discountAppliedPaisa : 0,
+          discountReason: sell && _discountAppliedPaisa > 0
               ? _discountReason
               : null,
           discountNote:
-              _sellPlan &&
+              sell &&
                   _discountAppliedPaisa > 0 &&
                   _discountReason == DiscountReason.other
               ? _blankToNull(_discountNote.text)
               : null,
-          amountPaidPaisa: _sellPlan ? _paidPaisa : 0,
+          amountPaidPaisa: sell ? _paidPaisa : 0,
           method: _method,
-          referenceNo: _sellPlan && _payment != PaymentStatus.unpaid
+          referenceNo: sell && _payment != PaymentStatus.unpaid
               ? _blankToNull(_reference.text)
               : null,
-          startDate: _sellPlan ? _startDate : null,
+          startDate: sell ? _startDate : null,
           visitorId: widget.visitorId,
         );
 
