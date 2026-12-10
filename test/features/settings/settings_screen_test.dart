@@ -116,6 +116,46 @@ void main() {
     });
   });
 
+  group('devices row', () {
+    Future<void> pumpWith(
+      WidgetTester tester,
+      Set<StaffCapability> caps,
+    ) async {
+      final container = ProviderContainer(
+        overrides: [
+          themeModeStartupProvider.overrideWithValue(ThemeMode.light),
+          staffCapabilitiesProvider.overrideWithValue(caps),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: Scaffold(body: SettingsScreen())),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    const row = ValueKey<String>('settings-devices');
+
+    testWidgets('offered with manageDevices, on one short line', (
+      tester,
+    ) async {
+      await pumpWith(tester, <StaffCapability>{StaffCapability.manageDevices});
+      expect(find.byKey(row), findsOneWidget);
+      final Text subtitle = tester.widget<Text>(
+        find.text('RFID door readers and the SIM modem'),
+      );
+      expect(subtitle.maxLines, 1);
+    });
+
+    testWidgets('not offered without it', (tester) async {
+      await pumpWith(tester, const <StaffCapability>{});
+      expect(find.byKey(row), findsNothing);
+    });
+  });
+
   group('legal and support', () {
     // The store listing is not the only place these have to exist: App Review
     // opens the app and looks for them, and a person who wants their account

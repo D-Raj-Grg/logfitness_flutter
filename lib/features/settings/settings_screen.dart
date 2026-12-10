@@ -26,6 +26,7 @@ import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/app/legal_links.dart';
 import 'package:logfitness_flutter/app/theme_mode_controller.dart';
 import 'package:logfitness_flutter/data/notifications/notification_provider.dart';
+import 'package:logfitness_flutter/data/notifications/sms_route.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
@@ -33,12 +34,67 @@ import 'package:logfitness_flutter/features/settings/catalogue/branches_screen.d
 import 'package:logfitness_flutter/features/settings/catalogue/fees_screen.dart';
 import 'package:logfitness_flutter/features/settings/catalogue/plans_screen.dart';
 import 'package:logfitness_flutter/features/notifications/notification_labels.dart';
+import 'package:logfitness_flutter/features/notifications/sms_route_controllers.dart';
+import 'package:logfitness_flutter/features/settings/devices/devices_screen.dart';
 import 'package:logfitness_flutter/features/settings/letterhead/letterhead_screen.dart';
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_controllers.dart';
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_screen.dart';
 import 'package:logfitness_flutter/features/settings/preferences/preferences_screen.dart';
 import 'package:logfitness_flutter/features/settings/schedule/schedule_screen.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
+
+/// What the Messaging row says is working, e.g. "SMS through the SIM · Email
+/// connected". Null until both have been read.
+///
+/// SMS is asked of [sms], not of the gateway rows: a gym sending through its
+/// own SIM has no paid gateway and is very much set up. Viber and email are
+/// the gateway rows.
+String? messagingStatusLine(GatewaySettings? settings, SmsSendingStatus? sms) {
+  if (settings == null || sms == null) return null;
+
+  var needsToken = false;
+  final List<String> connected = <String>[];
+  for (final NotificationChannel channel in kNotificationChannels) {
+    final NotificationProvider? gateway = settings.forChannel(channel);
+    final ChannelReadiness readiness = channelReadiness(
+      gateway,
+      settings.tokenFor(gateway),
+    );
+    if (channel == NotificationChannel.sms) {
+      // A gateway's missing token only matters while SMS goes that way.
+      if (sms.route == SmsRoute.gateway &&
+          readiness == ChannelReadiness.noToken) {
+        needsToken = true;
+      }
+    } else if (readiness == ChannelReadiness.connected) {
+      connected.add(notificationChannelLabel(channel));
+    } else if (readiness == ChannelReadiness.noToken) {
+      needsToken = true;
+    }
+  }
+
+  String? smsLine;
+  if (sms.route == SmsRoute.sim) {
+    smsLine = !sms.canSend || !sms.simConfigured
+        ? 'No SIM enabled'
+        : sms.simOffline
+        ? 'SMS through the SIM, offline'
+        : 'SMS through the SIM';
+  } else if (sms.canSend) {
+    smsLine = switch (activeSmsGateway(settings.rows)?.provider) {
+      null ||
+      NotificationProviderKind.customHttp ||
+      NotificationProviderKind.unknown => 'SMS through a gateway',
+      final NotificationProviderKind kind =>
+        'SMS through ${notificationGatewayLabel(kind)}',
+    };
+  }
+
+  if (connected.isEmpty) {
+    return smsLine ?? (needsToken ? 'Needs an API token' : 'Not set up');
+  }
+  return '${smsLine ?? 'SMS not set up'} · ${connected.join(', ')} connected';
+}
 
 /// What each mode is called on screen. "System" rather than "Automatic",
 /// because it follows the phone's setting and saying so is shorter than
@@ -76,9 +132,7 @@ class SettingsScreen extends ConsumerWidget {
     );
     // Owner and manager: the read-only branch list. Same set as
     // `viewBranchReports` (manager and up); branches are edited on the console.
-    final bool canViewCatalogue = caps.contains(
-      StaffCapability.viewBranchList,
-    );
+    final bool canViewCatalogue = caps.contains(StaffCapability.viewBranchList);
     final bool canManagePlans = caps.contains(StaffCapability.managePlans);
     // Owner only: pricing the gym. Every seller reads the catalogue to quote a
     // sale; only the owner writes it.
@@ -89,9 +143,15 @@ class SettingsScreen extends ConsumerWidget {
       StaffCapability.manageGymSchedule,
     );
 
+    // Owner and manager: the door readers.
+    final bool canManageDevices = caps.contains(StaffCapability.manageDevices);
+
     // Only read for an owner: the provider's rows are owner-only in RLS.
     final String? messagingStatus = canConfigureNotifications
-        ? _messagingStatus(ref.watch(notificationGatewaysProvider).value)
+        ? messagingStatusLine(
+            ref.watch(notificationGatewaysProvider).value,
+            ref.watch(smsSendingStatusProvider).value,
+          )
         : null;
 
     return ListView(
@@ -102,7 +162,10 @@ class SettingsScreen extends ConsumerWidget {
         Brand.spaceMd,
       ),
       children: <Widget>[
-        if (canManageOrgProfile || canViewCatalogue || canManageSchedule)
+        if (canManageOrgProfile ||
+            canViewCatalogue ||
+            canManageSchedule ||
+            canManageDevices)
           _Section(
             title: 'Gym profile',
             children: <Widget>[
@@ -111,8 +174,7 @@ class SettingsScreen extends ConsumerWidget {
                   key: const ValueKey<String>('settings-letterhead'),
                   icon: Icons.badge_outlined,
                   title: 'Letterhead and invoices',
-                  subtitle:
-                      'Name, address, PAN/VAT, logo and terms on every invoice',
+                  subtitle: 'Name, address, PAN/VAT and logo',
                   builder: (_) => const LetterheadScreen(),
                 ),
               if (canViewCatalogue)
@@ -120,7 +182,7 @@ class SettingsScreen extends ConsumerWidget {
                   key: const ValueKey<String>('settings-branches'),
                   icon: Icons.store_outlined,
                   title: 'Branches',
-                  subtitle: 'Address, phone and status (view only)',
+                  subtitle: 'Addresses and status, view only',
                   builder: (_) => const BranchesScreen(),
                 ),
               if (canManageSchedule)
@@ -130,6 +192,14 @@ class SettingsScreen extends ConsumerWidget {
                   title: 'Gym schedule',
                   subtitle: 'Weekly days off and holidays',
                   builder: (_) => const ScheduleScreen(),
+                ),
+              if (canManageDevices)
+                _NavRow(
+                  key: const ValueKey<String>('settings-devices'),
+                  icon: Icons.contactless_outlined,
+                  title: 'Devices',
+                  subtitle: 'RFID door readers and the SIM modem',
+                  builder: (_) => const DevicesScreen(),
                 ),
             ],
           ),
@@ -141,8 +211,7 @@ class SettingsScreen extends ConsumerWidget {
                 key: const ValueKey<String>('settings-plans'),
                 icon: Icons.card_membership_outlined,
                 title: 'Membership plans',
-                subtitle:
-                    'Add or change price, term and where each is sold',
+                subtitle: 'Price, term and branches',
                 builder: (_) => const PlansScreen(),
               ),
               if (canManageFees)
@@ -150,8 +219,7 @@ class SettingsScreen extends ConsumerWidget {
                   key: const ValueKey<String>('settings-fees'),
                   icon: Icons.receipt_long_outlined,
                   title: 'Fees',
-                  subtitle:
-                      'Registration, card and other charges, and which plans carry them',
+                  subtitle: 'Registration, card and other charges',
                   builder: (_) => const FeesScreen(),
                 ),
             ],
@@ -166,10 +234,12 @@ class SettingsScreen extends ConsumerWidget {
                 key: const ValueKey<String>('settings-notifications'),
                 icon: Icons.sms_outlined,
                 title: 'SMS, Viber and email',
-                subtitle:
-                    messagingStatus ??
-                    'Sending accounts, reminders and message wording',
+                subtitle: messagingStatus ?? 'Accounts, reminders and wording',
                 builder: (_) => const NotificationSettingsScreen(),
+                // The route or the SIM may have changed while it was open.
+                onReturn: () => ref
+                  ..invalidate(smsModemDevicesProvider)
+                  ..invalidate(smsSendingStatusProvider),
               ),
             ],
           ),
@@ -177,12 +247,15 @@ class SettingsScreen extends ConsumerWidget {
           title: 'Preferences',
           children: <Widget>[
             Padding(
-              padding: const EdgeInsets.all(Brand.spaceMd),
+              padding: const EdgeInsets.symmetric(
+                horizontal: Brand.spaceMd,
+                vertical: Brand.spaceSm,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Text('Appearance', style: theme.textTheme.titleSmall),
-                  const SizedBox(height: Brand.spaceSm),
+                  const SizedBox(height: Brand.spaceXs),
                   SegmentedButton<ThemeMode>(
                     key: const ValueKey<String>('theme-mode-selector'),
                     showSelectedIcon: false,
@@ -199,7 +272,7 @@ class SettingsScreen extends ConsumerWidget {
                     onSelectionChanged: (Set<ThemeMode> next) =>
                         ref.read(themeModeProvider.notifier).set(next.first),
                   ),
-                  const SizedBox(height: Brand.spaceSm),
+                  const SizedBox(height: Brand.spaceXs),
                   Text(
                     mode == ThemeMode.system
                         ? "Follows this phone's setting."
@@ -216,7 +289,7 @@ class SettingsScreen extends ConsumerWidget {
                 key: const ValueKey<String>('settings-preferences'),
                 icon: Icons.tune_outlined,
                 title: 'Gym preferences',
-                subtitle: 'Class cancellation window and message language',
+                subtitle: 'Cancellation window and language',
                 builder: (_) => const PreferencesScreen(),
               ),
           ],
@@ -245,7 +318,7 @@ class SettingsScreen extends ConsumerWidget {
               key: ValueKey<String>('settings-support'),
               icon: Icons.help_outline,
               label: 'Support',
-              subtitle: 'Questions, problems, and how to reach us',
+              subtitle: 'Questions and problems',
               url: supportUrl,
             ),
             _LinkTile(
@@ -256,36 +329,13 @@ class SettingsScreen extends ConsumerWidget {
               // deletion is a request with consequences for the gym's own
               // records -- the page says what happens before anything is
               // destroyed.
-              subtitle: 'How to have your account and data removed',
+              subtitle: 'How to remove your data',
               url: deleteAccountUrl,
             ),
           ],
         ),
       ],
     );
-  }
-
-  /// One line saying what is working, e.g. "SMS and Email connected".
-  static String? _messagingStatus(GatewaySettings? settings) {
-    if (settings == null) return null;
-    final List<String> connected = <String>[];
-    var needsAttention = false;
-    for (final NotificationChannel channel in kNotificationChannels) {
-      final NotificationProvider? gateway = settings.forChannel(channel);
-      final ChannelReadiness readiness = channelReadiness(
-        gateway,
-        settings.tokenFor(gateway),
-      );
-      if (readiness == ChannelReadiness.connected) {
-        connected.add(notificationChannelLabel(channel));
-      } else if (readiness == ChannelReadiness.noToken) {
-        needsAttention = true;
-      }
-    }
-    if (connected.isEmpty) {
-      return needsAttention ? 'Needs an API token' : 'Not set up';
-    }
-    return 'Connected: ${connected.join(', ')}';
   }
 }
 
@@ -302,17 +352,12 @@ class _Section extends StatelessWidget {
     final ColorScheme scheme = theme.colorScheme;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: Brand.spaceMd),
+      padding: const EdgeInsets.only(bottom: Brand.spaceXs),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Padding(
-            padding: const EdgeInsets.fromLTRB(
-              Brand.spaceXs,
-              Brand.spaceSm,
-              Brand.spaceXs,
-              Brand.spaceSm,
-            ),
+            padding: const EdgeInsets.all(Brand.spaceXs),
             child: Text(
               title,
               style: theme.textTheme.titleSmall?.copyWith(
@@ -347,6 +392,17 @@ class _Section extends StatelessWidget {
   }
 }
 
+/// A row's second line, never a second wrapped one.
+class _OneLine extends StatelessWidget {
+  const _OneLine(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) =>
+      Text(text, maxLines: 1, overflow: TextOverflow.ellipsis);
+}
+
 /// One row that opens another settings screen.
 class _NavRow extends StatelessWidget {
   const _NavRow({
@@ -354,6 +410,7 @@ class _NavRow extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.builder,
+    this.onReturn,
     super.key,
   });
 
@@ -362,15 +419,24 @@ class _NavRow extends StatelessWidget {
   final String subtitle;
   final WidgetBuilder builder;
 
+  /// Run once the pushed screen has been left.
+  final VoidCallback? onReturn;
+
   @override
   Widget build(BuildContext context) {
     return ListTile(
+      dense: true,
+      visualDensity: VisualDensity.compact,
       leading: Icon(icon),
-      title: Text(title),
-      subtitle: Text(subtitle),
+      title: Text(title, style: Theme.of(context).textTheme.bodyLarge),
+      subtitle: _OneLine(subtitle),
       trailing: const Icon(Icons.chevron_right),
-      onTap: () =>
-          Navigator.of(context).push(MaterialPageRoute<void>(builder: builder)),
+      onTap: () async {
+        await Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: builder));
+        if (context.mounted) onReturn?.call();
+      },
     );
   }
 }
@@ -397,9 +463,11 @@ class _LinkTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListTile(
+      dense: true,
+      visualDensity: VisualDensity.compact,
       leading: Icon(icon),
-      title: Text(label),
-      subtitle: subtitle == null ? null : Text(subtitle!),
+      title: Text(label, style: Theme.of(context).textTheme.bodyLarge),
+      subtitle: subtitle == null ? null : _OneLine(subtitle!),
       trailing: const Icon(Icons.open_in_new, size: 18),
       onTap: () => unawaited(_open(context)),
     );

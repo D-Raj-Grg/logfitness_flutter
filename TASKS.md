@@ -1218,6 +1218,18 @@ From the task reviews and reports; not all re-checked against the final tree.
 - [ ] `logfitness_membership_flutter/TASKS.md`: tick and reword "Gym Tross cleanup".
 - [ ] Confirm `/forgot-password` is in the Auth redirect allow-list (staff reset emails).
 
+## Settings -> Devices (2026-12-11)
+
+- [x] Devices screen matching the console's `/settings/devices`: register, rename,
+      rotate key, disable/enable, SIM modem (owner), Open phone. New capabilities
+      `manageDevices` and `manageSimModem`; the key is shown once and kept nowhere.
+- [x] Settings Messaging row reads `smsSendingStatusProvider`, so a SIM gym is no
+      longer "Not set up".
+- [x] Owner feedback "lots of options and scrolling": one-line row subtitles and
+      tighter sections; compact reader cards with an overflow menu.
+- [ ] Try on a phone against the live project (register, rotate and SIM toggle
+      change what the real door accepts: agree a test reader first).
+
 ## Open questions
 
 - [ ] Nepali-language UI at launch, or English-only? (the member shell it bit hardest on is gone; members use the LOG Fitness app)
