@@ -1,5 +1,6 @@
 // "Last visit" on the member list: the desk scans for who has gone quiet, and
-// the console's Last visit column answers it with the same four words.
+// the console's Last visit column answers it with the same four answers, worded
+// short for the row.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -50,19 +51,19 @@ void main() {
     await _pump(tester, _member(lastVisitOn: DateTime.utc(2026, 12, 9)));
 
     expect(find.byKey(key), findsOneWidget);
-    expect(tester.widget<Text>(find.byKey(key)).data, 'Last visit Yesterday');
+    expect(tester.widget<Text>(find.byKey(key)).data, 'Yesterday');
   });
 
   testWidgets('a longer gap is counted in days', (tester) async {
     await _pump(tester, _member(lastVisitOn: DateTime.utc(2026, 11, 26)));
 
-    expect(tester.widget<Text>(find.byKey(key)).data, 'Last visit 14 days ago');
+    expect(tester.widget<Text>(find.byKey(key)).data, '14d ago');
   });
 
-  testWidgets('a member who has never come in says Never', (tester) async {
+  testWidgets('a member who has never come in says Never seen', (tester) async {
     await _pump(tester, _member());
 
-    expect(tester.widget<Text>(find.byKey(key)).data, 'Last visit Never');
+    expect(tester.widget<Text>(find.byKey(key)).data, 'Never seen');
   });
 
   testWidgets('a narrow row wraps or cuts, never overflows', (tester) async {
@@ -74,10 +75,10 @@ void main() {
 
     expect(tester.takeException(), isNull);
     // Still the same words: cut by an ellipsis on screen, not rewritten.
-    expect(tester.widget<Text>(find.byKey(key)).data, 'Last visit 14 days ago');
+    expect(tester.widget<Text>(find.byKey(key)).data, '14d ago');
   });
 
-  testWidgets('the app chip and the last visit share a phone-width row', (
+  testWidgets('the app chip and the last visit fit a phone-width row', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 800);

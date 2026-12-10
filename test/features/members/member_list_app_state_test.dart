@@ -45,6 +45,7 @@ class _FakeMembersRepository implements MembersRepository {
   Future<MemberListResult> listMembers(
     MemberListQuery query, {
     List<String>? branchIds,
+    MemberSort sort = MemberSort.name,
   }) async => MemberListResult(
     rows: rows
         .skip((query.page - 1) * query.pageSize)
@@ -183,20 +184,21 @@ void main() {
   });
 
   group('adoption line', () {
-    testWidgets(
-      'counts the active members by app state, in the console\'s words',
-      (tester) async {
-        await _pump(tester, invites: invites);
+    testWidgets('counts the active members by app state, on one short line', (
+      tester,
+    ) async {
+      await _pump(tester, invites: invites);
 
-        expect(
-          find.textContaining(
-            'Member app (active members): 120 signed in · 14 invited, not '
-            'signed in yet · 30 not invited',
-          ),
-          findsOneWidget,
-        );
-      },
-    );
+      expect(
+        find.textContaining('App: 120 signed in · 14 invited · 30 not invited'),
+        findsOneWidget,
+      );
+      // "Invited" still means not signed in yet, for a screen reader too.
+      expect(
+        find.bySemanticsLabel(RegExp('14 invited and not signed in yet')),
+        findsOneWidget,
+      );
+    });
 
     testWidgets('is absent, not an error, when the count cannot be read', (
       tester,
@@ -246,7 +248,7 @@ void main() {
       expect(find.text('On app'), findsNWidgets(2));
       expect(find.text('Invited'), findsNothing);
       expect(
-        find.textContaining('131 signed in · 3 invited, not signed in yet'),
+        find.textContaining('131 signed in · 3 invited · '),
         findsOneWidget,
       );
     });
@@ -343,7 +345,9 @@ void main() {
       StaffRole.owner,
       StaffRole.manager,
     ]) {
-      testWidgets('is offered to ${role.name} in the overflow', (tester) async {
+      testWidgets('is offered to ${role.name} in the filter menu', (
+        tester,
+      ) async {
         await _pump(tester, invites: invites, role: role);
 
         await tester.tap(
@@ -351,6 +355,8 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Invite to app'), findsOneWidget);
+        await tester.ensureVisible(find.text('Invite to app'));
+        await tester.pumpAndSettle();
 
         await tester.tap(find.text('Invite to app'));
         await tester.pumpAndSettle();
@@ -362,8 +368,10 @@ void main() {
     testWidgets('is not offered to the front desk', (tester) async {
       await _pump(tester, invites: invites, role: StaffRole.frontDesk);
 
+      await tester.tap(find.byKey(const ValueKey<String>('member-list-more')));
+      await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey<String>('member-list-more')),
+        find.byKey(const ValueKey<String>('member-list-invite-to-app')),
         findsNothing,
       );
       // And the head-count RPC, which refuses a desk, is never called.

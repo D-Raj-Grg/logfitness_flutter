@@ -64,9 +64,16 @@ const Key staffNavigationBarKey = Key('staff-navigation-bar');
 /// Taller than [kToolbarHeight], which crowds a title over a subtitle.
 const double _toolbarHeight = 72;
 
-/// Puts the 24 px menu glyph, centred in its 48 px button, on the screens' own
-/// [Brand.spaceMd] content gutter.
-const double _menuButtonInset = Brand.spaceXs;
+/// Puts a 24 px glyph, centred in its 48 px button, on the screens' own
+/// [Brand.spaceMd] content gutter -- the menu button on the left and the last
+/// action on the right.
+const double _barButtonInset = Brand.spaceXs;
+
+/// The destinations offered as buttons on the right of the app bar, in order.
+const List<String> _appBarActionIds = <String>['requests', 'check-in'];
+
+/// Key for the app bar button that opens destination [id].
+Key staffAppBarActionKey(String id) => Key('staff-appbar-$id');
 
 /// Key for the bottom-bar entry belonging to [id]. The side menu's items are
 /// keyed separately -- see [staffDrawerItemKey] -- so a test can tell which of
@@ -125,11 +132,24 @@ class StaffShell extends ConsumerWidget {
     // (see the header: the bar cannot highlight "nothing").
     final bool showBar = primary.length >= 2 && primary.contains(selected);
 
+    // The app bar's buttons: only what this role is offered, and not the
+    // screen already on display.
+    final actions = <StaffDestination>[
+      for (final String id in _appBarActionIds)
+        for (final StaffDestination d in visible)
+          if (d.id == id && d != selected) d,
+    ];
+
     // A count on a destination the bar is not showing is invisible unless the
     // menu button says so: the menu-only ones, and -- while the bar is hidden
-    // -- all of them.
+    // -- all of them. Not the ones with an app bar button, which shows its own
+    // count.
     final bool menuHasCount = visible
-        .where((StaffDestination d) => !showBar || !primary.contains(d))
+        .where(
+          (StaffDestination d) =>
+              !_appBarActionIds.contains(d.id) &&
+              (!showBar || !primary.contains(d)),
+        )
         .any((StaffDestination d) => staffDestinationHasBadge(ref, d));
     void select(StaffDestination destination) => ref
         .read(activeStaffDestinationProvider.notifier)
@@ -148,7 +168,12 @@ class StaffShell extends ConsumerWidget {
             refreshStaffPermissions(ref);
           }
         },
-        appBar: _StaffAppBar(title: selected.label, menuHasCount: menuHasCount),
+        appBar: _StaffAppBar(
+          title: selected.label,
+          menuHasCount: menuHasCount,
+          actions: actions,
+          onSelected: select,
+        ),
         drawer: StaffDrawer(
           destinations: visible,
           selected: selected,
@@ -223,20 +248,30 @@ class StaffShell extends ConsumerWidget {
 }
 
 /// Chrome shared by every destination: the menu button, which screen this is,
-/// and which branch is in scope.
+/// whose gym or branch it is showing, and the buttons for [_appBarActionIds].
 ///
 /// The branch switcher and Sign out are in the menu ([StaffDrawer]), not here:
-/// with the menu button taking the left edge, a switcher and a sign-out icon on
-/// the right left the title no room at 320 px. Who is signed in is in the menu
-/// header too, so it is not repeated here.
+/// a switcher and a sign-out icon on the right left the title no room at
+/// 320 px. The person and their role are in the menu header, so they are not
+/// repeated here.
 class _StaffAppBar extends ConsumerWidget implements PreferredSizeWidget {
-  const _StaffAppBar({this.title, this.menuHasCount = false});
+  const _StaffAppBar({
+    this.title,
+    this.menuHasCount = false,
+    this.actions = const <StaffDestination>[],
+    this.onSelected,
+  });
 
   final String? title;
 
   /// Whether a destination the bar is not showing has a count, so the menu
   /// button should say there is something behind it.
   final bool menuHasCount;
+
+  /// The destinations to offer as buttons on the right.
+  final List<StaffDestination> actions;
+
+  final ValueChanged<StaffDestination>? onSelected;
 
   @override
   Size get preferredSize => const Size.fromHeight(_toolbarHeight);
@@ -248,29 +283,26 @@ class _StaffAppBar extends ConsumerWidget implements PreferredSizeWidget {
 
     // Which branch the screen below is showing. The lists filter by this scope
     // and say nothing of it themselves, so without the label a manager of
-    // several branches cannot tell whose members they are reading. Only when
-    // there is a choice -- a single-branch gym has nothing to name -- and led
-    // with, so an ellipsis on a narrow screen cuts the role rather than it.
-    final String? scopeLabel = ref.watch(branchSwitcherOfferedProvider)
+    // several branches cannot tell whose members they are reading. When there
+    // is no choice -- a single-branch gym -- the gym's own name is shown.
+    final String? subtitle = ref.watch(branchSwitcherOfferedProvider)
         ? branchScopeLabel(
             ref.watch(branchScopeProvider),
             ref.watch(branchNamesProvider),
           )
-        : null;
-    final subtitle = <String>[
-      ?scopeLabel,
-      if (role != null) staffRoleLabel(role),
-    ].join(' · ');
+        : role == null
+        ? null
+        : ref.watch(staffDisplayProvider).value?.orgName;
 
     const Widget menuIcon = Icon(Icons.menu);
     return AppBar(
       toolbarHeight: _toolbarHeight,
-      leadingWidth: _menuButtonInset + kMinInteractiveDimension,
+      leadingWidth: _barButtonInset + kMinInteractiveDimension,
       // An explicit button rather than the implied `DrawerButton`: the owner
       // asked for a "menu" button, and the implied one is announced as
       // "Open navigation menu" and drawn as a different glyph.
       leading: Padding(
-        padding: const EdgeInsets.only(left: _menuButtonInset),
+        padding: const EdgeInsets.only(left: _barButtonInset),
         child: Center(
           child: IconButton(
             key: staffMenuButtonKey,
@@ -283,6 +315,16 @@ class _StaffAppBar extends ConsumerWidget implements PreferredSizeWidget {
         ),
       ),
       titleSpacing: Brand.spaceSm,
+      actionsPadding: const EdgeInsets.only(right: _barButtonInset),
+      actions: <Widget>[
+        for (final StaffDestination destination in actions)
+          IconButton(
+            key: staffAppBarActionKey(destination.id),
+            icon: staffDestinationIcon(ref, destination, destination.icon),
+            tooltip: destination.label,
+            onPressed: () => onSelected?.call(destination),
+          ),
+      ],
       title: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -293,11 +335,7 @@ class _StaffAppBar extends ConsumerWidget implements PreferredSizeWidget {
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.titleLarge,
           ),
-          // Showing the role is a UX convenience for the counter — it tells
-          // someone why a button they expected is missing. It is not an
-          // access-control statement; RLS decides what this session can
-          // actually read or write (PLANNING.md §3).
-          if (subtitle.isNotEmpty)
+          if (subtitle != null && subtitle.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: Brand.spaceXs / 2),
               child: Text(

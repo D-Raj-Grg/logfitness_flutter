@@ -14,9 +14,9 @@
 // everything here goes through `member_list_controller.dart`.
 //
 // **Who is on the member app** (Task 4.4): each row carries "On app" (signed in)
-// or "Invited" (invite sent, not signed in), a line under the chips counts the
+// or "Invited" (invite sent, not signed in), a line under the search counts the
 // active members by app state, and an owner or manager can invite many at once
-// from the overflow beside the search box. The shell owns the app bar, so there
+// from the filter menu beside the search box. The shell owns the app bar, so there
 // is no app bar here to hang that on.
 import 'dart:math' as math;
 
@@ -33,9 +33,9 @@ import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/last_visit.dart';
 import 'package:logfitness_flutter/data/photos/member_photos_repository.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
-import 'package:logfitness_flutter/features/common/docked_action.dart';
 import 'package:logfitness_flutter/features/members/widgets/member_avatar.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
+import 'package:logfitness_flutter/features/common/list_filter_menu.dart';
 import 'package:logfitness_flutter/features/members/app_invite_controller.dart';
 import 'package:logfitness_flutter/features/members/app_invite_sheet.dart';
 import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
@@ -46,11 +46,11 @@ import 'package:logfitness_flutter/features/notifications/member_message_sheet.d
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
-/// The chips, in the console's order (`STATUS_OPTIONS` in
+/// The status filters, in the console's order (`STATUS_OPTIONS` in
 /// `components/members/member-search.tsx`). `null` leads because it is the
 /// unfiltered list; Archived trails because it is the one option that widens
 /// rather than narrows.
-const List<MemberListFilter?> _filterChips = <MemberListFilter?>[
+const List<MemberListFilter?> _filters = <MemberListFilter?>[
   null,
   MemberListFilter.active,
   MemberListFilter.expiring,
@@ -61,7 +61,8 @@ const List<MemberListFilter?> _filterChips = <MemberListFilter?>[
   MemberListFilter.archived,
 ];
 
-/// The widget key for one chip, so a test can tap "Archived" by name.
+/// The widget key for one filter in the menu, so a test can tap "Archived" by
+/// name.
 Key memberFilterChipKey(MemberListFilter? filter) =>
     ValueKey<String>('member-filter-${filter?.wire ?? 'all'}');
 
@@ -71,6 +72,10 @@ Key memberFilterChipKey(MemberListFilter? filter) =>
 /// select it by this id, so a rename fails a test rather than silently
 /// stopping the refresh.
 const String _membersDestinationId = 'members';
+
+/// A [MemberAvatar] at its default radius, and the space after it.
+const double _avatarSize = 44;
+const double _avatarGap = Brand.spaceSm + Brand.spaceXs;
 
 class MemberListScreen extends ConsumerStatefulWidget {
   const MemberListScreen({super.key});
@@ -116,6 +121,8 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
   Widget build(BuildContext context) {
     final MemberListQuery query = ref.watch(memberQueryProvider);
     final AsyncValue<MemberListState> listing = ref.watch(memberListProvider);
+    final MemberSort sort = ref.watch(memberSortProvider);
+    final bool filtered = query.status != null || sort != MemberSort.name;
     // UX only. Role gating hides a button; RLS is what refuses, and its
     // refusal is always rendered (CLAUDE.md, "Role gates the shell, RLS gates
     // the data").
@@ -123,9 +130,7 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
       staffCapabilitiesProvider,
     );
     // The console's "Add member" (`members.edit`).
-    final bool canRegister = capabilities.contains(
-      StaffCapability.editMembers,
-    );
+    final bool canRegister = capabilities.contains(StaffCapability.editMembers);
     // The desk's real path: chase this month's dues straight off the list,
     // without opening a record it does not need to read. Same gate as the
     // profile's own action, and `member_message_target` refuses a trainer
@@ -183,17 +188,25 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
             controller: _search,
             onSubmitted: (String value) =>
                 ref.read(memberQueryProvider.notifier).setQuery(value),
-            trailing: canBulkInvite
-                ? _MoreMenu(
-                    onInviteToApp: () => showBulkAppInviteSheet(context),
-                  )
-                : null,
+            trailing: _FilterButton(
+              active: filtered,
+              onInviteToApp: canBulkInvite
+                  ? () => showBulkAppInviteSheet(context)
+                  : null,
+            ),
           ),
-          _StatusChips(
-            selected: query.status,
-            onSelected: (MemberListFilter? filter) =>
-                ref.read(memberQueryProvider.notifier).setStatus(filter),
-          ),
+          if (filtered)
+            ActiveFilterChip(
+              key: const ValueKey<String>('member-active-filter'),
+              label: <String>[
+                if (query.status != null) memberListFilterLabel(query.status),
+                if (sort != MemberSort.name) sort.label,
+              ].join(' · '),
+              onRemoved: () {
+                ref.read(memberQueryProvider.notifier).setStatus(null);
+                ref.read(memberSortProvider.notifier).set(MemberSort.name);
+              },
+            ),
           const _AppAdoptionLine(),
           _CountLine(listing: listing),
           Expanded(
@@ -251,10 +264,16 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
                   return ListView.separated(
                     controller: _scroll,
                     physics: const AlwaysScrollableScrollPhysics(),
+                    // Room for the last row to scroll clear of the button.
+                    padding: EdgeInsets.only(
+                      bottom:
+                          MediaQuery.paddingOf(context).bottom +
+                          (canRegister ? kListFabClearance : 0),
+                    ),
                     itemCount: state.rows.length + (state.loadingMore ? 1 : 0),
                     separatorBuilder: (_, _) => const Divider(
                       height: 1,
-                      indent: Brand.spaceMd + 44 + Brand.spaceMd,
+                      indent: Brand.spaceMd + _avatarSize + _avatarGap,
                       endIndent: Brand.spaceMd,
                     ),
                     itemBuilder: (BuildContext context, int index) {
@@ -297,12 +316,11 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
           ),
         ],
       ),
-      // Docked, not floating: a member's status, dues and expiry all live down
-      // the right-hand edge, which is precisely where an extended FAB parks.
-      bottomNavigationBar: canRegister
-          ? DockedAction(
-              label: 'Register',
-              icon: Icons.person_add_alt,
+      floatingActionButton: canRegister
+          ? FloatingActionButton.extended(
+              heroTag: 'member-register-fab',
+              icon: const Icon(Icons.person_add_alt),
+              label: const Text('Register'),
               onPressed: () => _openRegister(context),
             )
           : null,
@@ -363,14 +381,14 @@ class _SearchField extends StatelessWidget {
   const _SearchField({
     required this.controller,
     required this.onSubmitted,
-    this.trailing,
+    required this.trailing,
   });
 
   final TextEditingController controller;
   final ValueChanged<String> onSubmitted;
 
-  /// Sits beside the box -- the overflow for what only some roles may do.
-  final Widget? trailing;
+  /// Sits beside the box, at the right edge -- the filter menu.
+  final Widget trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -378,14 +396,16 @@ class _SearchField extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(
         Brand.spaceMd,
         Brand.spaceSm,
-        Brand.spaceMd,
-        Brand.spaceSm,
+        // The 24 px glyph sits 12 px inside its 48 px button, so this puts it
+        // on the 16 px gutter.
+        Brand.spaceXs,
+        Brand.spaceXs,
       ),
-      // Rebuilds on typing so the clear button appears as soon as there is
-      // something to clear, not only after the next submit.
       child: Row(
         children: <Widget>[
           Expanded(
+            // Rebuilds on typing so the clear button appears as soon as there
+            // is something to clear, not only after the next submit.
             child: ListenableBuilder(
               listenable: controller,
               builder: (BuildContext context, _) => TextField(
@@ -412,49 +432,102 @@ class _SearchField extends StatelessWidget {
               ),
             ),
           ),
-          ?trailing,
+          const SizedBox(width: Brand.spaceXs),
+          trailing,
         ],
       ),
     );
   }
 }
 
-/// The overflow beside the search box: what an owner or manager can do to the
-/// whole list rather than to one member.
-class _MoreMenu extends StatelessWidget {
-  const _MoreMenu({required this.onInviteToApp});
+/// The status filters, the sorts, and -- for an owner or manager -- what can be
+/// done to the whole list rather than to one member.
+///
+/// The menu is the only place the status counts are shown: each entry carries
+/// its own number. `expiring` is a subset of `active`, not a sixth bucket. A
+/// failed count read just drops the numbers; the entries still filter.
+class _FilterButton extends ConsumerWidget {
+  const _FilterButton({required this.active, this.onInviteToApp});
 
-  final VoidCallback onInviteToApp;
+  final bool active;
+
+  /// Null hides the entry: the role may not invite in bulk.
+  final VoidCallback? onInviteToApp;
+
+  static int? _countFor(MemberListFilter? filter, MemberStatusCounts? c) {
+    if (c == null) {
+      return null;
+    }
+    return switch (filter) {
+      MemberListFilter.active => c.active,
+      MemberListFilter.expiring => c.expiring,
+      MemberListFilter.expired => c.expired,
+      MemberListFilter.frozen => c.frozen,
+      MemberListFilter.dues => c.withDues,
+      _ => null,
+    };
+  }
 
   @override
-  Widget build(BuildContext context) {
-    return PopupMenuButton<_ListAction>(
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Watched here, not in the menu builder, so the numbers are already there
+    // when the menu opens.
+    final MemberStatusCounts? counts = ref
+        .watch(memberStatusCountsProvider)
+        .value;
+    return FilterMenuButton(
       key: const ValueKey<String>('member-list-more'),
-      tooltip: 'More',
-      onSelected: (_ListAction action) => switch (action) {
-        _ListAction.inviteToApp => onInviteToApp(),
-      },
-      itemBuilder: (BuildContext context) =>
-          const <PopupMenuEntry<_ListAction>>[
-            PopupMenuItem<_ListAction>(
-              key: ValueKey<String>('member-list-invite-to-app'),
-              value: _ListAction.inviteToApp,
-              child: ListTile(
+      active: active,
+      itemBuilder: (BuildContext context) {
+        final MemberListFilter? status = ref.read(memberQueryProvider).status;
+        final MemberSort sort = ref.read(memberSortProvider);
+        return <PopupMenuEntry<VoidCallback>>[
+          filterMenuHeading(context, 'Show'),
+          for (final MemberListFilter? filter in _filters)
+            filterMenuChoice(
+              key: memberFilterChipKey(filter),
+              label: memberListFilterLabel(filter),
+              checked: filter == status,
+              trailing: switch (_countFor(filter, counts)) {
+                final int n => Text('$n'),
+                null => null,
+              },
+              onChosen: () =>
+                  ref.read(memberQueryProvider.notifier).setStatus(filter),
+            ),
+          const PopupMenuDivider(),
+          filterMenuHeading(context, 'Sort by'),
+          for (final MemberSort option in MemberSort.values)
+            filterMenuChoice(
+              key: ValueKey<String>('member-sort-${option.name}'),
+              label: option.label,
+              checked: option == sort,
+              onChosen: () => ref.read(memberSortProvider.notifier).set(option),
+            ),
+          if (onInviteToApp
+              case final VoidCallback invite) ...<PopupMenuEntry<VoidCallback>>[
+            const PopupMenuDivider(),
+            filterMenuHeading(context, 'Member app'),
+            PopupMenuItem<VoidCallback>(
+              key: const ValueKey<String>('member-list-invite-to-app'),
+              value: invite,
+              child: const ListTile(
                 leading: Icon(Icons.group_add_outlined),
                 title: Text('Invite to app'),
                 contentPadding: EdgeInsets.zero,
               ),
             ),
           ],
+        ];
+      },
     );
   }
 }
 
-enum _ListAction { inviteToApp }
-
-/// "Member app (active members): 12 signed in · 3 invited, not signed in yet ·
-/// 40 not invited", verbatim from the console's `AppAdoptionLine`. Absent until
-/// it loads, and absent if it fails: a courtesy line, not the list.
+/// "App: 12 signed in · 3 invited · 40 not invited", the console's
+/// `AppAdoptionLine` shortened to a phone's width. "Invited" is invited and not
+/// signed in yet, and the semantics label says so. Absent until it loads, and
+/// absent if it fails: a courtesy line, not the list.
 class _AppAdoptionLine extends ConsumerWidget {
   const _AppAdoptionLine();
 
@@ -477,7 +550,7 @@ class _AppAdoptionLine extends ConsumerWidget {
       key: const ValueKey<String>('member-app-adoption'),
       padding: const EdgeInsets.fromLTRB(
         Brand.spaceMd,
-        Brand.spaceSm,
+        Brand.spaceXs,
         Brand.spaceMd,
         0,
       ),
@@ -485,93 +558,26 @@ class _AppAdoptionLine extends ConsumerWidget {
         TextSpan(
           style: muted,
           children: <InlineSpan>[
-            const TextSpan(text: 'Member app (active members): '),
+            const TextSpan(text: 'App: '),
             TextSpan(text: '${adoption.signedIn}', style: strong),
             const TextSpan(text: ' signed in · '),
             TextSpan(text: '${adoption.invitedWaiting}', style: strong),
-            TextSpan(
-              text:
-                  ' invited, not signed in yet · ${adoption.notInvited} not '
-                  'invited',
-            ),
+            const TextSpan(text: ' invited · '),
+            TextSpan(text: '${adoption.notInvited}', style: strong),
+            const TextSpan(text: ' not invited'),
           ],
         ),
+        semanticsLabel:
+            'Member app, active members: ${adoption.signedIn} signed in, '
+            '${adoption.invitedWaiting} invited and not signed in yet, '
+            '${adoption.notInvited} not invited',
       ),
     );
   }
 }
 
-/// The filter row and the only place the status counts are shown: each chip
-/// carries its own number, so there is no separate summary strip repeating the
-/// same five facts. `expiring` is a subset of `active`, not a sixth bucket.
-/// A failed count read just drops the numbers; the chips still filter.
-class _StatusChips extends ConsumerWidget {
-  const _StatusChips({required this.selected, required this.onSelected});
-
-  final MemberListFilter? selected;
-  final ValueChanged<MemberListFilter?> onSelected;
-
-  static int? _countFor(MemberListFilter? filter, MemberStatusCounts? c) {
-    if (c == null) {
-      return null;
-    }
-    return switch (filter) {
-      MemberListFilter.active => c.active,
-      MemberListFilter.expiring => c.expiring,
-      MemberListFilter.expired => c.expired,
-      MemberListFilter.frozen => c.frozen,
-      MemberListFilter.dues => c.withDues,
-      _ => null,
-    };
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final MemberStatusCounts? counts = ref
-        .watch(memberStatusCountsProvider)
-        .value;
-    final TextTheme text = Theme.of(context).textTheme;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: Brand.spaceMd),
-      child: Row(
-        children: <Widget>[
-          for (final MemberListFilter? filter in _filterChips)
-            Padding(
-              padding: const EdgeInsets.only(right: Brand.spaceSm),
-              child: FilterChip(
-                key: memberFilterChipKey(filter),
-                showCheckmark: false,
-                label: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(memberListFilterLabel(filter)),
-                    if (_countFor(filter, counts) case final int n) ...<Widget>[
-                      const SizedBox(width: Brand.spaceXs + 2),
-                      Text(
-                        '$n',
-                        style: text.labelMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: const <FontFeature>[
-                            FontFeature.tabularFigures(),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                selected: filter == selected,
-                onSelected: (_) => onSelected(filter),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// One results line under the filters. Fixed height so the list does not jump
-/// when it appears.
+/// One results line above the list. It keeps its height while empty so the
+/// list does not jump when the number appears.
 class _CountLine extends StatelessWidget {
   const _CountLine({required this.listing});
 
@@ -589,7 +595,7 @@ class _CountLine extends StatelessWidget {
           : '${state.total} member${state.total == 1 ? '' : 's'}';
     }
     return Container(
-      height: 32,
+      constraints: const BoxConstraints(minHeight: Brand.spaceLg),
       alignment: Alignment.centerLeft,
       padding: const EdgeInsets.symmetric(horizontal: Brand.spaceMd),
       child: label == null
@@ -604,14 +610,15 @@ class _CountLine extends StatelessWidget {
   }
 }
 
-/// One member on the list: three lines, one job each.
+/// One member on the list: three lines, one job each, and the same fact in the
+/// same place on every row.
 ///
 ///  1. who: name, with the status mark on the right edge;
-///  2. identity: code and phone, secondary, with the app chip beside them
-///     and when they last came in on the right edge -- or on a line of its
-///     own where the row is too narrow to hold both;
-///  3. plan: name (the only part that may be cut) and when it ends, with the
-///     amount owed on the right edge, shown only when something is owed.
+///  2. identity: code and phone, secondary, with when they last came in on the
+///     right edge, directly under the status;
+///  3. plan: name (cut first) and when it ends, then the app badge, with the
+///     amount owed on the right edge, shown only when something is owed (on a
+///     line of its own where the row cannot hold both).
 class MemberTile extends StatelessWidget {
   const MemberTile({
     required this.member,
@@ -653,45 +660,94 @@ class MemberTile extends StatelessWidget {
       color: scheme.onSurfaceVariant,
     );
 
+    final LastVisit visit = lastVisitLabel(
+      member.lastVisitOn,
+      today ?? todayInOrgTimezone(),
+    );
+    final bool showAppChip =
+        appState != null && (appState!.isOnApp || appState!.isInvited);
+
+    // The plan name gives way first; the date answers "do they need to renew",
+    // so it is only cut once the name has nothing left to give. The badge is
+    // never cut.
+    final Widget plan = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Flexible(
+          child: LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints box) => Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Flexible(
+                  child: Text(
+                    _planName(member),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
+                  ),
+                ),
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: box.maxWidth),
+                  child: Text(
+                    _planTail(member),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (showAppChip) ...<Widget>[
+          const SizedBox(width: Brand.spaceSm),
+          _AppChip(state: appState!),
+        ],
+      ],
+    );
+
     return InkWell(
       onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 72),
-        child: Padding(
-          padding: const EdgeInsets.only(
-            left: Brand.spaceMd,
-            top: Brand.spaceSm + Brand.spaceXs,
-            bottom: Brand.spaceSm + Brand.spaceXs,
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: <Widget>[
-              // The face is the fastest identification at a counter.
-              MemberAvatar(fullName: member.fullName, signedUrl: photoUrl),
-              const SizedBox(width: Brand.spaceMd),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          flex: 3,
-                          child: Text(
-                            member.fullName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: text.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          Brand.spaceMd,
+          Brand.spaceSm,
+          // The 24 px glyph sits 12 px inside its 48 px button, so this puts
+          // it on the 16 px gutter.
+          onSendMessage == null ? Brand.spaceMd : Brand.spaceXs,
+          Brand.spaceSm,
+        ),
+        child: Row(
+          children: <Widget>[
+            // The face is the fastest identification at a counter.
+            MemberAvatar(fullName: member.fullName, signedUrl: photoUrl),
+            const SizedBox(width: _avatarGap),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints box) {
+                  // The right-hand column never takes more than half.
+                  final BoxConstraints right = BoxConstraints(
+                    maxWidth: box.maxWidth / 2,
+                  );
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              member.fullName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: text.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: Brand.spaceSm),
-                        Flexible(
-                          flex: 2,
-                          child: Align(
-                            alignment: Alignment.centerRight,
+                          const SizedBox(width: Brand.spaceSm),
+                          ConstrainedBox(
+                            constraints: right,
                             child: MemberStatusMark(
                               status: member.status,
                               daysToExpiry: member.daysToExpiry,
@@ -699,132 +755,83 @@ class MemberTile extends StatelessWidget {
                               hasMembershipHistory: member.hasMembershipHistory,
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    // A `Wrap`, not a `Row`: identity, the app chip and the
-                    // last visit do not all fit across a phone, and a cut
-                    // phone number is worse than a fourth line. Full width so
-                    // the last visit reaches the right edge when it fits.
-                    SizedBox(
-                      width: double.infinity,
-                      child: Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: Brand.spaceSm,
+                        ],
+                      ),
+                      const SizedBox(height: Brand.spaceXs / 2),
+                      Row(
                         children: <Widget>[
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Flexible(
-                                child: Text(
-                                  // Only ever seen under the Archived chip,
-                                  // where it says why these rows are missing
-                                  // from every other view.
-                                  '${member.memberCode} · ${member.phone}'
-                                  '${member.isArchived ? ' · Archived' : ''}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: muted,
-                                ),
-                              ),
-                              if (appState != null &&
-                                  (appState!.isOnApp ||
-                                      appState!.isInvited)) ...<Widget>[
-                                const SizedBox(width: Brand.spaceSm),
-                                _AppChip(state: appState!),
-                              ],
-                            ],
+                          Expanded(
+                            child: Text(
+                              // "Archived" is only ever seen under that chip,
+                              // where it says why these rows are missing from
+                              // every other view.
+                              '${member.memberCode} · ${member.phone}'
+                              '${member.isArchived ? ' · Archived' : ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: muted,
+                            ),
                           ),
+                          const SizedBox(width: Brand.spaceSm),
                           // "Gone quiet" is what a desk scans a list for, and
                           // the console's Last visit column answers it the
                           // same way.
-                          Text(
-                            _lastVisitText(member, today),
-                            key: ValueKey<String>(
-                              'member-last-visit-${member.id}',
+                          ConstrainedBox(
+                            constraints: right,
+                            child: Text(
+                              visit.short,
+                              key: ValueKey<String>(
+                                'member-last-visit-${member.id}',
+                              ),
+                              semanticsLabel: 'Last visit ${visit.label}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: muted,
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: muted,
                           ),
                         ],
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    // Split so the plan name is the only thing that can be
-                    // cut: the date is the half that answers "do they need to
-                    // renew".
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Row(
-                            children: <Widget>[
-                              Flexible(
-                                child: Text(
-                                  _planName(member),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: muted,
+                      const SizedBox(height: Brand.spaceXs / 2),
+                      SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: Brand.spaceSm,
+                          children: <Widget>[
+                            plan,
+                            if (member.hasDues)
+                              Text(
+                                // Money is integer paisa everywhere but here,
+                                // the render boundary (CLAUDE.md).
+                                'Due ${formatMoney(member.duePaisa)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: text.labelMedium?.copyWith(
+                                  color: scheme.error,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
-                              Text(
-                                _planTail(member),
-                                maxLines: 1,
-                                style: muted,
-                              ),
-                            ],
-                          ),
+                          ],
                         ),
-                        if (member.hasDues) ...<Widget>[
-                          const SizedBox(width: Brand.spaceSm),
-                          Text(
-                            // Money is integer paisa everywhere but here, the
-                            // render boundary (CLAUDE.md).
-                            'Due ${formatMoney(member.duePaisa)}',
-                            maxLines: 1,
-                            style: text.labelMedium?.copyWith(
-                              color: scheme.error,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
-                ),
+                      ),
+                    ],
+                  );
+                },
               ),
-              if (onSendMessage != null)
-                IconButton(
-                  key: ValueKey<String>('member-send-sms-${member.id}'),
-                  onPressed: onSendMessage,
-                  icon: const Icon(Icons.sms_outlined),
-                  tooltip: 'Send ${member.fullName} an SMS',
-                  // 48dp target, flush to the edge so the status and dues
-                  // above it keep one right margin.
-                  constraints: const BoxConstraints(
-                    minWidth: 48,
-                    minHeight: 48,
-                  ),
-                )
-              else
-                const SizedBox(width: Brand.spaceMd),
-            ],
-          ),
+            ),
+            if (onSendMessage != null)
+              IconButton(
+                key: ValueKey<String>('member-send-sms-${member.id}'),
+                onPressed: onSendMessage,
+                icon: const Icon(Icons.sms_outlined),
+                tooltip: 'Send ${member.fullName} an SMS',
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              ),
+          ],
         ),
       ),
     );
-  }
-
-  /// "Last visit Yesterday" -- the console's wording, against the org's own
-  /// today so a phone in another timezone cannot move it.
-  static String _lastVisitText(MemberOverview member, DateTime? today) {
-    final LastVisit visit = lastVisitLabel(
-      member.lastVisitOn,
-      today ?? todayInOrgTimezone(),
-    );
-    return 'Last visit ${visit.label}';
   }
 
   /// The part that may be truncated: the plan's own name.
@@ -850,7 +857,7 @@ class MemberTile extends StatelessWidget {
   }
 }
 
-/// "On app" or "Invited", beside the member's code and phone. Console:
+/// "On app" or "Invited", at the end of the member's plan line. Console:
 /// the two badges in `members-table.tsx`.
 class _AppChip extends StatelessWidget {
   const _AppChip({required this.state});

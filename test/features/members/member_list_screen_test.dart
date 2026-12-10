@@ -69,6 +69,7 @@ class _FakeMembersRepository implements MembersRepository {
   Future<MemberListResult> listMembers(
     MemberListQuery query, {
     List<String>? branchIds,
+    MemberSort sort = MemberSort.name,
   }) async {
     listCallCount++;
     lastQuery = query;
@@ -112,9 +113,15 @@ List<dynamic> _overrides(_FakeMembersRepository repository) {
   ];
 }
 
-/// The chip row scrolls horizontally, so a chip past the fold has to be
-/// brought into view before it can be tapped.
+Future<void> _openFilterMenu(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey<String>('member-list-more')));
+  await tester.pumpAndSettle();
+}
+
+/// Opens the filter menu and picks [filter]. The menu scrolls, so an entry
+/// past the fold has to be brought into view before it can be tapped.
 Future<void> _tapChip(WidgetTester tester, MemberListFilter? filter) async {
+  await _openFilterMenu(tester);
   final Finder chip = find.byKey(memberFilterChipKey(filter));
   await tester.ensureVisible(chip);
   await tester.pumpAndSettle();
@@ -170,7 +177,7 @@ void main() {
       expect(repository.lastQuery?.status, isNot(MemberListFilter.archived));
     });
 
-    testWidgets('only the Archived chip asks for archived members', (
+    testWidgets('only the Archived filter asks for archived members', (
       WidgetTester tester,
     ) async {
       final repository = _FakeMembersRepository(
@@ -196,7 +203,7 @@ void main() {
       expect(find.text('Archived'), findsWidgets);
     });
 
-    testWidgets('a chip resets to page one', (WidgetTester tester) async {
+    testWidgets('a filter resets to page one', (WidgetTester tester) async {
       final repository = _FakeMembersRepository(
         rows: <MemberOverview>[_member('m-1')],
         total: 40,
@@ -243,7 +250,7 @@ void main() {
       expect(repository.lastBranchIds, <String>['branch-1']);
     });
 
-    testWidgets('the filter chips carry the status counts', (
+    testWidgets('the filter entries carry the status counts', (
       WidgetTester tester,
     ) async {
       final repository = _FakeMembersRepository(
@@ -260,8 +267,8 @@ void main() {
       );
       await _pump(tester, repository);
 
-      // The counts live on the chips now (the separate summary strip was a
-      // second copy of the same five facts).
+      // The counts live in the filter menu, one beside each status.
+      await _openFilterMenu(tester);
       for (final String n in <String>['12', '3', '4', '1', '2']) {
         expect(find.text(n), findsWidgets);
       }

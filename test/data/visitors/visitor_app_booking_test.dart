@@ -245,6 +245,14 @@ void main() {
   });
 
   group('visitorSortKeys', () {
+    test('a chosen sort wins over the source, and still ends on id', () {
+      for (final sort in <VisitorSort>[VisitorSort.oldest, VisitorSort.name]) {
+        final keys = visitorSortKeys(source: kVisitorSourceApp, sort: sort);
+        expect(keys.last.column, 'id');
+        expect(keys.first.ascending, isTrue);
+      }
+    });
+
     test('the log is newest visit first', () {
       expect(
         visitorSortKeys(source: null).map((k) => '${k.column} ${k.ascending}'),

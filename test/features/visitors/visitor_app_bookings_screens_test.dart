@@ -77,6 +77,11 @@ Finder _smsMenu(String id) => find.byKey(ValueKey<String>('visitor-sms-$id'));
 Finder _arrivedOnRow(String id) =>
     find.byKey(ValueKey<String>('visitor-arrived-$id'));
 
+Future<void> _openFilterMenu(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey<String>('visitor-filter-menu')));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   group('VisitorTile, an app booking', () {
     testWidgets('is marked App and says the day they WANT to come',
@@ -248,7 +253,7 @@ void main() {
   });
 
   group('VisitorLogScreen', () {
-    testWidgets('puts the count of new bookings on the From app chip',
+    testWidgets('puts the count of new bookings on the From app entry',
         (WidgetTester tester) async {
       final repository = FakeBookingsRepository(rows: <Visitor>[bookingVisitor()])
         ..newBookings = 3;
@@ -258,6 +263,7 @@ void main() {
         repository,
         FakeMessagingRepository(),
       );
+      await _openFilterMenu(tester);
 
       expect(find.text('From app'), findsOneWidget);
       expect(
@@ -280,13 +286,14 @@ void main() {
         FakeMessagingRepository(),
       );
 
+      await _openFilterMenu(tester);
       expect(
         find.byKey(const ValueKey<String>('visitor-source-app-count')),
         findsNothing,
       );
     });
 
-    testWidgets('the chip narrows the log to app bookings, and back',
+    testWidgets('the entry narrows the log to app bookings, and back',
         (WidgetTester tester) async {
       final repository = FakeBookingsRepository(rows: <Visitor>[bookingVisitor()]);
       await _pump(
@@ -297,10 +304,12 @@ void main() {
       );
       expect(repository.listCalls.last.source, isNull);
 
+      await _openFilterMenu(tester);
       await tester.tap(find.byKey(const ValueKey<String>('visitor-source-app')));
       await tester.pumpAndSettle();
       expect(repository.listCalls.last.source, kVisitorSourceApp);
 
+      await _openFilterMenu(tester);
       await tester.tap(find.byKey(const ValueKey<String>('visitor-source-app')));
       await tester.pumpAndSettle();
       expect(repository.listCalls.last.source, isNull);

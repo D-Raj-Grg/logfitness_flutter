@@ -1,7 +1,7 @@
 // The visitor log's read side.
 //
-// Two notifiers rather than one: the filter is state a person edits (a chip
-// row, a search field, a branch switch), and the page of rows is state the
+// Two notifiers rather than one: the filter is state a person edits (a filter
+// menu, a search field, a branch switch), and the page of rows is state the
 // database owns. Keeping them apart means changing a filter re-runs the query
 // from page one -- which is the only correct behaviour, because page 3 of the
 // old filter has nothing to do with page 3 of the new one -- while scrolling
@@ -44,6 +44,10 @@ class VisitorFilter extends _$VisitorFilter {
     state = _copy(source: source, clearSource: source == null);
   }
 
+  void setSort(VisitorSort sort) {
+    state = _copy(sort: sort);
+  }
+
   void setQuery(String? query) {
     final trimmed = query?.trim();
     final next = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
@@ -78,6 +82,7 @@ class VisitorFilter extends _$VisitorFilter {
     String? query,
     DateTime? visitedFrom,
     DateTime? visitedTo,
+    VisitorSort? sort,
     bool clearBranchIds = false,
     bool clearStatus = false,
     bool clearKind = false,
@@ -92,9 +97,9 @@ class VisitorFilter extends _$VisitorFilter {
       kind: clearKind ? null : (kind ?? state.kind),
       source: clearSource ? null : (source ?? state.source),
       query: clearQuery ? null : (query ?? state.query),
-      visitedFrom:
-          clearVisitedFrom ? null : (visitedFrom ?? state.visitedFrom),
+      visitedFrom: clearVisitedFrom ? null : (visitedFrom ?? state.visitedFrom),
       visitedTo: clearVisitedTo ? null : (visitedTo ?? state.visitedTo),
+      sort: sort ?? state.sort,
       pageSize: state.pageSize,
     );
   }
@@ -155,8 +160,9 @@ class VisitorListState {
       hasMore: hasMore ?? this.hasMore,
       hints: hints ?? this.hints,
       loadingMore: loadingMore ?? this.loadingMore,
-      appendFailure:
-          clearAppendFailure ? null : (appendFailure ?? this.appendFailure),
+      appendFailure: clearAppendFailure
+          ? null
+          : (appendFailure ?? this.appendFailure),
     );
   }
 }
@@ -201,6 +207,7 @@ class VisitorList extends _$VisitorList {
       query: filter.query,
       visitedFrom: filter.visitedFrom,
       visitedTo: filter.visitedTo,
+      sort: filter.sort,
       page: current.page + 1,
       pageSize: filter.pageSize,
     );
@@ -266,7 +273,8 @@ class VisitorList extends _$VisitorList {
       // The filter changed, a write refreshed the list, or the person scrolled
       // on while this was in flight: what came back is an answer to a question
       // nobody is asking any more.
-      final stillCurrent = identical(state.value, current) &&
+      final stillCurrent =
+          identical(state.value, current) &&
           identical(ref.read(visitorFilterProvider), filter);
       if (!stillCurrent) {
         return;
@@ -316,7 +324,7 @@ Duration visitorPollInterval(Ref ref) => const Duration(seconds: 45);
 /// that writes a visitor invalidates it (`VisitorActions`), because arriving,
 /// following up and marking not-joining all take a booking out of `new`.
 ///
-/// Shown on the "From app" chip of the log today. The side menu's per-
+/// Shown on the "From app" entry of the log's filter menu. The side menu's per-
 /// destination badge hook reads this same provider when it lands.
 @riverpod
 Future<int> newAppBookingsCount(Ref ref) {

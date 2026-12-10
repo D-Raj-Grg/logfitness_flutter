@@ -91,6 +91,7 @@ class MembersRepository {
   Future<MemberListResult> listMembers(
     MemberListQuery query, {
     List<String>? branchIds,
+    MemberSort sort = MemberSort.name,
   }) {
     return guardFailures(() async {
       PostgrestFilterBuilder<PostgrestList> request = _client
@@ -128,11 +129,21 @@ class MembersRepository {
       final int from = (query.page - 1) * query.pageSize;
       final int to = from + query.pageSize - 1;
 
-      final PostgrestResponse<PostgrestList> response = await request
-          // postgrest-dart's `order` defaults to **descending**, where
-          // supabase-js and PostgREST itself default to ascending -- so a bare
-          // `.order(col)` silently reverses the list relative to the console.
-          .order('full_name', ascending: true)
+      // postgrest-dart's `order` defaults to **descending**, where
+      // supabase-js and PostgREST itself default to ascending -- so a bare
+      // `.order(col)` silently reverses the list relative to the console.
+      final PostgrestTransformBuilder<PostgrestList> ordered = switch (sort) {
+        MemberSort.name => request.order('full_name', ascending: true),
+        MemberSort.newest => request.order('member_code', ascending: false),
+        MemberSort.endDate => request.order(
+          'days_to_expiry',
+          ascending: true,
+          nullsFirst: false,
+        ),
+        MemberSort.dues => request.order('due_paisa', ascending: false),
+      };
+
+      final PostgrestResponse<PostgrestList> response = await ordered
           // Names repeat -- duplicates, and common names in this market.
           // Without a unique final sort key the page boundary is undefined,
           // so a member can appear on two pages while another appears on

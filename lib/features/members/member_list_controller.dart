@@ -54,6 +54,18 @@ final memberQueryProvider = NotifierProvider<MemberQuery, MemberListQuery>(
   MemberQuery.new,
 );
 
+/// The order the list is in.
+class MemberSortChoice extends Notifier<MemberSort> {
+  @override
+  MemberSort build() => MemberSort.name;
+
+  void set(MemberSort sort) => state = sort;
+}
+
+final memberSortProvider = NotifierProvider<MemberSortChoice, MemberSort>(
+  MemberSortChoice.new,
+);
+
 /// What the list screen renders: the rows loaded so far, and whether asking
 /// for more is worth doing.
 ///
@@ -121,14 +133,15 @@ class MemberListState {
 class MemberList extends AsyncNotifier<MemberListState> {
   @override
   Future<MemberListState> build() async {
-    // Watching both is what makes an edit -- to the chips, the search box, or
-    // the shell's branch switcher -- re-query from page one.
+    // Watching all three is what makes an edit -- to the filter menu, the
+    // search box, or the shell's branch switcher -- re-query from page one.
+    final MemberSort sort = ref.watch(memberSortProvider);
     final MemberListQuery query = ref.watch(memberQueryProvider);
     final BranchScope scope = ref.watch(branchScopeProvider);
 
     final MemberListResult result = await ref
         .read(membersRepositoryProvider)
-        .listMembers(query, branchIds: scope.effectiveBranchIds);
+        .listMembers(query, branchIds: scope.effectiveBranchIds, sort: sort);
 
     return MemberListState(
       rows: result.rows,
@@ -163,7 +176,11 @@ class MemberList extends AsyncNotifier<MemberListState> {
     try {
       final MemberListResult result = await ref
           .read(membersRepositoryProvider)
-          .listMembers(next, branchIds: scope.effectiveBranchIds);
+          .listMembers(
+            next,
+            branchIds: scope.effectiveBranchIds,
+            sort: ref.read(memberSortProvider),
+          );
       state = AsyncValue<MemberListState>.data(
         MemberListState(
           rows: <MemberOverview>[...current.rows, ...result.rows],

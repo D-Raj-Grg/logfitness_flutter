@@ -47,6 +47,15 @@ enum VisitorStatusFilter {
       statuses.map((status) => status.toDb()).toList(growable: false);
 }
 
+/// The order of the log, applied by the database so it holds across pages.
+enum VisitorSort {
+  /// The log's own order: newest visit first, or under the app filter who is
+  /// still to come, soonest first.
+  standard,
+  oldest,
+  name,
+}
+
 /// What the list is narrowed to. Mirrors `VisitorListFilter` in
 /// `logfitness_saas/lib/db/visitors.ts`.
 ///
@@ -61,6 +70,7 @@ class VisitorListFilter {
     this.query,
     this.visitedFrom,
     this.visitedTo,
+    this.sort = VisitorSort.standard,
     this.page = 1,
     this.pageSize = 20,
   });
@@ -91,6 +101,8 @@ class VisitorListFilter {
   /// instant -- `visited_on` is a `date` and an offset would move the day.
   final DateTime? visitedFrom;
   final DateTime? visitedTo;
+
+  final VisitorSort sort;
 
   final int page;
   final int pageSize;
@@ -161,7 +173,23 @@ typedef VisitorSortKey = ({String column, bool ascending, bool nullsFirst});
 /// clear them. Mirrors the `source === 'app'` branch of `listVisitors` in the
 /// console. A pure list rather than a builder chain so the order can be tested
 /// without a client.
-List<VisitorSortKey> visitorSortKeys({required String? source}) {
+List<VisitorSortKey> visitorSortKeys({
+  required String? source,
+  VisitorSort sort = VisitorSort.standard,
+}) {
+  if (sort == VisitorSort.name) {
+    return const <VisitorSortKey>[
+      (column: 'full_name', ascending: true, nullsFirst: false),
+      (column: 'id', ascending: true, nullsFirst: false),
+    ];
+  }
+  if (sort == VisitorSort.oldest) {
+    return const <VisitorSortKey>[
+      (column: 'visited_on', ascending: true, nullsFirst: false),
+      (column: 'created_at', ascending: true, nullsFirst: false),
+      (column: 'id', ascending: true, nullsFirst: false),
+    ];
+  }
   if (source == kVisitorSourceApp) {
     return const <VisitorSortKey>[
       (column: 'arrived_at', ascending: false, nullsFirst: true),
@@ -370,7 +398,7 @@ class VisitorsRepository {
 
       final from = (filter.page - 1) * filter.pageSize;
       PostgrestTransformBuilder<PostgrestList> ordered = request;
-      for (final key in visitorSortKeys(source: source)) {
+      for (final key in visitorSortKeys(source: source, sort: filter.sort)) {
         ordered = ordered.order(
           key.column,
           ascending: key.ascending,

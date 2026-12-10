@@ -97,10 +97,12 @@ class VisitorTile extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(
+        padding: EdgeInsets.fromLTRB(
           Brand.spaceMd,
           Brand.spaceSm,
-          Brand.spaceSm,
+          // The SMS glyph sits 12 px inside its button; this puts it on the
+          // 16 px gutter.
+          showSms ? Brand.spaceXs : Brand.spaceMd,
           Brand.spaceSm,
         ),
         child: Row(
@@ -226,7 +228,14 @@ class VisitorTile extends StatelessWidget {
                 onPressed: () => onCall!(visitor.phone),
                 icon: const Icon(Icons.phone_outlined),
                 tooltip: 'Call ${visitor.fullName}',
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                // A small circle inside a 48dp target, so it does not tower
+                // over the three lines beside it.
+                iconSize: 20,
+                style: IconButton.styleFrom(
+                  minimumSize: const Size.square(Brand.spaceXl + Brand.spaceXs),
+                  padding: const EdgeInsets.all(Brand.spaceSm),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                ),
               ),
             if (showArrived)
               Padding(
@@ -253,15 +262,15 @@ class VisitorTile extends StatelessWidget {
                 onSelected: onRowAction,
                 itemBuilder: (BuildContext context) =>
                     <PopupMenuEntry<VisitorRowAction>>[
-                  const PopupMenuItem<VisitorRowAction>(
-                    value: VisitorRowAction.sendWelcome,
-                    child: Text('Send welcome SMS'),
-                  ),
-                  const PopupMenuItem<VisitorRowAction>(
-                    value: VisitorRowAction.sendMessage,
-                    child: Text('Send message…'),
-                  ),
-                ],
+                      const PopupMenuItem<VisitorRowAction>(
+                        value: VisitorRowAction.sendWelcome,
+                        child: Text('Send welcome SMS'),
+                      ),
+                      const PopupMenuItem<VisitorRowAction>(
+                        value: VisitorRowAction.sendMessage,
+                        child: Text('Send message…'),
+                      ),
+                    ],
               ),
           ],
         ),

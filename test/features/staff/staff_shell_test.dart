@@ -92,6 +92,7 @@ class _FakeMembersRepository implements MembersRepository {
   Future<MemberListResult> listMembers(
     MemberListQuery query, {
     List<String>? branchIds,
+    MemberSort sort = MemberSort.name,
   }) async => MemberListResult(
     rows: const [],
     total: 0,
@@ -892,8 +893,9 @@ void main() {
         },
       );
 
-      // Led with, then the role.
-      expect(inAppBar('All my branches · Branch manager'), findsOneWidget);
+      expect(inAppBar('All my branches'), findsOneWidget);
+      // The role is the menu header's to show.
+      expect(inAppBar('Branch manager'), findsNothing);
 
       await _openMenu(tester);
       await tester.tap(
@@ -908,7 +910,7 @@ void main() {
       _shellScaffold(tester).closeDrawer();
       await tester.pumpAndSettle();
 
-      expect(inAppBar('Patan · Branch manager'), findsOneWidget);
+      expect(inAppBar('Patan'), findsOneWidget);
       expect(inAppBar('All my branches'), findsNothing);
     });
 
@@ -928,49 +930,48 @@ void main() {
         ],
       );
 
-      expect(inAppBar('All branches · Owner'), findsOneWidget);
+      expect(inAppBar('All branches'), findsOneWidget);
+      expect(inAppBar('Owner'), findsNothing);
     });
 
-    testWidgets('a one-branch gym has nothing to name', (tester) async {
+    testWidgets('a one-branch gym is named by the gym', (tester) async {
       // An owner's claim says "the whole org" whether that is one outlet or
       // fifty, so it is the branch list that says there is only one.
       await _pumpShell(
         tester,
         StaffRole.owner,
+        staff: _staffRow(StaffRole.owner),
         extraOverrides: [
           branchesProvider.overrideWith(
             (ref) async => <Branch>[_branch('branch-a', 'Thamel')],
           ),
         ],
       );
-      expect(inAppBar('Owner'), findsOneWidget);
+      expect(inAppBar('Iron Temple Gym'), findsOneWidget);
+      expect(inAppBar('Owner'), findsNothing);
       expect(inAppBar('All branches'), findsNothing);
 
       // And a front desk assigned to a single branch.
-      await _pumpShell(tester, StaffRole.frontDesk);
-      expect(inAppBar('Front desk'), findsOneWidget);
-      expect(inAppBar('·'), findsNothing);
+      await _pumpShell(
+        tester,
+        StaffRole.frontDesk,
+        staff: _staffRow(StaffRole.frontDesk),
+      );
+      expect(inAppBar('Iron Temple Gym'), findsOneWidget);
+      expect(inAppBar('Front desk'), findsNothing);
     });
 
-    testWidgets('does not repeat the gym and the person, which the menu '
-        'header shows', (tester) async {
+    testWidgets('does not repeat the person, whom the menu header shows', (
+      tester,
+    ) async {
       await _pumpShell(
         tester,
         StaffRole.manager,
         staff: _staffRow(StaffRole.manager),
       );
 
-      expect(inAppBar('Iron Temple Gym'), findsNothing);
       expect(inAppBar('Sita Rai'), findsNothing);
-
-      await _openMenu(tester);
-      expect(
-        find.descendant(
-          of: find.byKey(staffDrawerKey),
-          matching: find.text('Iron Temple Gym'),
-        ),
-        findsOneWidget,
-      );
+      expect(inAppBar('Branch manager'), findsNothing);
     });
   });
 
@@ -1014,19 +1015,19 @@ void main() {
         tester,
         StaffRole.owner,
         extraOverrides: [
-          _destinationsWith(<String>{'requests'}),
+          _destinationsWith(<String>{'settings'}),
         ],
       );
 
-      // `requests` is the fifth destination: not on the bar.
-      expect(find.byKey(staffDestinationKey('requests')), findsNothing);
+      // `settings` is the sixth destination: not on the bar.
+      expect(find.byKey(staffDestinationKey('settings')), findsNothing);
       expect(badgeIn(staffMenuButtonKey), findsOneWidget);
 
       // The count itself is in the menu.
       await _openMenu(tester);
       expect(
         find.descendant(
-          of: find.byKey(staffDrawerItemKey('requests')),
+          of: find.byKey(staffDrawerItemKey('settings')),
           matching: find.text('4'),
         ),
         findsOneWidget,
@@ -1053,6 +1054,30 @@ void main() {
         expect(badgeIn(staffMenuButtonKey), findsNothing);
       },
     );
+
+    testWidgets('Requests wears its count on the app bar button, not as a '
+        'menu dot', (tester) async {
+      await _pumpShell(
+        tester,
+        StaffRole.owner,
+        extraOverrides: [
+          _destinationsWith(<String>{'requests'}),
+        ],
+      );
+
+      final action = staffAppBarActionKey('requests');
+      expect(
+        find.descendant(of: find.byKey(action), matching: find.text('4')),
+        findsOneWidget,
+      );
+      expect(badgeIn(staffMenuButtonKey), findsNothing);
+
+      // It opens Requests, where the button is then not offered.
+      await tester.tap(find.byKey(action));
+      await tester.pumpAndSettle();
+      expect(_activeDestination(tester), 'requests');
+      expect(find.byKey(action), findsNothing);
+    });
 
     testWidgets('nothing to count, no dot', (tester) async {
       await _pumpShell(
@@ -1140,11 +1165,20 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the role is named in the chrome so a missing button explains '
-      'itself', (tester) async {
-    await _pumpShell(tester, StaffRole.manager);
+  testWidgets('the app bar buttons follow what the role is offered', (
+    tester,
+  ) async {
+    await _pumpShell(tester, StaffRole.trainer);
+    expect(find.byKey(staffAppBarActionKey('requests')), findsNothing);
+    expect(find.byKey(staffAppBarActionKey('check-in')), findsNothing);
 
-    expect(find.text('Branch manager'), findsOneWidget);
+    await _pumpShell(tester, StaffRole.frontDesk);
+    expect(find.byTooltip('Requests'), findsOneWidget);
+    await tester.tap(find.byTooltip('Check-in'));
+    await tester.pumpAndSettle();
+    expect(_activeDestination(tester), 'check-in');
+    expect(find.byKey(staffAppBarActionKey('check-in')), findsNothing);
+    expect(find.byKey(staffAppBarActionKey('requests')), findsOneWidget);
   });
 
   test('every staff role reaches at least one destination', () {
@@ -1303,7 +1337,11 @@ void main() {
     );
     final int renewals = reads.renewals;
     final int visitors = reads.visitors;
-    expect(renewals, greaterThan(0), reason: 'the menu dot reads the badge');
+    expect(
+      renewals,
+      greaterThan(0),
+      reason: 'the app bar button reads the badge',
+    );
 
     await _openMenu(tester);
 

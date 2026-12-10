@@ -257,11 +257,15 @@ void main() {
       expect(find.textContaining('refused'), findsWidgets);
     });
 
-    testWidgets('a filter chip changes what is asked for',
+    testWidgets('a filter entry changes what is asked for',
         (WidgetTester tester) async {
       final repository = _FakeVisitorsRepository(rows: <Visitor>[_visitor('v-1')]);
       await _pump(tester, const VisitorLogScreen(), repository);
 
+      await tester.tap(
+        find.byKey(const ValueKey<String>('visitor-filter-menu')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey<String>('visitor-filter-lost')));
       await tester.pumpAndSettle();
 

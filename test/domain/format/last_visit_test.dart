@@ -9,6 +9,7 @@ void main() {
   test('a member who has never been in says Never', () {
     final LastVisit visit = lastVisitLabel(null, today);
     expect(visit.label, 'Never');
+    expect(visit.short, 'Never seen');
     expect(visit.never, isTrue);
   });
 
@@ -24,6 +25,7 @@ void main() {
       '30 days ago',
     );
     expect(lastVisitLabel(DateTime.utc(2026, 12, 8), today).never, isFalse);
+    expect(lastVisitLabel(DateTime.utc(2026, 11, 10), today).short, '30d ago');
   });
 
   test('a visit dated after our today still reads as today', () {
