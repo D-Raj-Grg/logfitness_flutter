@@ -77,6 +77,17 @@ enum StaffCapability {
   /// separates it from [cancelMembership].
   recordDeparture,
 
+  /// The Cards destination: the printed-card stock and who holds a card --
+  /// `link_card_stock_uid`, `assign_card_stock_to_member`,
+  /// `set_card_stock_status`.
+  ///
+  /// Front desk and up, transcribed from the database: all three RPCs gate on
+  /// `jwt_can_serve_members()` (`{owner, manager, front_desk}`) and raise
+  /// `42501` for a trainer, and the console's `/cards` is
+  /// `requireRole('owner', 'manager', 'front_desk')`. The desk is who is
+  /// standing there when a member asks for a card, or hands one back.
+  manageCards,
+
   // --- trainer (PLANNING.md §4, `trainer` row) ----------------------------
   /// Own classes and sessions, and attendance for them. Trainer-only by §4;
   /// managers and owners administer the timetable on the web console.
@@ -143,6 +154,15 @@ enum StaffCapability {
   /// own branches.
   viewNotificationLog,
 
+  /// Numbering a fresh run of printed cards (`create_card_stock_range`) and
+  /// the card designer. Not built here -- it ends in a print-shop PDF, which
+  /// stays on the desktop -- so this only decides who is told where to go: the
+  /// Cards screen points an owner or manager at the web console.
+  ///
+  /// Owner and manager, as the RPC is: "Only owners and managers can number
+  /// cards". A purchasing decision, so it is not the desk's.
+  numberCards,
+
   // --- owner (PLANNING.md §4, `owner` row) --------------------------------
   /// The gateway, the reminder schedule and the gym's own wording.
   ///
@@ -184,6 +204,7 @@ const Set<StaffCapability> _frontDesk = <StaffCapability>{
   StaffCapability.recordDeparture,
   StaffCapability.sendMemberMessage,
   StaffCapability.sendAnnouncement,
+  StaffCapability.manageCards,
 };
 
 /// "Everything front desk can do, plus member management, freezes,
@@ -197,6 +218,7 @@ const Set<StaffCapability> _manager = <StaffCapability>{
   StaffCapability.viewBranchReports,
   StaffCapability.viewNotificationLog,
   StaffCapability.managePlans,
+  StaffCapability.numberCards,
 };
 
 /// PLANNING.md §4, transcribed. This is the whole role model; nothing else in

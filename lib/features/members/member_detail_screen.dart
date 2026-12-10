@@ -941,7 +941,10 @@ class _ActionsTab extends ConsumerWidget {
             ref.invalidate(memberPaymentsProvider(profile.member.id));
           },
         ),
-        MemberAdminPanel(member: profile.member),
+        MemberAdminPanel(
+          member: profile.member,
+          cardNo: profile.overview.cardNo,
+        ),
       ],
     );
   }

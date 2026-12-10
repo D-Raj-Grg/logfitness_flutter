@@ -82,6 +82,9 @@ abstract class MemberOverview with _$MemberOverview {
     // read identically off the current-membership columns alone.
     required bool hasMembershipHistory,
     DateTime? archivedAt,
+    // The number printed on the member's live card, from `card_stock`. Null
+    // when they have none. An `integer` in Postgres.
+    int? cardNo,
   }) = _MemberOverview;
 
   const MemberOverview._();

@@ -202,6 +202,12 @@ send_announcement_test               cancel_announcement
 
 assign_member_card(p_member_id, p_card_uid, p_replace default false)
 revoke_member_card(p_member_id, p_reason)
+
+next_free_card_no()
+link_card_stock_uid(p_card_no, p_card_uid)
+assign_card_stock_to_member(p_member_id, p_card_no, p_card_uid default null,
+                            p_replace default false)
+set_card_stock_status(p_card_no, p_status, p_reason default null)
 ```
 
 The two card RPCs landed with `TASKS.md`'s "RFID cards" (2026-10-12). Both are
@@ -210,6 +216,16 @@ The door itself is `rfid_check_in`, which is SECURITY DEFINER, granted to
 `service_role` only, and called by the `rfid-check` edge function on behalf of
 a reader. It is **never callable from a client** -- this app included -- and is
 listed here only so nobody goes looking.
+
+The four printed-card-stock RPCs (`next_free_card_no`, `link_card_stock_uid`,
+`assign_card_stock_to_member`, `set_card_stock_status`) are the Cards
+destination's calls (`TASKS.md`, "2.0 parity programme", Task 3.1); the reads
+are the `card_stock_overview` and `member_card_holders` views, and the staff
+role is checked in the database, not here (`manageCards` only hides the
+destination). A refusal -- "Card 0004 is in someone's hand; revoke it first",
+"That chip is card 0007" -- is the database's own sentence and is shown as
+written. Numbering a run of cards and the designer stay on the web console:
+they end in a print-shop PDF.
 
 The notification block landed on 2026-09-12 with `TASKS.md`'s "Notifications
 parity"; the four announcement RPCs on 2026-09-18 with "Announcements". Three of

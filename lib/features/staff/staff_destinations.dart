@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/features/attendance/check_in_screen.dart';
+import 'package:logfitness_flutter/features/cards/cards_screen.dart';
 import 'package:logfitness_flutter/features/members/member_list_screen.dart';
 import 'package:logfitness_flutter/features/notifications/messages_screen.dart';
 import 'package:logfitness_flutter/features/settings/settings_screen.dart';
@@ -208,6 +209,20 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     requires: StaffCapability.checkIn,
     builder: _checkInScreen,
   ),
+  // Side menu only, by the same ordering: the desk reaches for a card when a
+  // member asks for one or hands one back, which is a thing it does from a
+  // member's profile or this list, not the screen it works from all day. The
+  // console lists Cards beside Members; here it follows Check-in, which is
+  // also a lookup by something the desk is holding.
+  StaffDestination(
+    id: 'cards',
+    label: 'Cards',
+    icon: Icons.badge_outlined,
+    selectedIcon: Icons.badge,
+    description: 'Printed cards, and who holds one',
+    requires: StaffCapability.manageCards,
+    builder: _cardsScreen,
+  ),
   // Settings is the signed-in person's own account and preferences — sign
   // out, app version, theme — not the org administration the console keeps
   // under `/settings`. Branch and staff administration stays on the web
@@ -237,6 +252,10 @@ Widget _settingsScreen() => const SettingsScreen();
 /// The counter's check-in console. A top-level function rather than a closure
 /// so [staffDestinations] can stay `const`.
 Widget _checkInScreen() => const CheckInScreen();
+
+/// Printed card stock and who holds a card. A top-level function rather than
+/// a closure so [staffDestinations] can stay `const`.
+Widget _cardsScreen() => const CardsScreen();
 
 /// The visitor log, sub-project B's screen. A top-level function rather than
 /// a closure so [staffDestinations] can stay `const`.

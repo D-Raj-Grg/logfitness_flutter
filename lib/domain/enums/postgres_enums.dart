@@ -640,3 +640,31 @@ enum AnnouncementStatus {
 
   String toDb() => wire;
 }
+
+/// Mirrors `public.card_stock_status`.
+///
+/// Only the three states a printed card can be *put into*. "Assigned" is never
+/// stored: whether a card is in somebody's hand is derived from the live
+/// `member_cards` / `staff_cards` row for its chip, so taking a card back
+/// frees the stock with no second write to forget. The list's "Assigned"
+/// badge is `CardStockEffectiveStatus`, which is not this enum.
+enum CardStockStatus {
+  @JsonValue('free')
+  free('free'),
+  @JsonValue('lost')
+  lost('lost'),
+  @JsonValue('retired')
+  retired('retired');
+
+  const CardStockStatus(this.wire);
+
+  final String wire;
+
+  static CardStockStatus fromDb(String value) =>
+      CardStockStatus.values.firstWhere(
+        (e) => e.wire == value,
+        orElse: () => throw UnknownEnumValue('CardStockStatus', value),
+      );
+
+  String toDb() => wire;
+}

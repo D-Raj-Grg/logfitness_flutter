@@ -10,6 +10,7 @@ import 'package:logfitness_flutter/data/members/member_overview.dart';
 import 'package:logfitness_flutter/data/members/member_rpc_results.dart';
 import 'package:logfitness_flutter/data/repository_guard.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/format/card_no.dart';
 import 'package:logfitness_flutter/domain/format/plain_date.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 
@@ -49,10 +50,14 @@ String sanitizeSearchTerm(String term) =>
 /// a member-code prefix, or any part of the name. Anchored for the first two
 /// because a phone number is read left to right and a prefix match can use the
 /// index; unanchored for the name because people are told surnames.
-String _searchFilter(String cleaned) =>
+String memberSearchFilter(String cleaned) =>
     'phone.ilike.$cleaned%,'
     'member_code.ilike.$cleaned%,'
-    'full_name.ilike.%$cleaned%';
+    'full_name.ilike.%$cleaned%'
+    // A short run of digits is also the number printed on a member's card, so
+    // the search finds the holder of card 0004 as well as the phones that
+    // start with 4. Empty for anything that is not a card number.
+    '${cardNoSearchClause(cleaned)}';
 
 /// A repository is the only thing that touches `supabase` (PLANNING.md §6).
 /// Controllers call repositories; widgets call controllers.
@@ -99,7 +104,7 @@ class MembersRepository {
 
       final String cleaned = sanitizeSearchTerm(query.q);
       if (cleaned.isNotEmpty) {
-        request = request.or(_searchFilter(cleaned));
+        request = request.or(memberSearchFilter(cleaned));
       }
 
       if (branchIds != null) {
@@ -165,7 +170,7 @@ class MembersRepository {
           .from(_overview)
           .select('*')
           .isFilter('archived_at', null)
-          .or(_searchFilter(cleaned))
+          .or(memberSearchFilter(cleaned))
           .order('full_name', ascending: true)
           .limit(limit);
 

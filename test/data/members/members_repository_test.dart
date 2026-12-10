@@ -34,6 +34,30 @@ void main() {
     });
   });
 
+  group('memberSearchFilter', () {
+    test('a name or a phone is the three things a desk is told', () {
+      expect(
+        memberSearchFilter('Sita'),
+        'phone.ilike.Sita%,member_code.ilike.Sita%,full_name.ilike.%Sita%',
+      );
+      // A phone prefix is not a card number: more than four digits.
+      expect(memberSearchFilter('98012'), isNot(contains('card_no')));
+    });
+
+    test('a short run of digits also finds the holder of that card', () {
+      // The number the desk reads off the plastic. 4, 04 and "no. 4" are one
+      // card, and it still also matches the phones that start with those
+      // digits -- the clause is an addition, not a replacement.
+      expect(
+        memberSearchFilter('0004'),
+        'phone.ilike.0004%,member_code.ilike.0004%,full_name.ilike.%0004%,'
+        'card_no.eq.4',
+      );
+      expect(memberSearchFilter('4'), endsWith(',card_no.eq.4'));
+      expect(memberSearchFilter('no. 4'), endsWith(',card_no.eq.4'));
+    });
+  });
+
   group('MemberStatusCounts', () {
     test('expiring is a subset of active, not a sixth bucket', () {
       const MemberStatusCounts counts = MemberStatusCounts(

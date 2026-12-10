@@ -236,6 +236,7 @@ void main() {
     // the announcements tab only -- see `messages_screen.dart`.
     expect(await _offeredDestinations(tester), <String>{
       'check-in',
+      'cards',
       'members',
       'visitors',
       'collection',
@@ -277,6 +278,7 @@ void main() {
     // A front desk's set below is deliberately unchanged by it.
     expect(await _offeredDestinations(tester), <String>{
       'check-in',
+      'cards',
       'members',
       'visitors',
       'collection',
@@ -296,6 +298,7 @@ void main() {
     // A front desk's set below is deliberately unchanged by it.
     expect(await _offeredDestinations(tester), <String>{
       'check-in',
+      'cards',
       'members',
       'visitors',
       'collection',
@@ -344,6 +347,9 @@ void main() {
         // counter's phone is not the door, and it must not become the landing
         // screen either. It was `alwaysOverflow`; now it is only declared late.
         expect(find.byKey(staffDestinationKey('check-in')), findsNothing);
+        // Nor does Cards, which is menu-only for the same reason: it is
+        // declared after the first four every role is offered.
+        expect(find.byKey(staffDestinationKey('cards')), findsNothing);
         expect(
           tester
               .widget<NavigationBar>(find.byKey(staffNavigationBarKey))
@@ -430,6 +436,7 @@ void main() {
       'visitors',
       'collection',
       'check-in',
+      'cards',
       'reports',
       'notifications',
       'settings',
@@ -490,6 +497,25 @@ void main() {
 
     expect(find.widgetWithText(AppBar, 'Check-in'), findsOneWidget);
     expect(_shellScaffold(tester).isDrawerOpen, isFalse);
+  });
+
+  testWidgets('cards is reachable from the menu, and opens its two tabs', (
+    tester,
+  ) async {
+    await _pumpShell(tester, StaffRole.frontDesk);
+
+    await _chooseFromMenu(tester, 'cards');
+
+    expect(find.widgetWithText(AppBar, 'Cards'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('cards-tab-stock')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('cards-tab-in-use')),
+      findsOneWidget,
+    );
+    expect(_activeDestination(tester), 'cards');
   });
 
   testWidgets('the menu actually navigates to a destination the bar lacks', (

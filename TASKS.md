@@ -693,6 +693,32 @@ Work is on branch `feat/v2`.
       for gym staff. Members, use the LOG Fitness app." The `/link` step now calls
       `link_staff_account()`, as the console's `/auth/link` route does. No version bump
       (single 2.0.0 release at the end).
+- [x] **3.1 Card stock on the phone (printed numbers).** A **Cards** destination (desk and
+      up; Front desk group, menu-only, `StaffCapability.manageCards`) with two tabs: **Stock**
+      (every printed card by the number on it, "NO. 0004", with its chip or "Not linked", status
+      and holder; search by number, holder, member code or chip UID; filters mirror the console)
+      and **In use** (every member who holds a card, printed, older-with-no-number, or none; a
+      member without a printed card can be given one). Per card: *Link chip* (a recent unknown
+      tap, or a typed UID), *Assign to member* (member search, then a chip if it has none, then
+      "Replace their existing card" if they hold one), *Mark lost / retired* (a reason is
+      required), *Mark found*; a card in someone's hand offers only "Open member" -- the RPCs
+      refuse the rest and the menu does not dangle it. Owner and manager (`numberCards`) see
+      "Print new cards from the web console. The next free number is N." -- numbering a run and
+      the designer end in a print-shop PDF and stay on the console. The member's card sheet now
+      starts from the printed number ("Leave blank for a card with no printed number"), and the
+      Actions tab shows `NO. 0004` before the chip UID. Member search also matches a card
+      number (`card_no.eq.N` when the term is numeric, as `members.ts` does). Repository
+      `lib/data/cards/` mirrors `lib/db/card-stock.ts`; `CardStockStatus` (free/lost/retired)
+      fails loudly on an unknown value. Every refusal (23001 "in someone's hand", "no chip
+      linked yet", "That chip is card 0007", 42501) is shown inside the sheet in the database's
+      words, and nothing behind it is re-read until a write succeeds. The lists re-read when
+      Cards becomes the active destination and on pull-to-refresh; no polling.
+      Decisions: no summary count tiles (YAGNI); the assign sheet reads the member's live card
+      (not just the printed number) to decide "they hold one", so an older chip with no number
+      is not mistaken for an empty hand -- the console reads the number alone and refuses after
+      the press; the member card sheet is select-then-confirm (as the console) instead of the
+      old tap-to-assign-immediately. Pre-existing, not fixed here: the unknown-tap list is not
+      filtered of chips already live on a member (the RPCs clear them on success).
 
 ## Open questions
 
