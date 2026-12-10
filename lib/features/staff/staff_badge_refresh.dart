@@ -1,5 +1,5 @@
 // Keeps the counts on the side menu's destinations current -- one mechanism
-// for every badge (today: Requests and Visitors).
+// for every badge (today: Requests, Visitors and Phone).
 //
 // WHY THIS EXISTS
 //
@@ -23,6 +23,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:logfitness_flutter/features/phone/phone_unread_controller.dart';
 import 'package:logfitness_flutter/features/requests/requests_controller.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_list_controller.dart';
 
@@ -37,6 +38,8 @@ final staffBadgeRefreshIntervalProvider = Provider<Duration>(
 void refreshStaffBadges(WidgetRef ref) {
   ref.invalidate(requestsBadgeCountProvider);
   ref.invalidate(newAppBookingsCountProvider);
+  // Reads nothing for a role without Phone: nobody is watching the count.
+  ref.invalidate(phoneUnreadProvider);
 }
 
 /// The Visitors destination's badge: app bookings nobody has acted on yet.

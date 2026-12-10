@@ -4,16 +4,15 @@
 // The Dart side of the console's sidebar badge (`phoneUnreadCounts` in
 // `lib/db/phone.ts`, shown by the app shell). One round trip, two counts.
 //
-// NOT POLLED FROM HERE. The parallel-programme rule is that a 45 s timer runs
-// only while its destination is the one on screen and the app is resumed
-// (`active_staff_destination.dart`), so nothing in this file has a timer. Who
-// reads it, and when it is read again:
+// NOT POLLED FROM HERE: nothing in this file has a timer. Who reads it, and
+// when it is read again:
 //
 //   - the shell's menu button watches it (through [phoneBadge]) for the dot
 //     that says a hidden destination has something waiting, and the side menu
 //     watches it for the number -- so it is read at launch and then held;
-//   - `PhoneInboxScreen`, mounted for as long as Phone is offered, invalidates
-//     it when the desk moves to another screen and when the app comes back;
+//   - the shared badge refresh (`staff_badge_refresh.dart`) invalidates it when
+//     the side menu opens, when the app comes back, and every 2 minutes in the
+//     foreground, as for every other badge;
 //   - while the Phone screen is on show its poller invalidates it every 45 s;
 //   - a send, a thread marked read and calls marked seen invalidate it.
 //
