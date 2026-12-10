@@ -708,6 +708,20 @@ Work is on branch `feat/v2`.
       writes `staff.auth_user_id`. Differences from the console: status and assignment
       writes chain `.select('id')` (zero rows is "could not be updated", not success)
       instead of the console's redundant `org_id` filter.
+- [x] **Task 3.2 — Staff door cards + staff attendance** (on the staff record, no second
+      staff screen). Details tab: "Last clock-in" (`staff_attendance_summary`) and "Door
+      card" (`staff_cards` with the assigner embed; Assign / Replace through
+      `staff_card_sheet.dart`, which mirrors `member_card_sheet.dart` and reuses
+      `unassignedCardScansProvider`; Revoke with a required reason). Attendance tab:
+      `staff_attendance_detail` for a date window (default last 30 days, range picker),
+      25 a page, with the console's "worked N days, H h M min" sentence and the
+      forgotten-clock-out note. `StaffCardsRepository` / `StaffAttendanceRepository` mirror
+      `lib/db/staff-cards.ts` / `staff-attendance.ts` (console names
+      `getStaffAttendanceSummary`, `listStaffAttendance`). New capability
+      `manageStaffCards` (owner, manager; RLS predicate in its doc comment); who may card
+      whom is the console page's `canManageCard`. Not ported: the console's Check-ins,
+      Payments and Trainer tabs, and its filtering of scans already live for someone (the
+      RPC refuses those with its own sentence).
 
 ## Open questions
 

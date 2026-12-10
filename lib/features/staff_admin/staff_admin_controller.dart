@@ -13,12 +13,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/data/auth/current_staff.dart';
 import 'package:logfitness_flutter/data/notifications/notification_template.dart';
+import 'package:logfitness_flutter/data/members/member_card.dart';
 import 'package:logfitness_flutter/data/notifications/notifications_repository.dart';
+import 'package:logfitness_flutter/data/staff/staff_attendance.dart';
+import 'package:logfitness_flutter/data/staff/staff_attendance_repository.dart';
+import 'package:logfitness_flutter/data/staff/staff_card.dart';
+import 'package:logfitness_flutter/data/staff/staff_cards_repository.dart';
 import 'package:logfitness_flutter/data/staff/staff_member.dart';
 import 'package:logfitness_flutter/data/staff/staff_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/validation/staff_form.dart';
+import 'package:logfitness_flutter/features/members/member_admin_controller.dart';
 import 'package:logfitness_flutter/features/staff/staff_identity.dart';
 
 /// The result of one staff administration write.
@@ -60,6 +66,54 @@ final staffListProvider = FutureProvider.autoDispose<List<StaffMember>>((ref) {
 final staffMemberProvider = FutureProvider.autoDispose
     .family<StaffMember?, String>((ref, String id) {
       return ref.watch(staffRepositoryProvider).getStaff(id);
+    });
+
+/// Every card [staffId] has held, newest first, for the door card tile.
+final staffCardsProvider = FutureProvider.autoDispose
+    .family<List<StaffCard>, String>((ref, String staffId) {
+      return ref.watch(staffCardsRepositoryProvider).listStaffCards(staffId);
+    });
+
+/// One window of a staff member's clock-ins. [page] is 1-based.
+typedef StaffAttendanceQuery = ({
+  String staffId,
+  DateTime on,
+  DateTime to,
+  List<String>? branchIds,
+  int page,
+});
+
+/// The totals over a window: the "Last clock-in" tile and the sentence above
+/// the Attendance tab. `branchIds` and `page` do not apply to it.
+final staffAttendanceSummaryProvider = FutureProvider.autoDispose
+    .family<
+      StaffAttendanceSummary?,
+      ({String staffId, DateTime on, DateTime to})
+    >((ref, ({String staffId, DateTime on, DateTime to}) query) {
+      return ref
+          .watch(staffAttendanceRepositoryProvider)
+          .getStaffAttendanceSummary(
+            query.staffId,
+            from: query.on,
+            to: query.to,
+          );
+    });
+
+/// One page of shifts, 25 to a page as on the console.
+final staffShiftsProvider = FutureProvider.autoDispose
+    .family<StaffShiftPage, StaffAttendanceQuery>((
+      ref,
+      StaffAttendanceQuery query,
+    ) {
+      return ref
+          .watch(staffAttendanceRepositoryProvider)
+          .listStaffAttendance(
+            query.staffId,
+            on: query.on,
+            to: query.to,
+            branchIds: query.branchIds,
+            page: query.page,
+          );
     });
 
 class StaffAdmin extends Notifier<bool> {
@@ -314,6 +368,67 @@ class StaffAdmin extends Notifier<bool> {
       }
       return const StaffAdminSucceeded(
         'Saved. It takes effect the next time they sign in.',
+      );
+    });
+  }
+
+  /// `assignStaffCard`. [cardUid] is normalised and checked the way the
+  /// console's `cardUidSchema` does, so a mistyped number is a sentence here;
+  /// `assign_staff_card` checks again, and decides who may card whom.
+  Future<StaffAdminOutcome> assignStaffCard({
+    required String staffId,
+    required String cardUid,
+    bool replace = false,
+  }) {
+    final String uid = normalizeCardUid(cardUid);
+    if (!isValidCardUid(uid)) {
+      return Future<StaffAdminOutcome>.value(
+        const StaffAdminFailed(
+          AppFailure(
+            FailureKind.invalid,
+            'A card UID is 8 to 20 hex characters',
+          ),
+        ),
+      );
+    }
+    return _run(staffId, (CurrentStaff actor) async {
+      await ref
+          .read(staffCardsRepositoryProvider)
+          .assignStaffCard(staffId: staffId, cardUid: uid, replace: replace);
+      ref
+        ..invalidate(staffCardsProvider(staffId))
+        // The RPC clears the matching unassigned scans.
+        ..invalidate(unassignedCardScansProvider);
+      return const StaffAdminSucceeded(
+        'Card assigned. Tapping it at the door now clocks them in or out.',
+      );
+    });
+  }
+
+  /// `revokeStaffCard`: lost, stolen, handed back. The reason stays on the
+  /// card's history row.
+  Future<StaffAdminOutcome> revokeStaffCard({
+    required String staffId,
+    required String reason,
+  }) {
+    final String trimmed = reason.trim();
+    final String? error = trimmed.isEmpty
+        ? 'Say why the card is being revoked'
+        : trimmed.length > 500
+        ? 'Keep the reason to 500 characters'
+        : null;
+    if (error != null) {
+      return Future<StaffAdminOutcome>.value(
+        StaffAdminFailed(AppFailure(FailureKind.invalid, error)),
+      );
+    }
+    return _run(staffId, (CurrentStaff actor) async {
+      await ref
+          .read(staffCardsRepositoryProvider)
+          .revokeStaffCard(staffId: staffId, reason: trimmed);
+      ref.invalidate(staffCardsProvider(staffId));
+      return const StaffAdminSucceeded(
+        'Card revoked. The reader refuses it from now on.',
       );
     });
   }

@@ -177,6 +177,33 @@ enum StaffCapability {
   /// trainer.
   manageStaff,
 
+  /// Staff door cards (`assign_staff_card` / `revoke_staff_card`) and a
+  /// colleague's clock-in history, on the staff record.
+  ///
+  /// Owner and manager: both RPCs raise "Only owners and managers can ...
+  /// staff cards" for anyone else. Who may card *whom* is narrower, and the
+  /// RPCs plus RLS decide it, not this file. Copied from the live policies on
+  /// `staff_cards`:
+  ///
+  /// ```sql
+  /// -- "owners and managers assign staff cards" (INSERT)
+  /// with check (is_org_member(org_id) and assigned_by = jwt_staff_id()
+  ///   and revoked_at is null and revoked_by is null and revoke_reason is null
+  ///   and jwt_staff_role() = any (array['owner'::staff_role, 'manager'::staff_role])
+  ///   and exists (select 1 from staff t
+  ///     where t.id = staff_cards.staff_id and t.org_id = staff_cards.org_id
+  ///       and (jwt_is_owner() or (
+  ///         t.role = any (array['front_desk'::staff_role, 'trainer'::staff_role])
+  ///         and t.branch_ids && jwt_branch_ids())))))
+  ///
+  /// -- "owners and managers revoke staff cards" (UPDATE): the same
+  /// -- exists (...) in USING, and with check revoked_by = jwt_staff_id().
+  /// ```
+  ///
+  /// So an owner cards anyone, themselves included; a manager only front
+  /// desk and trainers who share a branch with them.
+  manageStaffCards,
+
   // --- owner (PLANNING.md §4, `owner` row) --------------------------------
   /// The gateway, the reminder schedule and the gym's own wording.
   ///
@@ -232,6 +259,7 @@ const Set<StaffCapability> _manager = <StaffCapability>{
   StaffCapability.viewNotificationLog,
   StaffCapability.managePlans,
   StaffCapability.manageStaff,
+  StaffCapability.manageStaffCards,
 };
 
 /// PLANNING.md §4, transcribed. This is the whole role model; nothing else in
