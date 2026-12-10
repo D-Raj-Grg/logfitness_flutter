@@ -716,6 +716,23 @@ Work is on branch `feat/v2`.
       for gym staff. Members, use the LOG Fitness app." The `/link` step now calls
       `link_staff_account()`, as the console's `/auth/link` route does. No version bump
       (single 2.0.0 release at the end).
+- [x] **Task 6.2 — Adjust price** (open since 2026-09-20; console TASKS
+      "Flutter app has no Adjust price"). `adjust_membership_discount` is
+      mirrored one-for-one: `MembershipsRepository.adjustMembershipDiscount`,
+      `AdjustMembershipDiscountResult`, `MembershipActions.adjustDiscount`, and
+      an **Adjust price** tile on the member's Actions tab (new
+      `adjust_price_dialog.dart`). Offered to owner and manager
+      (`StaffCapability.manageMembers`, the console's `canAdjustSale`) for the
+      current membership's own invoice, and not for a cancelled membership, a
+      void invoice or one already discounted to nothing. The desk types the
+      price agreed; the discount sent is the subtotal minus it. "A price can
+      only come down" and "already been collected, refund the difference first"
+      are stated before the call and disable the button; the RPC's own
+      `check_violation` sentences reach the screen as written, and its `42501`
+      shows as a refusal (the app-wide `mapError` sentence, not the RPC's own
+      "Only an owner or the branch manager can change a price"). Success reads the invoice back ("Invoice INV-… is now NPR …")
+      with a Print invoice action. `MemberDetailScreen` now passes the member's
+      invoices to the panel and re-reads them after a change.
 - [x] **2.1 Freeze: 7-day cap, plan perk, on/off switch, resume date.** A freeze
       is booked for `min(7, the plan's free freeze days)` from the gym's today
       (`todayInOrgTimezone()`, never the device date) and sent as
@@ -760,6 +777,38 @@ Work is on branch `feat/v2`.
       re-reads itself every 45 s while open. `newAppBookingsCountProvider` is
       the hook for the Visitors badge in the side menu (not wired: that is the
       drawer task).
+
+- [x] **4.4 App invites + who is on the app.** A member's Actions tab has the
+      console's "Mobile app" row (Not invited yet / Invited <date> by SMS|email /
+      Signed in to the app <date>; "Invite to the app" → "Send new invite") and
+      "App activity" (each invite and its outcome, sign-ins, and an
+      `app_invited_at` newer than the newest visible invite read as "Sending...",
+      since a queued invite is hidden from staff). The invite sheet picks
+      page / iPhone / Android / custom, SMS or email, shows the database's own
+      preview (PIN masked) with its `problem`, `can_sms` / `can_email` and
+      per-channel problems, warns "Sending makes a new PIN. Their old PIN stops
+      working.", and enables Send only for a preview rendered for what is on screen.
+      Custom text is checked client-side (`appInvitePinOk`, ≤ 480) and by the
+      RPC. The members list carries "On app" / "Invited" chips, a "Member app
+      (active members)" adoption line, and, for owner and manager, "Invite to
+      app" in an overflow beside the search box (bulk head-count: eligible /
+      no mobile or email / invited in the last 7 days / on the app; result
+      `{sent, skipped, failed, first_error}` summarised). The `{{pin}}` rule is
+      also enforced in the template editor for the three invite wordings (hint,
+      red state, Save withheld, controller refusal; deferred from 0.1). New
+      capabilities `inviteToApp` (front desk and up) and `bulkInviteToApp`
+      (owner, manager). `Member` gained the four `app_*` columns and
+      `NotificationMessage` the SIM `delivery_status` / `delivered_at`. Two
+      deliberate differences from the console: no QR of the download link (the
+      stack has no QR package, so the link is shown as selectable text; a copy
+      or share button on it would close most of the gap), and a bulk failure
+      toast carries `first_error`. The old email-link invitation tile is gone,
+      and so is its code (`MembersRepository.inviteMemberToApp`,
+      `MemberAdmin.inviteToApp`, the `invite_member` RPC call). The list's
+      chips and adoption line are re-read on pull-to-refresh and whenever
+      Members becomes the active destination again (Fix round 1). The profile's
+      "App invite pending" notice now reads the `app_*` columns (the new RPC
+      never writes the legacy `invited_at`).
 
 - [x] **5.1 Gym schedule.** Settings -> Gym schedule (owner and manager,
       `StaffCapability.manageGymSchedule`): weekly days off through

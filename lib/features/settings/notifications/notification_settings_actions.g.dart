@@ -43,7 +43,7 @@ final class NotificationSettingsActionsProvider
 }
 
 String _$notificationSettingsActionsHash() =>
-    r'1afafa70f9c23b3902243fc958caea3a4618e65d';
+    r'4023b6d3938029915effb589b9380fc828c3bac3';
 
 abstract class _$NotificationSettingsActions extends $Notifier<bool> {
   bool build();

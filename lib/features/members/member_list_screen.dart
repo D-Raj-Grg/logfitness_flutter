@@ -12,10 +12,19 @@
 //
 // A widget that builds a PostgREST query is a review failure (PLANNING.md §6):
 // everything here goes through `member_list_controller.dart`.
+//
+// **Who is on the member app** (Task 4.4): each row carries "On app" (signed in)
+// or "Invited" (invite sent, not signed in), a line under the chips counts the
+// active members by app state, and an owner or manager can invite many at once
+// from the overflow beside the search box. The shell owns the app bar, so there
+// is no app bar here to hang that on.
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
+import 'package:logfitness_flutter/data/members/app_invite.dart';
 import 'package:logfitness_flutter/data/members/member_list_query.dart';
 import 'package:logfitness_flutter/data/members/member_overview.dart';
 import 'package:logfitness_flutter/data/members/members_repository.dart';
@@ -26,11 +35,14 @@ import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/docked_action.dart';
 import 'package:logfitness_flutter/features/members/widgets/member_avatar.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
+import 'package:logfitness_flutter/features/members/app_invite_controller.dart';
+import 'package:logfitness_flutter/features/members/app_invite_sheet.dart';
 import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/members/member_labels.dart';
 import 'package:logfitness_flutter/features/members/member_list_controller.dart';
 import 'package:logfitness_flutter/features/members/register_member_screen.dart';
 import 'package:logfitness_flutter/features/notifications/member_message_sheet.dart';
+import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// The chips, in the console's order (`STATUS_OPTIONS` in
@@ -51,6 +63,13 @@ const List<MemberListFilter?> _filterChips = <MemberListFilter?>[
 /// The widget key for one chip, so a test can tap "Archived" by name.
 Key memberFilterChipKey(MemberListFilter? filter) =>
     ValueKey<String>('member-filter-${filter?.wire ?? 'all'}');
+
+/// `StaffDestination.id` of the Members destination. Spelled here, not read
+/// from `staff_destinations.dart`, which imports this screen. The tests in
+/// `active_staff_destination_test.dart` and `member_list_app_state_test.dart`
+/// select it by this id, so a rename fails a test rather than silently
+/// stopping the refresh.
+const String _membersDestinationId = 'members';
 
 class MemberListScreen extends ConsumerStatefulWidget {
   const MemberListScreen({super.key});
@@ -112,6 +131,27 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
     final bool canSendMessage = capabilities.contains(
       StaffCapability.sendMemberMessage,
     );
+    // Owner and manager, as the RPCs themselves say. UX only.
+    final bool canBulkInvite = capabilities.contains(
+      StaffCapability.bulkInviteToApp,
+    );
+
+    // The shell keeps this screen mounted behind the other destinations, so
+    // the chips and the adoption line below would otherwise be whatever they
+    // were the first time they were read. Coming back to Members is the
+    // moment the desk next looks at them: read them again. Only the change
+    // *to* active counts, so the first build (and a screen mounted outside
+    // the shell) does not double-fetch.
+    ref.listen<bool>(
+      activeStaffDestinationProvider.select(
+        (String id) => id == _membersDestinationId,
+      ),
+      (bool? wasActive, bool isActive) {
+        if (isActive && wasActive == false) {
+          _refreshAppState();
+        }
+      },
+    );
 
     // An append that failed has to be said out loud: a list that silently
     // stops growing is indistinguishable from one that has ended.
@@ -141,16 +181,28 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
             controller: _search,
             onSubmitted: (String value) =>
                 ref.read(memberQueryProvider.notifier).setQuery(value),
+            trailing: canBulkInvite
+                ? _MoreMenu(
+                    onInviteToApp: () => showBulkAppInviteSheet(context),
+                  )
+                : null,
           ),
           _StatusChips(
             selected: query.status,
             onSelected: (MemberListFilter? filter) =>
                 ref.read(memberQueryProvider.notifier).setStatus(filter),
           ),
+          const _AppAdoptionLine(),
           _CountLine(listing: listing),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () => ref.read(memberListProvider.notifier).refresh(),
+              // Pull-to-refresh is the desk saying "show me now", and "who is
+              // on the app" is half of what this list shows: re-read it with
+              // the rows, not just the rows.
+              onRefresh: () {
+                _refreshAppState();
+                return ref.read(memberListProvider.notifier).refresh();
+              },
               child: AsyncValueView<MemberListState>(
                 value: listing,
                 onRetry: () => ref.invalidate(memberListProvider),
@@ -189,6 +241,11 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
                           )
                           .value ??
                       const <String, String>{};
+                  // Who is on the app, a chunk of the list at a time.
+                  final Map<String, MemberAppState> appState = _watchAppState(
+                    ref,
+                    state.rows,
+                  );
                   return ListView.separated(
                     controller: _scroll,
                     physics: const AlwaysScrollableScrollPhysics(),
@@ -215,6 +272,7 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
                       return MemberTile(
                         member: row,
                         photoUrl: photoUrls[row.photoPath],
+                        appState: appState[row.id],
                         onTap: () => Navigator.of(context).push<void>(
                           MaterialPageRoute<void>(
                             builder: (_) =>
@@ -256,6 +314,14 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
       ..setStatus(null);
   }
 
+  /// Re-reads the "On app" / "Invited" chips and the adoption line. Both stay
+  /// on screen with what they had until the new answer lands (`.value` keeps
+  /// the previous data while a provider reloads), so nothing blanks.
+  void _refreshAppState() {
+    ref.invalidate(memberAppStateProvider);
+    ref.invalidate(memberAppAdoptionProvider);
+  }
+
   Future<void> _openRegister(BuildContext context) async {
     await Navigator.of(context).push<String>(
       MaterialPageRoute<String>(builder: (_) => const RegisterMemberScreen()),
@@ -269,11 +335,40 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
   }
 }
 
+/// Invite state for the rows on screen, merged from one query per chunk so the
+/// `in (...)` filter never grows with how far the desk has scrolled. A chunk
+/// that has not loaded, or failed, simply has no chips.
+Map<String, MemberAppState> _watchAppState(
+  WidgetRef ref,
+  List<MemberOverview> rows,
+) {
+  final Map<String, MemberAppState> merged = <String, MemberAppState>{};
+  for (int i = 0; i < rows.length; i += kAppStateChunk) {
+    final MemberIdSet chunk = MemberIdSet(
+      rows
+          .sublist(i, math.min(i + kAppStateChunk, rows.length))
+          .map((MemberOverview m) => m.id),
+    );
+    merged.addAll(
+      ref.watch(memberAppStateProvider(chunk)).value ??
+          const <String, MemberAppState>{},
+    );
+  }
+  return merged;
+}
+
 class _SearchField extends StatelessWidget {
-  const _SearchField({required this.controller, required this.onSubmitted});
+  const _SearchField({
+    required this.controller,
+    required this.onSubmitted,
+    this.trailing,
+  });
 
   final TextEditingController controller;
   final ValueChanged<String> onSubmitted;
+
+  /// Sits beside the box -- the overflow for what only some roles may do.
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -286,29 +381,118 @@ class _SearchField extends StatelessWidget {
       ),
       // Rebuilds on typing so the clear button appears as soon as there is
       // something to clear, not only after the next submit.
-      child: ListenableBuilder(
-        listenable: controller,
-        builder: (BuildContext context, _) => TextField(
-          key: const ValueKey<String>('member-search'),
-          controller: controller,
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(
-            prefixIcon: const Icon(Icons.search),
-            // The console's placeholder, and the three things the
-            // repository's `or()` actually matches on.
-            hintText: 'Phone, name, or member code',
-            suffixIcon: controller.text.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: 'Clear search',
-                    icon: const Icon(Icons.close),
-                    onPressed: () {
-                      controller.clear();
-                      onSubmitted('');
-                    },
-                  ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (BuildContext context, _) => TextField(
+                key: const ValueKey<String>('member-search'),
+                controller: controller,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  // The console's placeholder, and the three things the
+                  // repository's `or()` actually matches on.
+                  hintText: 'Phone, name, or member code',
+                  suffixIcon: controller.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear search',
+                          icon: const Icon(Icons.close),
+                          onPressed: () {
+                            controller.clear();
+                            onSubmitted('');
+                          },
+                        ),
+                ),
+                onSubmitted: onSubmitted,
+              ),
+            ),
           ),
-          onSubmitted: onSubmitted,
+          ?trailing,
+        ],
+      ),
+    );
+  }
+}
+
+/// The overflow beside the search box: what an owner or manager can do to the
+/// whole list rather than to one member.
+class _MoreMenu extends StatelessWidget {
+  const _MoreMenu({required this.onInviteToApp});
+
+  final VoidCallback onInviteToApp;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<_ListAction>(
+      key: const ValueKey<String>('member-list-more'),
+      tooltip: 'More',
+      onSelected: (_ListAction action) => switch (action) {
+        _ListAction.inviteToApp => onInviteToApp(),
+      },
+      itemBuilder: (BuildContext context) =>
+          const <PopupMenuEntry<_ListAction>>[
+            PopupMenuItem<_ListAction>(
+              key: ValueKey<String>('member-list-invite-to-app'),
+              value: _ListAction.inviteToApp,
+              child: ListTile(
+                leading: Icon(Icons.group_add_outlined),
+                title: Text('Invite to app'),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+          ],
+    );
+  }
+}
+
+enum _ListAction { inviteToApp }
+
+/// "Member app (active members): 12 signed in · 3 invited, not signed in yet ·
+/// 40 not invited", verbatim from the console's `AppAdoptionLine`. Absent until
+/// it loads, and absent if it fails: a courtesy line, not the list.
+class _AppAdoptionLine extends ConsumerWidget {
+  const _AppAdoptionLine();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppAdoption? adoption = ref.watch(memberAppAdoptionProvider).value;
+    if (adoption == null) {
+      return const SizedBox.shrink();
+    }
+    final ThemeData theme = Theme.of(context);
+    final TextStyle? muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+      fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+    );
+    final TextStyle? strong = muted?.copyWith(
+      color: theme.colorScheme.onSurface,
+      fontWeight: FontWeight.w600,
+    );
+    return Padding(
+      key: const ValueKey<String>('member-app-adoption'),
+      padding: const EdgeInsets.fromLTRB(
+        Brand.spaceMd,
+        Brand.spaceSm,
+        Brand.spaceMd,
+        0,
+      ),
+      child: Text.rich(
+        TextSpan(
+          style: muted,
+          children: <InlineSpan>[
+            const TextSpan(text: 'Member app (active members): '),
+            TextSpan(text: '${adoption.signedIn}', style: strong),
+            const TextSpan(text: ' signed in · '),
+            TextSpan(text: '${adoption.invitedWaiting}', style: strong),
+            TextSpan(
+              text:
+                  ' invited, not signed in yet · ${adoption.notInvited} not '
+                  'invited',
+            ),
+          ],
         ),
       ),
     );
@@ -430,10 +614,15 @@ class MemberTile extends StatelessWidget {
     this.photoUrl,
     this.onTap,
     this.onSendMessage,
+    this.appState,
     super.key,
   });
 
   final MemberOverview member;
+
+  /// Whether this member has been invited to, or signed in to, the member app.
+  /// Null when unknown (still loading, or the read failed): no chip.
+  final MemberAppState? appState;
 
   /// Signed by the list in one round trip for the whole page -- see
   /// `memberPhotoUrlsProvider`. Null is a member with no photo, or a photo
@@ -505,14 +694,27 @@ class MemberTile extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      // Only ever seen under the Archived chip, where it says
-                      // why these rows are missing from every other view.
-                      '${member.memberCode} · ${member.phone}'
-                      '${member.isArchived ? ' · Archived' : ''}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: muted,
+                    Row(
+                      children: <Widget>[
+                        Flexible(
+                          child: Text(
+                            // Only ever seen under the Archived chip, where it
+                            // says why these rows are missing from every other
+                            // view.
+                            '${member.memberCode} · ${member.phone}'
+                            '${member.isArchived ? ' · Archived' : ''}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: muted,
+                          ),
+                        ),
+                        if (appState != null &&
+                            (appState!.isOnApp ||
+                                appState!.isInvited)) ...<Widget>[
+                          const SizedBox(width: Brand.spaceSm),
+                          _AppChip(state: appState!),
+                        ],
+                      ],
                     ),
                     const SizedBox(height: 2),
                     // Split so the plan name is the only thing that can be
@@ -599,5 +801,47 @@ class MemberTile extends StatelessWidget {
       return ' · $sessions sessions left';
     }
     return ' · no end date';
+  }
+}
+
+/// "On app" or "Invited", beside the member's code and phone. Console:
+/// the two badges in `members-table.tsx`.
+class _AppChip extends StatelessWidget {
+  const _AppChip({required this.state});
+
+  final MemberAppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final bool onApp = state.isOnApp;
+    final String label = onApp ? 'On app' : 'Invited';
+    final DateTime? when = onApp ? state.firstLoginAt : state.invitedAt;
+    return Tooltip(
+      // The console's titles.
+      message: onApp
+          ? 'Signed in to the app ${formatDate(when!)}'
+          : 'App invite sent ${formatDate(when!)}, not signed in yet',
+      child: Container(
+        key: ValueKey<String>(onApp ? 'member-on-app' : 'member-invited'),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+        decoration: BoxDecoration(
+          // "On app" is filled, "Invited" is an outline: the console's
+          // secondary and outline badges.
+          color: onApp ? scheme.secondaryContainer : null,
+          border: onApp ? null : Border.all(color: scheme.outlineVariant),
+          borderRadius: BorderRadius.circular(Brand.radiusLarge),
+        ),
+        child: Text(
+          label,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: onApp
+                ? scheme.onSecondaryContainer
+                : scheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
   }
 }

@@ -30,6 +30,7 @@ class _FakeMembershipsRepository implements MembershipsRepository {
   int unfreezeCalls = 0;
   int cancelCalls = 0;
   int adjustCalls = 0;
+  int adjustDiscountCalls = 0;
   int setLeftCalls = 0;
   int reactivateCalls = 0;
 
@@ -116,6 +117,39 @@ class _FakeMembershipsRepository implements MembershipsRepository {
       daysMoved: 3,
       daysChanged: 0,
       status: MembershipStatus.active,
+    );
+  }
+
+  @override
+  Future<AdjustMembershipDiscountResult> adjustMembershipDiscount({
+    required String membershipId,
+    required int discountPaisa,
+    required DiscountReason discountReason,
+    String? discountNote,
+    required String reason,
+  }) async {
+    adjustDiscountCalls++;
+    lastArgs = <String, Object?>{
+      'membershipId': membershipId,
+      'discountPaisa': discountPaisa,
+      'discountReason': discountReason,
+      'discountNote': discountNote,
+      'reason': reason,
+    };
+    await _wait();
+    return AdjustMembershipDiscountResult(
+      membershipId: membershipId,
+      memberId: 'member-1',
+      invoiceId: 'invoice-1',
+      invoiceNo: 'INV-0007',
+      subtotalPaisa: 660000,
+      previousDiscountPaisa: 0,
+      discountPaisa: discountPaisa,
+      discountReason: discountReason,
+      totalPaisa: 660000 - discountPaisa,
+      paidPaisa: 0,
+      duePaisa: 660000 - discountPaisa,
+      status: InvoiceStatus.unpaid,
     );
   }
 
@@ -412,6 +446,56 @@ void main() {
       expect(memberships.lastArgs['endDate'], isNull);
     });
 
+    test('adjusting the price reports the invoice as the RPC left it', () async {
+      final result = await notifier().adjustDiscount(
+        membershipId: 'ms-1',
+        discountPaisa: 60000,
+        discountReason: DiscountReason.other,
+        discountNote: 'Agreed a week later',
+        reason: 'Negotiated with the member',
+      );
+
+      final value = (result
+              as MembershipActionSucceeded<AdjustMembershipDiscountResult>)
+          .value;
+      expect(value.invoiceNo, 'INV-0007');
+      expect(value.totalPaisa, 600000);
+      expect(memberships.lastArgs, <String, Object?>{
+        'membershipId': 'ms-1',
+        'discountPaisa': 60000,
+        'discountReason': DiscountReason.other,
+        'discountNote': 'Agreed a week later',
+        'reason': 'Negotiated with the member',
+      });
+    });
+
+    test('a note is only sent with the reason that needs one', () async {
+      // The console only renders the note field for "Other"; a note typed and
+      // then abandoned by changing the reason must not travel.
+      await notifier().adjustDiscount(
+        membershipId: 'ms-1',
+        discountPaisa: 60000,
+        discountReason: DiscountReason.festival,
+        discountNote: 'left over from Other',
+        reason: 'Matched a quoted price',
+      );
+
+      expect(memberships.lastArgs['discountNote'], isNull);
+    });
+
+    test('the reasons are trimmed before they are sent', () async {
+      await notifier().adjustDiscount(
+        membershipId: 'ms-1',
+        discountPaisa: 60000,
+        discountReason: DiscountReason.other,
+        discountNote: '  Agreed a week later  ',
+        reason: '  Manager approved  ',
+      );
+
+      expect(memberships.lastArgs['discountNote'], 'Agreed a week later');
+      expect(memberships.lastArgs['reason'], 'Manager approved');
+    });
+
     test('mark left reports the derived status rather than assuming it',
         () async {
       final result = await notifier().markLeft('member-1', reason: 'Moved');
@@ -601,6 +685,21 @@ void main() {
       expect(result, isA<MembershipActionFailed<AdjustMembershipDatesResult>>());
     });
 
+    test('a price change with no reason never reaches the RPC', () async {
+      final result = await notifier().adjustDiscount(
+        membershipId: 'ms-1',
+        discountPaisa: 60000,
+        discountReason: DiscountReason.festival,
+        reason: '  ',
+      );
+
+      expect(memberships.adjustDiscountCalls, 0);
+      expect(
+        result,
+        isA<MembershipActionFailed<AdjustMembershipDiscountResult>>(),
+      );
+    });
+
     test('a refund of nothing is refused before the RPC', () async {
       final result = await notifier().refund(
         paymentId: 'pay-1',
@@ -647,6 +746,43 @@ void main() {
         (result as MembershipActionFailed<MembershipStatusResult>).isRefusal,
         isTrue,
       );
+    });
+
+    test('a refused price change is a refusal, with the check sentence kept',
+        () async {
+      memberships.error = const PostgrestException(
+        message: 'Only an owner or the branch manager can change a price',
+        code: '42501',
+      );
+      final refused = await notifier().adjustDiscount(
+        membershipId: 'ms-1',
+        discountPaisa: 60000,
+        discountReason: DiscountReason.festival,
+        reason: 'Negotiated with the member',
+      );
+      expect(
+        (refused as MembershipActionFailed<AdjustMembershipDiscountResult>)
+            .isRefusal,
+        isTrue,
+      );
+
+      // The RPC's own sentences for a rule it enforces pass through as
+      // written -- "refund the difference first" is the instruction.
+      memberships.error = const PostgrestException(
+        message: 'Rs 3000 has already been collected on invoice INV-0007; '
+            'refund the difference before lowering the price',
+        code: '23514',
+      );
+      final invalid = await notifier().adjustDiscount(
+        membershipId: 'ms-1',
+        discountPaisa: 600000,
+        discountReason: DiscountReason.festival,
+        reason: 'Negotiated with the member',
+      );
+      final failed =
+          invalid as MembershipActionFailed<AdjustMembershipDiscountResult>;
+      expect(failed.failure.kind, FailureKind.invalid);
+      expect(failed.failure.message, contains('refund the difference'));
     });
 
     test('a check violation keeps the database\'s own sentence', () async {
