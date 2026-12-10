@@ -286,4 +286,36 @@ void main() {
       );
     });
   });
+
+  group('branchScopeLabel', () {
+    const names = <String, String>{'branch-a': 'Thamel'};
+
+    test('names the selected branch', () {
+      const scope = BranchScope(
+        options: <String>['branch-a', 'branch-b'],
+        selectedBranchId: 'branch-a',
+        isOrgWide: false,
+      );
+
+      expect(branchScopeLabel(scope, names), 'Thamel');
+    });
+
+    test('words the aggregate differently for an owner and for everyone '
+        'else', () {
+      const owner = BranchScope(
+        options: <String>[],
+        selectedBranchId: null,
+        isOrgWide: true,
+      );
+      const manager = BranchScope(
+        options: <String>['branch-a', 'branch-b'],
+        selectedBranchId: null,
+        isOrgWide: false,
+      );
+
+      // To a manager "all" means "all of mine", not the chain.
+      expect(branchScopeLabel(owner, names), 'All branches');
+      expect(branchScopeLabel(manager, names), 'All my branches');
+    });
+  });
 }

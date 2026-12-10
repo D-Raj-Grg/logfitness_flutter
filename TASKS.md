@@ -517,6 +517,16 @@ Shipped by sub-projects C, D and E; ticked 2026-09-11 against the code.
       in `_submit` (`_saleGap`), independently of what happens to be on screen. Anything else
       that relies on a validator in a long scrolling form has the same hole.
 
+- [ ] **2026-12-10** The shared empty and failure states overflow a short phone, and the
+      Members screen shows them. At 320 px wide the empty state's `Column`
+      (`async_value_view.dart:56`) overflows by 82 px on a 568 px-tall screen, 10 px at 640 px,
+      and 122 px at 1.6x text on 720 px; the failure card's `Column` (`failure_view.dart:109`)
+      overflows by 18 px at 568 px. Both are non-scrolling `Column`s inside a bounded body.
+      Found while testing the side menu (Task 2.0) at 320 px; the shell tests use a 320x720
+      surface to avoid it. Fix by letting those states scroll (a `LayoutBuilder` +
+      `SingleChildScrollView`, centred), then check every other `AsyncValueView` screen at
+      320x568.
+
 ## Discovered — audit fixes (2026-09-05)
 
 - [x] **2026-09-05** Adversarial audit of Phases 0–2 found six real defects; all fixed and covered by tests. In this repo: `/set-password` was exempt from the redirect guard unconditionally (a linked member was stranded there forever, and nothing ever navigated *to* it, so an invited member could be linked without ever setting a password); an error out of `principalProvider` — an unrecognised `staff_role` throws by design — rendered a blank splash with no way out; `PendingRefresh` routed into a shell whose stale token would have made every RLS-scoped read come back empty, with no refresh actually triggered; and `AppClaims` read a malformed claim set as "not linked yet", hiding a backend regression behind a friendly screen.
@@ -683,6 +693,21 @@ Work is on branch `feat/v2`.
       was unreadable for any owner whose gym had sent one. The three invite
       wordings join `kEditableTemplateEvents`, as in the console. PLANNING.md
       §3/§5 record the exception to "unknown fails loudly".
+- [x] **2.0 Side menu (drawer) navigation.** A top-left menu button opens a Material 3
+      `NavigationDrawer` (`staff_drawer.dart`) listing every destination the role is offered,
+      grouped Front desk / Reports and messages / Account, with the gym name, signed-in staff
+      name and role, and the branch switcher in its header and Sign out pinned at the bottom.
+      Choosing an item closes the menu, then shows that screen. The bottom bar keeps the first
+      four visible destinations (same tabs as before; Check-in is menu-only by ordering) and
+      the "More" sheet and `alwaysOverflow` are gone; the bar is not drawn on a menu-only
+      screen because `NavigationBar` cannot show "nothing selected". `StaffDestination.badge`
+      (`int? Function(WidgetRef)`) puts a count on the destination's icon in the menu and the
+      bar. `activeStaffDestinationProvider` / `isStaffDestinationActive`
+      (`active_staff_destination.dart`) say which destination is on screen, for polling screens
+      to gate their 45 s timers on. Branch switcher and Sign out moved out of the app bar; the
+      app bar's subtitle now names the branch scope ("All my branches", a branch name) when
+      there is more than one branch to choose from, followed by the role. The menu button
+      carries a dot when a destination the bar is not showing has a count.
 - [x] **Task 6.1 — Drop the member side of Gym Tross completely** (member-app TASKS
       "Gym Tross cleanup"). Deleted `lib/features/member/**`, the `/member` route,
       `current_member`, the member QR mint, and the member class-booking data layer;
