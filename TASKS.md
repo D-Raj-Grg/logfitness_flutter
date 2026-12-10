@@ -704,6 +704,15 @@ Work is on branch `feat/v2`.
       the database's own sentence (`rpcFailure`) and leaves the row in place. The
       member profile's Actions tab shows a pending ask as a banner and past asks
       folded, as `member-renewal-requests.tsx`.
+- [x] **Task 4.2 — Member PIN controls.** A "Member app PIN" row on the member
+      profile's Actions tab (desk and up, `managePins`; a trainer sees nothing) opens
+      one sheet with the console's `member-pin-controls.tsx` flows: status ("No PIN" /
+      "PIN set <date>" / "Locked until …"), Generate new PIN (shown once with Copy PIN;
+      the sheet cannot be dismissed by the barrier or back while it shows), Send new
+      PIN by SMS (off with the console's hint when the record has no phone), Set
+      custom PIN (exactly 6 digits), Remove PIN. The generated PIN lives only in an
+      auto-disposing provider the sheet watches: gone when the sheet closes or the app
+      goes to the background, and the state's `toString` is redacted.
 
 ## Open questions
 

@@ -181,6 +181,15 @@ enum StaffCapability {
   /// says. A branch-scoped caller is still refused outside their branches by
   /// the RPC itself.
   handleMemberRequests,
+
+  /// Set, generate, text or remove a member's LOG Fitness app PIN, and read
+  /// whether they have one.
+  ///
+  /// Front desk and up: `member_pin_authorize` admits
+  /// `jwt_can_serve_members()` and bounds a non-owner to the member's home
+  /// branch, and the console's PIN actions are requireRole of the same three.
+  /// A trainer never sees a PIN control.
+  managePins,
 }
 
 /// "Check-in (scan and manual), collect payment, walk-in signup, renewals,
@@ -196,6 +205,7 @@ const Set<StaffCapability> _frontDesk = <StaffCapability>{
   StaffCapability.sendMemberMessage,
   StaffCapability.sendAnnouncement,
   StaffCapability.handleMemberRequests,
+  StaffCapability.managePins,
 };
 
 /// "Everything front desk can do, plus member management, freezes,

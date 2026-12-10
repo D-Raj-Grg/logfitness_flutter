@@ -26,6 +26,7 @@ import 'package:logfitness_flutter/features/documents/document_service.dart';
 import 'package:logfitness_flutter/data/attendance/attendance_detail.dart';
 import 'package:logfitness_flutter/data/attendance/attendance_repository.dart';
 import 'package:logfitness_flutter/features/members/member_admin_panel.dart';
+import 'package:logfitness_flutter/features/members/member_pin_sheet.dart';
 import 'package:logfitness_flutter/features/memberships/membership_action_panel.dart';
 import 'package:logfitness_flutter/features/members/member_detail_controller.dart';
 import 'package:logfitness_flutter/features/members/widgets/member_avatar.dart';
@@ -949,6 +950,12 @@ class _ActionsTab extends ConsumerWidget {
           },
         ),
         MemberAdminPanel(member: profile.member),
+        // The member's LOG Fitness app PIN; nothing for a trainer.
+        MemberPinTile(
+          memberId: profile.member.id,
+          fullName: profile.overview.fullName,
+          phone: profile.overview.phone,
+        ),
       ],
     );
   }
