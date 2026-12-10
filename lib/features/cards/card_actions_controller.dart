@@ -150,10 +150,7 @@ class CardActions extends Notifier<bool> {
   }
 
   static const CardActionFailed _invalidUid = CardActionFailed(
-    AppFailure(
-      FailureKind.invalid,
-      'A card number is 8 to 20 characters, using 0-9 and A-F.',
-    ),
+    AppFailure(FailureKind.invalid, kCardUidMessage),
   );
 
   Future<CardActionOutcome> _run(Future<String> Function() action) async {
@@ -175,12 +172,17 @@ class CardActions extends Notifier<bool> {
     }
   }
 
+  /// Reads both Cards lists again, for a change made somewhere this controller
+  /// did not see: the member's profile pushed over the Cards screen, where the
+  /// desk may have revoked, assigned or edited. A widget asks the controller,
+  /// not the providers (PLANNING.md section 6).
+  void refreshLists() => refreshCardLists(ref);
+
   /// Every screen that shows a card's number, chip or holder. Only on
   /// success: a refused write leaves what the desk was looking at alone.
   void _refreshViews() {
+    refreshCardLists(ref);
     ref
-      ..invalidate(cardStockListProvider)
-      ..invalidate(cardHolderListProvider)
       ..invalidate(cardStockLookupProvider)
       // The RPCs clear the matching unknown taps.
       ..invalidate(unassignedCardScansProvider);

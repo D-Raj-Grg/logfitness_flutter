@@ -50,3 +50,7 @@ String normalizeCardUid(String raw) =>
 /// The `member_cards.card_uid` check: `^[0-9A-F]{8,20}$`. Expects an already
 /// normalised value.
 bool isValidCardUid(String uid) => RegExp(r'^[0-9A-F]{8,20}$').hasMatch(uid);
+
+/// What a UID that fails [isValidCardUid] is told. The console's own sentence
+/// (`cardUidSchema`, `lib/validation/member-cards.ts`), stated once.
+const String kCardUidMessage = 'A card UID is 8 to 20 hex characters';

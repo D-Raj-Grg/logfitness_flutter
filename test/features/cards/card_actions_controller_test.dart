@@ -52,7 +52,7 @@ void main() {
         expect(outcome, isA<CardActionFailed>());
         expect(
           (outcome as CardActionFailed).failure.message,
-          'A card number is 8 to 20 characters, using 0-9 and A-F.',
+          'A card UID is 8 to 20 hex characters',
         );
         expect(stock.links, isEmpty);
       },

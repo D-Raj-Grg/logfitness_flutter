@@ -35,7 +35,6 @@ import 'package:logfitness_flutter/features/cards/card_uid_picker.dart';
 import 'package:logfitness_flutter/features/cards/card_widgets.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
 import 'package:logfitness_flutter/features/members/member_admin_controller.dart';
-import 'package:logfitness_flutter/features/members/member_detail_controller.dart';
 
 /// Opens the sheet. Resolves to the success message when a card was
 /// assigned, `null` when the desk backed out.
@@ -136,9 +135,6 @@ class _MemberCardSheetState extends ConsumerState<MemberCardSheet> {
       switch (outcome) {
         case MemberAdminSucceeded(message: final String? sent):
           message = sent ?? 'Card assigned';
-          // An unnumbered chip replaces whatever printed number they held, so
-          // the profile's "NO. 0004" would otherwise outlive the card it names.
-          ref.invalidate(memberProfileProvider(widget.memberId));
         case MemberAdminFailed(:final failure):
           setState(() => _failure = failure);
           return;
@@ -193,7 +189,7 @@ class _MemberCardSheetState extends ConsumerState<MemberCardSheet> {
     );
 
     return CardSheetFrame(
-      title: _replacing ? 'Replace access card' : 'Assign an access card',
+      title: _replacing ? 'Replace their card' : 'Assign a card',
       description:
           'Type the number printed on the card. If it has not been tapped on '
           'a reader yet, have ${widget.fullName} tap it and pick it below.'

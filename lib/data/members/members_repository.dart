@@ -53,11 +53,10 @@ String sanitizeSearchTerm(String term) =>
 String memberSearchFilter(String cleaned) =>
     'phone.ilike.$cleaned%,'
     'member_code.ilike.$cleaned%,'
-    'full_name.ilike.%$cleaned%'
     // A short run of digits is also the number printed on a member's card, so
     // the search finds the holder of card 0004 as well as the phones that
-    // start with 4. Empty for anything that is not a card number.
-    '${cardNoSearchClause(cleaned)}';
+    // start with 4. The clause is empty for anything that is not a number.
+    'full_name.ilike.%$cleaned%${cardNoSearchClause(cleaned)}';
 
 /// A repository is the only thing that touches `supabase` (PLANNING.md §6).
 /// Controllers call repositories; widgets call controllers.
@@ -271,21 +270,25 @@ class MembersRepository {
     int amountPaidPaisa = 0,
     PaymentMethod method = PaymentMethod.cash,
     String? referenceNo,
+
     /// Sale only. Null lets the RPC resolve it, which for a member with no
     /// prior membership is the org's today -- not the device's.
     DateTime? startDate,
+
     /// Required by the RPC whenever [discountPaisa] is above zero, and
     /// refused when it is zero -- see
     /// `20260910130100_discount_reason_rpcs.sql`. Sending a discount without
     /// one raises `check_violation`, so this is not optional in practice; it
     /// is nullable only because most sales carry no discount.
     DiscountReason? discountReason,
+
     /// Required when [discountReason] is `other`, meaningless otherwise. The
     /// column caps it at 120 characters.
     String? discountNote,
   }) {
     return guardFailures(() async {
-      final Map<String, dynamic> result = await _client.rpc<Map<String, dynamic>>(
+      final Map<String, dynamic>
+      result = await _client.rpc<Map<String, dynamic>>(
         'register_member',
         params: rpcParams(<String, dynamic>{
           'p_full_name': fullName,
@@ -307,9 +310,7 @@ class MembersRepository {
           'p_amount_paid_paisa': amountPaidPaisa,
           'p_method': method.toDb(),
           'p_reference_no': referenceNo,
-          'p_start_date': startDate == null
-              ? null
-              : plainDateToWire(startDate),
+          'p_start_date': startDate == null ? null : plainDateToWire(startDate),
           'p_discount_reason': discountReason?.toDb(),
           'p_discount_note': discountNote,
         }),
@@ -402,10 +403,7 @@ class MembersRepository {
     return guardFailures(() async {
       final String invited = await _client.rpc<String>(
         'invite_member',
-        params: <String, dynamic>{
-          'p_member_id': memberId,
-          'p_email': email,
-        },
+        params: <String, dynamic>{'p_member_id': memberId, 'p_email': email},
       );
       return invited;
     });
@@ -421,14 +419,14 @@ class MembersRepository {
   /// `20260907120000_member_archive.sql`.
   Future<ArchiveMemberResult> archiveMember(String memberId, {String? reason}) {
     return guardFailures(() async {
-      final Map<String, dynamic> result =
-          await _client.rpc<Map<String, dynamic>>(
-        'archive_member',
-        params: rpcParams(<String, dynamic>{
-          'p_member_id': memberId,
-          'p_reason': reason,
-        }),
-      );
+      final Map<String, dynamic> result = await _client
+          .rpc<Map<String, dynamic>>(
+            'archive_member',
+            params: rpcParams(<String, dynamic>{
+              'p_member_id': memberId,
+              'p_reason': reason,
+            }),
+          );
       return ArchiveMemberResult.fromJson(result);
     });
   }
@@ -437,11 +435,11 @@ class MembersRepository {
   /// `restoreMember`.
   Future<MemberStatusResult> restoreMember(String memberId) {
     return guardFailures(() async {
-      final Map<String, dynamic> result =
-          await _client.rpc<Map<String, dynamic>>(
-        'restore_member',
-        params: <String, dynamic>{'p_member_id': memberId},
-      );
+      final Map<String, dynamic> result = await _client
+          .rpc<Map<String, dynamic>>(
+            'restore_member',
+            params: <String, dynamic>{'p_member_id': memberId},
+          );
       return MemberStatusResult.fromJson(result);
     });
   }

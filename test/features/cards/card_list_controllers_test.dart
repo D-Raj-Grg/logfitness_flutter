@@ -153,6 +153,34 @@ void main() {
       },
     );
 
+    test(
+      'a page that comes back after the list was re-read is dropped',
+      () async {
+        // A write succeeds while page two is in flight: the filter has not
+        // moved, but the page belongs to the list that was just thrown away.
+        final _SlowSecondPage stock = _SlowSecondPage(_cards(30));
+        final ProviderContainer container = cardContainer(stock: stock);
+        container.listen(cardStockListProvider, (_, _) {});
+        await container.read(cardStockListProvider.future);
+
+        final Future<void> append = container
+            .read(cardStockListProvider.notifier)
+            .loadMore();
+        container.invalidate(cardStockListProvider);
+        await container.read(cardStockListProvider.future);
+        stock.release.complete();
+        await append;
+        await Future<void>.delayed(Duration.zero);
+
+        final CardListState<CardStockOverview> state = container
+            .read(cardStockListProvider)
+            .value!;
+        expect(state.page, 1);
+        expect(state.rows, hasLength(kCardPageSize));
+        expect(state.loadingMore, isFalse);
+      },
+    );
+
     test('a search is trimmed, and the same search is not a new query', () {
       final ProviderContainer container = cardContainer();
       final CardStockQuery query = container.read(

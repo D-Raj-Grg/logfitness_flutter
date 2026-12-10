@@ -10,11 +10,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/cards/card_holder.dart';
 import 'package:logfitness_flutter/data/cards/card_stock.dart';
 import 'package:logfitness_flutter/data/cards/card_stock_repository.dart';
+import 'package:logfitness_flutter/data/members/unassigned_card_scan.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/cards/card_list_widgets.dart';
 import 'package:logfitness_flutter/features/cards/card_stock_tab.dart';
 import 'package:logfitness_flutter/features/cards/cards_screen.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
+import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -444,7 +446,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Assign an access card'), findsOneWidget);
+      expect(find.text('Assign a card'), findsOneWidget);
       expect(
         find.byKey(const ValueKey<String>('member-card-no')),
         findsOneWidget,
@@ -479,5 +481,100 @@ void main() {
       await tester.pumpAndSettle();
       expect(stock.stockQueries.length, stockReads + 1);
     });
+  });
+
+  group('the lists stay true after a change made on the way', () {
+    Future<void> openInUse(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey<String>('cards-tab-in-use')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('giving an unnumbered card from the In use tab', (
+      tester,
+    ) async {
+      final FakeCardStockRepository stock = _stock();
+      final FakeMemberCardsRepository cards = FakeMemberCardsRepository();
+      _phone(tester);
+      await tester.pumpWidget(
+        cardsApp(
+          child: const CardsScreen(),
+          stock: stock,
+          memberCards: cards,
+          scans: <UnassignedCardScan>[scan('s1', '04ABCDEF')],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await openInUse(tester);
+      final int stockReads = stock.stockQueries.length;
+      final int holderReads = stock.holderQueries.length;
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('card-holder-give-3')),
+      );
+      await tester.pumpAndSettle();
+      final Finder assign = find.byKey(
+        const ValueKey<String>('member-card-assign'),
+      );
+      await tester.ensureVisible(assign);
+      await tester.pumpAndSettle();
+      await tester.tap(assign);
+      await tester.pumpAndSettle();
+
+      expect(cards.assigned.single['cardUid'], '04ABCDEF');
+      expect(stock.holderQueries.length, holderReads + 1);
+      expect(stock.stockQueries.length, stockReads + 1);
+      expect(find.text('Card 04ABCDEF assigned'), findsOneWidget);
+    });
+
+    testWidgets('coming back from a member opened on the In use tab', (
+      tester,
+    ) async {
+      final FakeCardStockRepository stock = _stock();
+      await _pump(tester, stock: stock);
+      await openInUse(tester);
+      final int stockReads = stock.stockQueries.length;
+      final int holderReads = stock.holderQueries.length;
+
+      await tester.tap(find.byKey(const ValueKey<String>('card-holder-1')));
+      await tester.pumpAndSettle();
+      expect(find.byType(MemberDetailScreen), findsOneWidget);
+      // Nothing yet: the desk is still over there.
+      expect(stock.holderQueries.length, holderReads);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MemberDetailScreen), findsNothing);
+      expect(stock.holderQueries.length, holderReads + 1);
+      expect(stock.stockQueries.length, stockReads + 1);
+    });
+
+    testWidgets(
+      'coming back from "Open member": the revoke-it-first path ends with the '
+      'card free and "Mark lost" on offer',
+      (tester) async {
+        final FakeCardStockRepository stock = _stock();
+        await _pump(tester, stock: stock);
+
+        await tester.tap(find.byKey(const ValueKey<String>('card-stock-3')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('card-action-openMember')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(MemberDetailScreen), findsOneWidget);
+
+        // Over on the profile, the card is revoked: the database now calls it
+        // free.
+        stock.stock = <CardStockOverview>[stockRow(3, cardUid: '04A31B2C')];
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey<String>('card-stock-3')));
+        await tester.pumpAndSettle();
+        expect(find.text('Mark lost'), findsOneWidget);
+        expect(find.text('Open member'), findsNothing);
+      },
+    );
   });
 }

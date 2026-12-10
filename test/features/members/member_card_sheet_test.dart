@@ -267,7 +267,7 @@ void main() {
       );
       await _open(tester, stock: stock, currentCardUid: 'BBBB0002');
 
-      expect(find.text('Replace access card'), findsOneWidget);
+      expect(find.text('Replace their card'), findsOneWidget);
       expect(
         find.textContaining('Card BBBB0002 stops working the moment'),
         findsOneWidget,

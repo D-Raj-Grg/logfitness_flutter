@@ -90,8 +90,13 @@ abstract class _PagedCardList<T, Q> extends AsyncNotifier<CardListState<T>> {
 
   Future<CardPage<T>> fetch(Q query);
 
+  /// Which read of page one this is, so a `loadMore` can tell that the list it
+  /// was appending to has since been thrown away and re-read.
+  int _generation = 0;
+
   @override
   Future<CardListState<T>> build() async {
+    _generation++;
     final CardPage<T> page = await fetch(watchQuery());
     return CardListState<T>(
       rows: page.rows,
@@ -115,11 +120,13 @@ abstract class _PagedCardList<T, Q> extends AsyncNotifier<CardListState<T>> {
     );
 
     final Q query = readQuery();
+    final int generation = _generation;
+    // The filter moved on, or a write re-read the list under the same filter,
+    // while this was in flight: the page belongs to a list that is gone.
+    bool stale() => generation != _generation || !identical(query, readQuery());
     try {
       final CardPage<T> next = await fetch(atPage(query, current.page + 1));
-      // The filter moved on while this was in flight. The notifier has been
-      // rebuilt and this page belongs to the old one: drop it.
-      if (!identical(query, readQuery())) {
+      if (stale()) {
         return;
       }
       state = AsyncValue<CardListState<T>>.data(
@@ -131,7 +138,7 @@ abstract class _PagedCardList<T, Q> extends AsyncNotifier<CardListState<T>> {
         ),
       );
     } catch (error, stackTrace) {
-      if (!identical(query, readQuery())) {
+      if (stale()) {
         return;
       }
       state = AsyncValue<CardListState<T>>.data(
@@ -242,3 +249,18 @@ final cardHolderListProvider =
       CardHolderList,
       CardListState<CardHolder>
     >(CardHolderList.new);
+
+/// Reads both Cards lists again, from page one, under the filters they have.
+///
+/// THE ONE PLACE THAT KNOWS THERE ARE TWO. Whatever changes a card -- a chip
+/// linked, a card assigned (numbered or not), revoked, marked lost, retired or
+/// found -- calls this on success, so the Stock tab and the In use tab cannot
+/// disagree about who holds what. Calling it from `CardActions` alone is how
+/// they went stale on the unnumbered-assign and revoke paths, which live in
+/// `MemberAdmin`. A list nobody is looking at is not read: both are
+/// `autoDispose`, so this costs nothing when Cards is closed.
+void refreshCardLists(Ref ref) {
+  ref
+    ..invalidate(cardStockListProvider)
+    ..invalidate(cardHolderListProvider);
+}

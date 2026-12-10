@@ -25,8 +25,8 @@ import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/features/cards/card_labels.dart';
 import 'package:logfitness_flutter/features/cards/card_list_controllers.dart';
 import 'package:logfitness_flutter/features/cards/card_list_widgets.dart';
+import 'package:logfitness_flutter/features/cards/card_member_route.dart';
 import 'package:logfitness_flutter/features/members/member_card_sheet.dart';
-import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/members/member_labels.dart';
 
 class CardHoldersTab extends ConsumerStatefulWidget {
@@ -94,11 +94,7 @@ class _CardHoldersTabState extends ConsumerState<CardHoldersTab> {
             onRetry: () => ref.invalidate(cardHolderListProvider),
             itemBuilder: (BuildContext context, CardHolder row) => _HolderTile(
               row: row,
-              onTap: () => Navigator.of(context).push<void>(
-                MaterialPageRoute<void>(
-                  builder: (_) => MemberDetailScreen(memberId: row.memberId),
-                ),
-              ),
+              onTap: () => openMemberFromCards(context, ref, row.memberId),
               onGiveCard: row.cardKind == CardHolderKind.printed
                   ? null
                   : () => _giveCard(context, row),

@@ -27,11 +27,11 @@ import 'package:logfitness_flutter/features/cards/assign_card_sheet.dart';
 import 'package:logfitness_flutter/features/cards/card_labels.dart';
 import 'package:logfitness_flutter/features/cards/card_list_controllers.dart';
 import 'package:logfitness_flutter/features/cards/card_list_widgets.dart';
+import 'package:logfitness_flutter/features/cards/card_member_route.dart';
 import 'package:logfitness_flutter/features/cards/card_lookups.dart';
 import 'package:logfitness_flutter/features/cards/card_widgets.dart';
 import 'package:logfitness_flutter/features/cards/link_chip_sheet.dart';
 import 'package:logfitness_flutter/features/cards/stock_status_sheet.dart';
-import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// What the desk can do to one printed card.
@@ -218,13 +218,11 @@ class _CardStockTabState extends ConsumerState<CardStockTab> {
           status: CardStockStatus.free,
         );
       case CardStockAction.openMember:
-        return Navigator.of(context)
-            .push<void>(
-              MaterialPageRoute<void>(
-                builder: (_) => MemberDetailScreen(memberId: row.memberId!),
-              ),
-            )
-            .then((_) => null);
+        return openMemberFromCards(
+          context,
+          ref,
+          row.memberId!,
+        ).then((_) => null);
     }
   }
 }

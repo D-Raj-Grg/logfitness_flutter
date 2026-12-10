@@ -282,6 +282,7 @@ class FakeMemberCardsRepository implements MemberCardsRepository {
   final Map<String, MemberCard> live;
   Object? error;
   final List<Map<String, Object?>> assigned = <Map<String, Object?>>[];
+  final List<Map<String, Object?>> revoked = <Map<String, Object?>>[];
 
   @override
   Future<MemberCard?> liveCard(String memberId) async => live[memberId];
@@ -307,6 +308,17 @@ class FakeMemberCardsRepository implements MemberCardsRepository {
       cardUid: cardUid,
       assignedAt: DateTime.utc(2026, 12, 10),
     );
+  }
+
+  @override
+  Future<void> revoke({
+    required String memberId,
+    required String reason,
+  }) async {
+    revoked.add(<String, Object?>{'memberId': memberId, 'reason': reason});
+    if (error != null) {
+      throw error!;
+    }
   }
 
   @override

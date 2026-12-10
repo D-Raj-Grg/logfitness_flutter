@@ -132,10 +132,7 @@ void main() {
     await _press(tester);
 
     expect(stock.links, isEmpty);
-    expect(
-      find.text('A card number is 8 to 20 characters, using 0-9 and A-F.'),
-      findsOneWidget,
-    );
+    expect(find.text('A card UID is 8 to 20 hex characters'), findsOneWidget);
   });
 
   testWidgets('a tap from a chip that is already card 0009 says so', (
