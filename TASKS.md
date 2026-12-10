@@ -864,6 +864,22 @@ Work is on branch `feat/v2`.
       Members becomes the active destination again (Fix round 1). The profile's
       "App invite pending" notice now reads the `app_*` columns (the new RPC
       never writes the legacy `invited_at`).
+- [x] **Task 2.5 — Notification log upgrades for SIM SMS.** `NotificationMessage`
+      gains `route`, `deviceId`, `simAttempts`, `deliveryStatus`, `deliveredAt`
+      (all nullable or defaulted, so an older row still decodes); each log row gets
+      a "Via" line ("Via SIM" with the reader's name and "N SIM tries", or "Via
+      <gateway>") and delivery ticks for a SIM message with a report (one tick:
+      sent, two: delivered, a cross: "Not delivered"). A PIN text
+      (`pin_reset`, `app_invite*`) is never offered "Send again" -- the row menu
+      says "A PIN text cannot be sent again. Send the member a new PIN instead."
+      and offers "Send new PIN" / "Send new invite" only once a host passes
+      `NotificationLogScreen.onSendNewPin` (**the hook; unwired until a later task
+      builds the RPC behind it**). Owner-only read-only route banner
+      (`SmsRouteBanner`, from `sms_route` + `org_can_send`) above the log; reusable
+      on the announcements tab, which is not wired here. Also fixes
+      `NotificationRule.isImmediate`, which left out `membership_renewed` (the
+      console lists five). Not done: the console's "Via" filter, and the log does not
+      show queued PIN texts (`pin_messages_waiting`) the way the console merges them in.
 
 ## Open questions
 

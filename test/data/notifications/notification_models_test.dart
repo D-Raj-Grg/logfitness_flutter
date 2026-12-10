@@ -214,6 +214,42 @@ void main() {
 
       expect(message.provider, isNull);
     });
+
+    test('a row from before the SIM columns still decodes', () {
+      // `_messageRow` carries none of the six columns the SIM route added.
+      // Every field has to read as "nothing to say" rather than throw, or the
+      // whole log goes with the first row from an older fixture or backend.
+      final message = NotificationMessage.fromJson(_messageRow());
+
+      expect(message.route, isNull);
+      expect(message.deviceId, isNull);
+      expect(message.simAttempts, 0);
+      expect(message.deliveryStatus, isNull);
+      expect(message.deliveredAt, isNull);
+    });
+
+    test('a SIM-sent row carries its route, reader and delivery report', () {
+      final message = NotificationMessage.fromJson(
+        _messageRow(
+          overrides: <String, dynamic>{
+            'provider': 'device_sim',
+            'route': 'sim',
+            'device_id': '66666666-6666-6666-6666-666666666666',
+            'sim_attempts': 2,
+            'retry_window_started_at': '2026-09-11T02:30:00+00:00',
+            'delivery_status': 'delivered',
+            'delivered_at': '2026-09-11T02:30:19+00:00',
+          },
+        ),
+      );
+
+      expect(message.provider, NotificationProviderKind.deviceSim);
+      expect(message.route, 'sim');
+      expect(message.deviceId, '66666666-6666-6666-6666-666666666666');
+      expect(message.simAttempts, 2);
+      expect(message.deliveryStatus, 'delivered');
+      expect(message.deliveredAt, DateTime.parse('2026-09-11T02:30:19Z'));
+    });
   });
 
   group('NotificationMessage state', () {
@@ -259,6 +295,95 @@ void main() {
       ]) {
         expect(withStatus(status).isCancellable, isFalse);
       }
+    });
+
+    NotificationMessage withEvent(
+      String event, {
+      String status = 'failed',
+    }) => NotificationMessage.fromJson(
+      _messageRow(overrides: <String, dynamic>{'event': event, 'status': status}),
+    );
+
+    test('a PIN text is never resendable, whatever state it ended in', () {
+      // `retry_notification` raises "A PIN text cannot be sent again" on
+      // these: the body is scrubbed once the row is final, so there is no PIN
+      // left to send. The menu must not offer what the database will refuse.
+      for (final event in <String>[
+        'pin_reset',
+        'app_invite',
+        'app_invite_ios',
+        'app_invite_android',
+      ]) {
+        for (final status in <String>['failed', 'cancelled', 'skipped']) {
+          final message = withEvent(event, status: status);
+          expect(message.carriesPin, isTrue, reason: event);
+          expect(message.isResendable, isFalse, reason: '$event $status');
+          expect(message.canSendNewPin, isTrue, reason: '$event $status');
+        }
+      }
+    });
+
+    test('a PIN text that is not final offers nothing', () {
+      for (final status in <String>['queued', 'sending', 'sent']) {
+        expect(withEvent('pin_reset', status: status).canSendNewPin, isFalse);
+      }
+    });
+
+    test('pinKind names the button: reset says PIN, invites say invite', () {
+      expect(withEvent('pin_reset').pinKind, PinMessageKind.reset);
+      expect(withEvent('app_invite').pinKind, PinMessageKind.invite);
+      expect(withEvent('app_invite_ios').pinKind, PinMessageKind.invite);
+      expect(withEvent('app_invite_android').pinKind, PinMessageKind.invite);
+    });
+
+    test('an ordinary reminder carries no PIN and stays resendable', () {
+      final message = withEvent('renewal_reminder');
+      expect(message.carriesPin, isFalse);
+      expect(message.pinKind, isNull);
+      expect(message.isResendable, isTrue);
+      expect(message.canSendNewPin, isFalse);
+    });
+
+    NotificationMessage via({
+      String? route,
+      String? provider,
+      String status = 'sent',
+      String? delivery,
+    }) => NotificationMessage.fromJson(
+      _messageRow(
+        overrides: <String, dynamic>{
+          'route': route,
+          'provider': provider,
+          'status': status,
+          'delivery_status': delivery,
+        },
+      ),
+    );
+
+    test('isViaSim reads the route, or the provider when the route is empty', () {
+      // The console's `ViaCell` tests both: a row from before `route` existed
+      // still names `device_sim` as its provider.
+      expect(via(route: 'sim', provider: 'device_sim').isViaSim, isTrue);
+      expect(via(route: 'sim').isViaSim, isTrue);
+      expect(via(provider: 'device_sim').isViaSim, isTrue);
+      expect(via(route: 'gateway', provider: 'sparrow_sms').isViaSim, isFalse);
+      expect(via(provider: 'sparrow_sms').isViaSim, isFalse);
+      expect(via().isViaSim, isFalse);
+    });
+
+    test('the delivery report only counts on a row that was sent', () {
+      // "Sent" means the SIM handed it over; the network's report comes later.
+      expect(via(delivery: 'delivered').isDelivered, isTrue);
+      expect(via(delivery: 'delivered').isNotDelivered, isFalse);
+      expect(via(delivery: 'failed').isNotDelivered, isTrue);
+      expect(via(delivery: 'failed').isDelivered, isFalse);
+      expect(via(delivery: 'pending').isDelivered, isFalse);
+      expect(via(delivery: 'pending').isNotDelivered, isFalse);
+      expect(via().isDelivered, isFalse);
+      // A report on a row that is not `sent` is stale -- "Send again" resets
+      // it, and the log must not tick a message that is going out again.
+      expect(via(status: 'queued', delivery: 'delivered').isDelivered, isFalse);
+      expect(via(status: 'failed', delivery: 'failed').isNotDelivered, isFalse);
     });
   });
 
@@ -483,15 +608,19 @@ void main() {
       expect(sendAtToWire(rule(sendAt: '23:59:00').sendAt), '23:59');
     });
 
-    test('isImmediate is true for the four trigger-driven rules', () {
+    test('isImmediate is true for the five trigger-driven rules', () {
       // Each rides an `after insert` or `after update` trigger on the row that
       // causes it, so there is no hour to choose. Offering a time picker would
-      // promise a schedule that does not exist.
+      // promise a schedule that does not exist. `membership_renewed` is the
+      // fifth: the console's `rules-form.tsx` lists it with the other four,
+      // and this getter used to leave it out, so an owner was offered an hour
+      // for a confirmation that goes out when the sale does.
       for (final event in <String>[
         'visitor_welcome',
         'member_welcome',
         'payment_received',
         'dues_cleared',
+        'membership_renewed',
       ]) {
         expect(rule(event: event).isImmediate, isTrue, reason: event);
       }
