@@ -29,6 +29,7 @@ import 'package:logfitness_flutter/data/notifications/notification_provider.dart
 import 'package:logfitness_flutter/data/notifications/sms_route.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/features/app_update/app_version_tile.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/settings/catalogue/branches_screen.dart';
 import 'package:logfitness_flutter/features/settings/catalogue/fees_screen.dart';
@@ -334,6 +335,7 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ],
         ),
+        const _Section(title: 'App', children: <Widget>[AppVersionTile()]),
       ],
     );
   }

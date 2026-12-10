@@ -1238,6 +1238,13 @@ From the task reviews and reports; not all re-checked against the final tree.
 - [ ] `phone_send` does not check `members.notifications_opt_out`; decide in
       `logfitness_saas` whether it should.
 
+## Update available (2026-12-11)
+
+- [x] iOS: iTunes Lookup check, dialog at most once a day per version, version row at
+      the bottom of Settings (`features/app_update`). Android: nothing; there is no
+      public listing to ask. Add a check there if the app is published.
+- [ ] Check on a real iPhone with a build older than the App Store's.
+
 ## Open questions
 
 - [ ] Nepali-language UI at launch, or English-only? (the member shell it bit hardest on is gone; members use the LOG Fitness app)
