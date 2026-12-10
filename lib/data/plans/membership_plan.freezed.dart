@@ -16,7 +16,9 @@ T _$identity<T>(T value) => value;
 mixin _$MembershipPlan {
 
  String get id; String get orgId; String get name; String? get description; PlanType get planType; int? get durationDays; int? get sessionCount;// Money is integer paisa end to end. Never a double, never converted here.
- int get pricePaisa; int get signupFeePaisa; List<String> get branchIds; bool get isActive;// Free freeze days a membership on this plan may take, once (0..30); 0
+ int get pricePaisa;// The legacy joining fee. Charged only while the org's
+// `fee_catalogue_enabled` is false; the fees catalogue replaces it.
+ int get signupFeePaisa; List<String> get branchIds; bool get isActive;// Free freeze days a membership on this plan may take, once (0..30); 0
 // means the plan cannot be frozen. One freeze is still at most 7 days. A
 // membership copies it at sale, so editing it here never takes a freeze
 // away from someone who already paid. Defaulted so a row from before the
@@ -241,6 +243,8 @@ class _MembershipPlan implements MembershipPlan {
 @override final  int? sessionCount;
 // Money is integer paisa end to end. Never a double, never converted here.
 @override final  int pricePaisa;
+// The legacy joining fee. Charged only while the org's
+// `fee_catalogue_enabled` is false; the fees catalogue replaces it.
 @override final  int signupFeePaisa;
  final  List<String> _branchIds;
 @override List<String> get branchIds {

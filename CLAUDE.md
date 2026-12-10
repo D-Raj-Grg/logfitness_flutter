@@ -10,6 +10,14 @@
 Product context lives in `../logfitness_saas/docs/PRD.md`. The backend contract lives in
 `../logfitness_saas/PLANNING.md`. Read them when scope, schema, or priority is in question.
 
+## Staff-only (owner, 2026-12-10)
+
+Gym Tross is for **gym staff only** — owner, manager, front desk, trainer. Members use the
+separate LOG Fitness app (`../logfitness_membership_flutter`). There is no member shell,
+no `/member` route, and no member-only data code here. A signed-in non-staff account is
+signed out with "Gym Tross is for gym staff. Members, use the LOG Fitness app." Do not add
+member-facing screens to this app.
+
 ## Hard rules
 
 - **The database is not ours.** Schema changes belong in `logfitness_saas`, applied through Supabase MCP `apply_migration`. This repo never writes a migration. If the app needs a column, a policy, or an RPC, add the task to `../logfitness_saas/TASKS.md` first and build against it once it lands.
@@ -18,7 +26,7 @@ Product context lives in `../logfitness_saas/docs/PRD.md`. The backend contract 
 - **Multi-table writes go through the existing Postgres RPCs**, never a sequence of `supabase.from(...)` calls: `renew_membership`, `record_payment`, `refund_payment`, `freeze_membership`, `unfreeze_membership`, `cancel_membership`, `set_member_left`, `reactivate_member`, plus the report functions `daily_collection` and `arrears_report`, and the notification surface: `enqueue_notification`, `send_member_notification`, `send_visitor_notification`, `retry_notification`, `cancel_notification`, `set_notification_credential` and `clear_notification_credential`. `notification_messages` has **no client write policy at all** — every write to it is one of those RPCs.
 - **Never set `members.status`.** It is trigger-derived in the database. Writing it from the client is always wrong.
 - **Financial history is append-only.** Renewals insert a new `memberships` row; refunds are negative `payments` rows with a reason. The app never deletes or edits a payment.
-- **Models are generated, not hand-written.** `freezed` + `json_serializable` off the Supabase schema, regenerated after any migration lands in the SaaS repo. Dart enum values must match the Postgres enums exactly.
+- **Models are generated, not hand-written.** `freezed` + `json_serializable` off the Supabase schema, regenerated after any migration lands in the SaaS repo. Dart enum values must match the Postgres enums exactly. The one owner-approved exception (2026-12-10): `NotificationEvent` and `NotificationProviderKind` also carry a read-only `unknown` member that any unrecognised value decodes to, shown as "Other", so the delivery log never dies on a message type the server learned first; it is never sent (`toDb()` throws) and every other enum still fails loudly (`PLANNING.md` §5).
 - **Run `build_runner` after touching any annotated file.** Riverpod, freezed, and go_router codegen share it; a stale `.g.dart` fails in confusing ways.
 - **Flutter 3.38 / Dart 3.10 differ from training data.** Verify the current API before writing. Do not assume pre-3.x idioms, and heed deprecation notices from `flutter analyze`.
 - **Role gates the shell, RLS gates the data.** Client-side role checks are UX only. Never treat a hidden button as an access control.

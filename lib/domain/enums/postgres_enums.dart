@@ -99,6 +99,29 @@ enum PlanType {
   String toDb() => wire;
 }
 
+/// Mirrors `public.fee_charge_rule`.
+///
+/// [once] is charged on a member's first membership and shown taken back off
+/// on every later one; [everySale] is charged on every sale and has nothing to
+/// take off.
+enum FeeChargeRule {
+  @JsonValue('once')
+  once('once'),
+  @JsonValue('every_sale')
+  everySale('every_sale');
+
+  const FeeChargeRule(this.wire);
+
+  final String wire;
+
+  static FeeChargeRule fromDb(String value) => FeeChargeRule.values.firstWhere(
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('FeeChargeRule', value),
+  );
+
+  String toDb() => wire;
+}
+
 /// Mirrors `public.membership_status`.
 enum MembershipStatus {
   @JsonValue('upcoming')
@@ -420,8 +443,9 @@ enum NotificationChannel {
 /// [unknown] is not a database value. It is what any wire string this build
 /// has not been taught decodes to, so a log row for a future event still
 /// renders (as "Other") instead of failing the page. It is never sent:
-/// [toDb] throws on it, and [selectable] -- what every filter, template list
-/// and rule list should iterate -- leaves it out.
+/// [toDb] throws on it, and [selectable] -- what every filter and template
+/// list should iterate -- leaves it out. (A *rule* for an unknown event is
+/// still listed, under "Other", as the console does.)
 enum NotificationEvent {
   @JsonValue('renewal_reminder')
   renewalReminder('renewal_reminder'),

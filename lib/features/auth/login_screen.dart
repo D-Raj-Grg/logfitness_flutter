@@ -8,11 +8,11 @@ import 'package:logfitness_flutter/features/auth/auth_error_text.dart';
 
 final _emailShape = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
-/// Email + password sign-in, shared by both principals: staff sign in with
-/// their console account, invited members with the address they were
-/// invited at. The screen never asks which one a user is -- the claims the
-/// session comes back with decide that (see `AppClaims` / `Principal`), and
-/// the router sends the session to the right place afterwards.
+/// Email + password sign-in for gym staff, with the same account they use on
+/// the web console. Gym Tross is staff-only: a member account that signs in
+/// here is signed straight back out, and this screen then shows
+/// [kStaffOnlyMessage] (held by `signInNoticeProvider`) pointing them to the
+/// LOG Fitness app.
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
@@ -110,6 +110,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final signInError = authState.hasError
         ? mapSignInErrorMessage(authState.error!)
         : null;
+    final notice = ref.watch(signInNoticeProvider);
 
     return Scaffold(
       body: SafeArea(
@@ -138,6 +139,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodyMedium,
                     ),
+                    if (notice != null) ...[
+                      const SizedBox(height: Brand.spaceLg),
+                      Text(
+                        notice,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyLarge,
+                      ),
+                    ],
                     const SizedBox(height: Brand.spaceXl),
                     TextFormField(
                       controller: _emailController,

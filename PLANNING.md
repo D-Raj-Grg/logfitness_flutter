@@ -7,14 +7,17 @@ Product context: `../logfitness_saas/docs/PRD.md`. Backend contract: `../logfitn
 
 ## 1. What this is
 
-One Flutter binary, two role-shells, one Supabase project — the same Postgres that backs the
+One Flutter binary, one staff shell, one Supabase project — the same Postgres that backs the
 staff web console at `logfitness_saas`. There is no separate backend and no bespoke API: the
 app speaks `supabase_flutter` to the same tables under the same RLS policies.
 
-**Members** authenticate with email + password after accepting a staff-sent invitation —
-the same invite mechanism the console uses for staff. Accepting links the Supabase auth user
-to the existing `members.auth_user_id`. Phone OTP is deferred. Until this app ships, members are records in the system, not users.
-They get plan status and dues, payment history, QR check-in, class booking, and push.
+**Gym Tross is staff-only (owner decision, 2026-12-10).** Owner, manager, front desk and
+trainer. **Members use the separate LOG Fitness app** (`../logfitness_membership_flutter`);
+the member shell that used to live here (plan status, payments, QR pass, class booking,
+messages) was removed in Task 6.1 of the 2.0 parity plan. A signed-in non-staff account is
+signed out with "Gym Tross is for gym staff. Members, use the LOG Fitness app." Member
+*management* — the list, detail, lifecycle, payments, messages, app invitations — is staff
+work and stays.
 
 **Staff** authenticate with email and password using the same accounts as the web console.
 Mobile owns the counter: scan check-in, collect payment, walk-in signup, renewals, today's
@@ -82,9 +85,9 @@ migration lands upstream. Dart enums mirror the Postgres enums value-for-value; 
 value must fail loudly rather than silently fall through to a default. **One exception
 (owner-approved 2026-12-10): `NotificationEvent` and `NotificationProviderKind`** — see §5.
 
-**Role shell.** `go_router`'s redirect reads the `role` claim and routes to the member shell or
-the staff shell. This is navigation, not authorization — the database decides what the session
-can actually see.
+**Role shell.** `go_router`'s redirect reads the resolved principal and routes staff to the
+staff shell; there is no member shell (members are signed out, see §1). This is navigation, not
+authorization — the database decides what the session can actually see.
 
 **Offline stance.** Deferred, not solved. Cache reads aggressively and keep the check-in
 interaction optimistic so the counter never blocks on the network. Do not build a local write
@@ -96,14 +99,14 @@ queue, a sync engine, or a local database in v1.
 
 | Role | Surface | Capabilities |
 | --- | --- | --- |
-| `member` | Member shell | Own plan status, expiry, and dues. Own payment history. QR check-in. Browse and book classes. Introduced by this app — does not exist in the web console's role model. |
 | `front_desk` | Staff shell | Check-in (scan and manual), collect payment, walk-in signup, renewals, today's collection. Scoped to assigned branches. |
 | `trainer` | Staff shell | Own classes and sessions, attendance for them. Scoped to assigned branches. |
 | `manager` | Staff shell | Everything front desk can do, plus member management, freezes, cancellations, refunds, and branch reports. Scoped to assigned branches. |
 | `owner` | Staff shell | Manager capability across every branch in the org. Branch and staff administration — creating branches, inviting staff, setting roles and branch assignments — stay on the web console. Notification configuration — the gateway, the reminder rules and the templates — is owner-only here too, and the RLS policies on `notification_providers`, `notification_rules` and `notification_templates` say so independently of any gate in `staff_capabilities.dart`. Everything else reached parity on 2026-09-09; see `TASKS.md`, "Staff parity programme". |
 
 Staff roles match the `staff_role` Postgres enum exactly. `member` is a distinct principal type
-that reaches the database through its own RLS policies.
+that reaches the database through its own RLS policies — from the LOG Fitness app, not this
+one. A session carrying a `member_id` claim is signed out here.
 
 ---
 
@@ -152,8 +155,12 @@ from the outbox. It is mirrored as `AnnouncementState` in
 
 `notification_provider` is mirrored in Dart as `NotificationProviderKind`: the
 Postgres enum and the `notification_providers` table share a name and Dart
-cannot. `fromDb` throws on an unknown value **by design**, so adding a value to
-any of these four upstream needs a client release before anything can emit it.
+cannot. `fromDb` throws on an unknown value **by design** for `notification_channel`
+and `notification_status`, so adding a value to either upstream needs a client
+release before anything can emit it. `notification_event` and `notification_provider`
+are the one exception, below: they decode an unknown value to `unknown` instead of
+throwing, so a new value there needs a client release only before the app can *name*
+it, not before the delivery log can show it.
 
 **The exception to "fail loudly" (owner-approved 2026-12-10).** `NotificationEvent`
 and `NotificationProviderKind` — and only those two — carry an `unknown` member
@@ -164,8 +171,10 @@ message: production wrote `pin_reset`, `app_invite*` and `device_sim` rows befor
 any build knew them, and the strict decoder turned each into "Something went
 wrong" for the whole log. The log row reads **"Other"**. `unknown` is read-only:
 `toDb()` throws `StateError` (it is never sent to the server), and every picker,
-filter and template/rule list uses `NotificationEvent.selectable`, which leaves
-it out. Every other enum keeps failing loudly. Adding a real value is still the
+filter and template list uses `NotificationEvent.selectable`, which leaves it
+out. A *rule* for an unknown event is not hidden: as in the console, it is listed
+under an "Other" heading with its own toggle. Every other enum keeps failing
+loudly. Adding a real value is still the
 right response; `unknown` only stops the log dying in the meantime.
 
 **RPC surface — call these, do not reimplement:**
@@ -223,7 +232,8 @@ than on deploy; the corresponding note lives in
 reordering or renaming is not.
 
 `current_staff()` is read instead of the `staff` table, because a fresh session may carry no
-claims yet. A member-side `current_member()` equivalent does not exist and is Phase 0 work.
+claims yet. (`current_member()` exists upstream but is the LOG Fitness app's; this app no longer
+calls it.)
 
 **Claims contract.** The Supabase access-token hook injects `{org_id, branch_ids[]}` plus a
 principal marker: `staff_role` (and `staff_id`) for staff, `member_id` for members. It does **not**
@@ -240,11 +250,11 @@ without looping:
 | State | How it is detected | Where it lands |
 | --- | --- | --- |
 | No session | `sessionProvider` is null | `/login` |
-| Signed in, not linked | Session present, no `member_id` / `staff_role` claim, and `current_member()` / `current_staff()` both return nothing | `/link` — offers to claim a pending invitation via `link_member_account()`, then refreshes the session so claims arrive |
-| Linked | Claims present, or the `current_*` RPC returns a row | Member shell or staff shell |
+| Signed in, not linked | Session present, no `member_id` / `staff_role` claim, and `current_staff()` returns nothing | `/link` — claims a staff invitation via `link_staff_account()` (as the console's `/auth/link` does), then refreshes the session so claims arrive. No staff row for the email → signed out with the staff-only sentence |
+| Linked staff | `staff_role` claim, or `current_staff()` returns a row | Staff shell |
+| Member | `member_id` claim | Signed out with "Gym Tross is for gym staff. Members, use the LOG Fitness app." |
 
-`current_member()` and `current_staff()` are security-definer RPCs precisely so they can be read
-before claims exist. Linking only takes effect after `refreshSession()`, so the link step must
+`current_staff()` is a security-definer RPC precisely so it can be read before claims exist. Linking only takes effect after `refreshSession()`, so the link step must
 refresh once and then re-evaluate rather than redirect blindly — the web console solves the same
 problem with `/auth/link` plus a short-lived refresh marker cookie, and the app carries a marker in
 memory for the same reason. An account that refreshes and still has no claims stays on `/link` with
@@ -294,7 +304,7 @@ Ordered and sequential. Do not skip ahead without an explicit instruction.
 0. **Backend prerequisites** — member RLS, `current_member()`, member invite + link flow, QR token and push Edge Functions. Lives in `logfitness_saas`; blocks everything here.
 1. **App foundation** — scaffold, repo, lints, Supabase client, router skeleton, Riverpod root, generated models, money formatter, CI.
 2. **Auth and role shell** — staff email/password, member invite accept + email/password, claims handling, the role router, session persistence.
-3. **Member app** — plan and dues, payment history, QR check-in, class browsing and booking, push.
+3. **Member app** — plan and dues, payment history, QR check-in, class browsing and booking, push. *Removed 2026-12-10: members moved to the LOG Fitness app; Gym Tross is staff-only.*
 4. **Staff front desk** — scan check-in, manual fallback, collect payment, walk-in signup, renewals, today's collection.
 5. **Staff member management** — search, detail, freeze/cancel/reactivate, arrears, refunds, branch switcher.
 6. **Staff reports and admin** — read-only reports, plan catalog view, schedule view. Web console stays primary.
@@ -331,14 +341,14 @@ sync · chain administration on mobile (timetable editing, staff CRUD, plan cata
   **Discovered** for why.
 - Supabase project ref: `hefptanjhwxcuhikuhwd`, shared with the web console.
 
-**Next task: Phase 3, the member app** — plan status and dues, payment history, QR check-in,
-class browsing and booking, push. Every backend piece it needs is now in place.
+*(Historical, 2026-09-05. Superseded 2026-12-10: the member app was built here, then moved to
+the separate LOG Fitness app; Gym Tross is staff-only. See §1 and `TASKS.md`.)*
 
 ## 10. Open questions
 
-- Nepali-language UI at launch, or English-only? Sharper here than on the staff console — members are not trained users. Partly answered by the notification work: **message** wording is already bilingual, because `notification_templates` is keyed by locale and the app renders whatever `org_notification_locale` resolves to. The app's own chrome is still English.
+- Nepali-language UI at launch, or English-only? (Written when members used this app; they now use the LOG Fitness app.) Partly answered by the notification work: **message** wording is already bilingual, because `notification_templates` is keyed by locale and the app renders whatever `org_notification_locale` resolves to. The app's own chrome is still English.
 - Is the home branch binding for billing, or can any branch collect a renewal? Determines whether the staff shell needs a branch picker at payment time.
 - How much staff parity actually belongs on mobile? Phases 5 and 6 are scoped on an assumption that can be revisited.
 - Push provider: FCM directly, or OneSignal? Affects the Edge Function fanout contract upstream. Deferred again on 2026-09-12: the SMS/Viber/email half of notifications shipped without it, because that half needs no Firebase project, no native configuration and no `FCM_SERVICE_ACCOUNT_JSON` — all three of which push still waits on.
 - Do trainers get PT-session tooling in v1, or is the trainer shell read-only?
-- Phone OTP login for members — deferred; revisit once an SMS gateway is chosen. Invite/email is the v1 path.
+- Phone OTP login for members — moot here since 2026-12-10 (members use the LOG Fitness app).

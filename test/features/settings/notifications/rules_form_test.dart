@@ -170,24 +170,73 @@ void main() {
     );
   });
 
-  testWidgets('a rule this build cannot describe is not offered for editing', (
+  testWidgets('a rule for an event this build cannot name sits under Other', (
     WidgetTester tester,
   ) async {
-    // The console lists only the reminders it has words for. A row that reads
-    // "Other" with a checkbox and a Save button would let an owner switch on
-    // something nobody can tell them the meaning of.
+    // The console puts every rule it has no section for under "Other" with its
+    // own switch (`rules-form.tsx`). Hiding it here would leave a rule the
+    // console can switch on invisible on the phone.
     final _FakeRepository repository = _FakeRepository(<NotificationRule>[
       _rule(id: 'rule-known'),
-      _rule(id: 'rule-new', event: NotificationEvent.unknown),
+      _rule(id: 'rule-new', event: NotificationEvent.unknown, enabled: false),
     ]);
     await _pump(tester, repository);
 
+    final Finder heading = find.byKey(
+      const ValueKey<String>('rules-other-heading'),
+    );
+    expect(heading, findsOne);
     expect(
-      find.byKey(const ValueKey<String>('rule-save-rule-known')),
+      find.byKey(const ValueKey<String>('rule-enabled-rule-new')),
       findsOne,
     );
+    // The row's title is "Other" too -- this build has no name for the event
+    // -- and so is the heading above it: two.
+    expect(find.text('Other'), findsNWidgets(2));
+    // Known reminders first, then the heading, then the unknown rule.
+    final double known = tester
+        .getTopLeft(
+          find.byKey(const ValueKey<String>('rule-enabled-rule-known')),
+        )
+        .dy;
+    final double other = tester
+        .getTopLeft(find.byKey(const ValueKey<String>('rule-enabled-rule-new')))
+        .dy;
+    expect(tester.getTopLeft(heading).dy, greaterThan(known));
+    expect(other, greaterThan(tester.getTopLeft(heading).dy));
+    // No money floor or cadence is offered for a rule nobody can describe --
+    // the console shows neither for an event outside dues and receipts.
     expect(
-      find.byKey(const ValueKey<String>('rule-save-rule-new')),
+      find.byKey(const ValueKey<String>('rule-min-amount-rule-new')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('rule-repeat-rule-new')),
+      findsNothing,
+    );
+
+    // The toggle works: switch it on and save, and the write carries that rule.
+    await tester.tap(
+      find.byKey(const ValueKey<String>('rule-enabled-rule-new')),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey<String>('rule-save-rule-new')));
+    await tester.pumpAndSettle();
+
+    expect(repository.lastUpdate?['ruleId'], 'rule-new');
+    expect(repository.lastUpdate?['enabled'], isTrue);
+  });
+
+  testWidgets('with nothing unlisted there is no Other heading', (
+    WidgetTester tester,
+  ) async {
+    await _pump(
+      tester,
+      _FakeRepository(<NotificationRule>[_rule(id: 'rule-known')]),
+    );
+
+    expect(
+      find.byKey(const ValueKey<String>('rules-other-heading')),
       findsNothing,
     );
     expect(find.text('Other'), findsNothing);

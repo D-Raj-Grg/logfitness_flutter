@@ -52,6 +52,11 @@ Phase 0 items live in the `logfitness_saas` repo. They are listed here because t
 
 ## Phase 3 — Member app
 
+> **Removed 2026-12-10 (owner decision).** Gym Tross is staff-only; members use the
+> separate LOG Fitness app (`../logfitness_membership_flutter`). Everything below was
+> built here and then deleted in 2.0 parity Task 6.1 — see "2.0 parity" further down.
+> Kept as history.
+
 Untouched. `lib/features/member/member_shell.dart` is a `TODO(phase-3)` and
 nothing in `lib/` calls `mint_qr_token`, `book_class_session` or reads
 `class_sessions`; `firebase_messaging` is in `pubspec.yaml` with zero
@@ -201,6 +206,19 @@ Two decisions taken while scoping it:
       is gone — the floor and the cadence stopped being the same question when
       the receipt gained a floor and no cadence, so it is `hasMinAmount` and
       `hasRepeat` now, mirroring the console's own split.
+
+### Fees catalogue (2026-10-27)
+
+Mirrors `logfitness_saas`' fees catalogue (see its TASKS.md). Supersedes the fixed card-fee fields of 2026-10-26.
+
+- [x] `Fee` model, `FeesRepository` (read for every seller, write for the owner), `FeeChargeRule`, `validateFee`, `feeSetupProvider` / `feeCatalogueProvider`.
+- [x] Settings, Fees: list, add, edit, activate/deactivate; owner only (`StaffCapability.manageFees`). Plan chips plus an "All plans" switch.
+- [x] `saleFees` / `feeQuote` mirror `sale_fees()`; renew and register screens quote from the catalogue when the org's switch is on and from the plan's joining fee when it is off. Summary lines show each fee and, on a renewal, each once-fee taken back off.
+- [x] Invoice lines and savings banner read the sale's recorded `membership_fees`, with the legacy signup columns as fallback for older sales.
+- [x] Plan form shows the plan's fees read-only once the catalogue is on; the legacy joining fee input stays while it is off.
+- [x] 2.0 parity Task 1.1: merged into the 2.0 line; `Fee` is freezed + json_serializable (`Fee.fromRow` kept as an alias of `fromJson`); `saleFees` is pinned to the backend's `sale_fees()` by the cases of `supabase/tests/fees.sql`.
+- [x] ~~Bump version, build, TestFlight.~~ Superseded 2026-12-10: no 1.6 release; the fees catalogue ships inside the single 2.0.0 release (Task 7.1). That build must still be on every LOG Fitness staff device before the cutover in `logfitness_saas/TASKS.md`.
+- [x] A sale never quotes from a guess: the renew screen shows no form, and the register screen no plan picker (and a disabled submit), until `feeSetupProvider` has a value; a failed read shows the failure with a retry. `projectRenewal` takes `feeSetup` as a required argument.
 
 ### Discovered
 
@@ -658,12 +676,21 @@ Work is on branch `feat/v2`.
       enums gain a read-only `unknown`, and every notification model field
       decodes an unrecognised value to it (`@JsonKey(unknownEnumValue: …)`), so
       the delivery log renders the row as "Other" instead of "Something went
-      wrong". `unknown.toDb()` throws; the filter sheet, template list and rule
-      list leave it out. Production already held 126 `device_sim`, 69
+      wrong". `unknown.toDb()` throws; the filter sheet and template list leave it
+      out, and a reminder rule for an unknown event is listed under "Other" with
+      its toggle, as in the console. Production already held 126 `device_sim`, 69
       `app_invite`, 1 `app_invite_android` and 1 `pin_reset` rows, so the log
       was unreadable for any owner whose gym had sent one. The three invite
       wordings join `kEditableTemplateEvents`, as in the console. PLANNING.md
       §3/§5 record the exception to "unknown fails loudly".
+- [x] **Task 6.1 — Drop the member side of Gym Tross completely** (member-app TASKS
+      "Gym Tross cleanup"). Deleted `lib/features/member/**`, the `/member` route,
+      `current_member`, the member QR mint, and the member class-booking data layer;
+      `qr_flutter` dropped from `pubspec.yaml`. A non-staff session (member claims, or no
+      staff row for the email after `link_staff_account()`) is signed out with "Gym Tross is
+      for gym staff. Members, use the LOG Fitness app." The `/link` step now calls
+      `link_staff_account()`, as the console's `/auth/link` route does. No version bump
+      (single 2.0.0 release at the end).
 - [x] **2.1 Freeze: 7-day cap, plan perk, on/off switch, resume date.** A freeze
       is booked for `min(7, the plan's free freeze days)` from the gym's today
       (`todayInOrgTimezone()`, never the device date) and sent as
@@ -682,7 +709,7 @@ Work is on branch `feat/v2`.
 
 ## Open questions
 
-- [ ] Nepali-language UI at launch, or English-only? (bites harder on the member shell)
+- [ ] Nepali-language UI at launch, or English-only? (the member shell it bit hardest on is gone; members use the LOG Fitness app)
 - [ ] Is the home branch binding for billing, or can any branch collect a renewal?
 - [x] How much staff parity belongs on mobile — is Phase 6 worth building, or does the console stay sole surface?
       Answered 2026-09-09: **full parity**, both surfaces. See "Staff parity

@@ -107,26 +107,36 @@ String paisaToRupeesField(int paisa) {
   return '$rupees.${remainder.toString().padLeft(2, '0')}';
 }
 
+/// The events the console gives a section of their own
+/// (`GROUPS` in `components/notifications/rules-form.tsx`, flattened). A rule
+/// for anything else -- an event added upstream after this build, which decodes
+/// to `unknown` -- is listed under "Other", as it is there.
+const Set<NotificationEvent> kListedRuleEvents = <NotificationEvent>{
+  NotificationEvent.renewalReminder,
+  NotificationEvent.duesReminder,
+  NotificationEvent.paymentReceived,
+  NotificationEvent.duesCleared,
+  NotificationEvent.memberWelcome,
+  NotificationEvent.membershipRenewed,
+  NotificationEvent.birthdayGreeting,
+  NotificationEvent.visitorWelcome,
+  NotificationEvent.visitorFollowUp,
+};
+
+/// One row, rebuilt from the saved row after a write rather than keeping
+/// whatever was typed: the database is what decides the row's final contents.
+Widget _ruleRow(NotificationRule rule) =>
+    _RuleRow(key: ValueKey<String>('${rule.id}-${rule.updatedAt}'), rule: rule);
+
 class RulesForm extends ConsumerWidget {
   const RulesForm({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ThemeData theme = Theme.of(context);
-    // The console lists only the reminders it has words for. A rule for an
-    // event this build cannot name would read "Other" with a checkbox and a
-    // Save button, which is an invitation to switch on something nobody can
-    // explain -- so it is dropped here, before the empty-state check as well.
-    final AsyncValue<List<NotificationRule>> rules = ref
-        .watch(notificationRulesProvider)
-        .whenData(
-          (List<NotificationRule> rows) => rows
-              .where(
-                (NotificationRule rule) =>
-                    rule.event != NotificationEvent.unknown,
-              )
-              .toList(growable: false),
-        );
+    final AsyncValue<List<NotificationRule>> rules = ref.watch(
+      notificationRulesProvider,
+    );
 
     return Card(
       child: Padding(
@@ -150,18 +160,36 @@ class RulesForm extends ConsumerWidget {
               onRetry: () => ref.invalidate(notificationRulesProvider),
               isEmpty: (List<NotificationRule> rows) => rows.isEmpty,
               emptyMessage: 'No reminders are set up for this gym yet.',
-              data: (List<NotificationRule> rows) => Column(
-                children: <Widget>[
+              data: (List<NotificationRule> rows) {
+                // Same split as the console (`rules-form.tsx`): the reminders
+                // it has a section for, then everything else -- including a
+                // rule for an event this build cannot name -- under "Other".
+                // Hiding the second group would leave a rule the console shows
+                // and can switch on invisible here.
+                final List<NotificationRule> listed = <NotificationRule>[
                   for (final NotificationRule rule in rows)
-                    _RuleRow(
-                      // Rebuilt from the saved row after a write, rather than
-                      // keeping whatever was typed: the database is what
-                      // decides the row's final contents.
-                      key: ValueKey<String>('${rule.id}-${rule.updatedAt}'),
-                      rule: rule,
-                    ),
-                ],
-              ),
+                    if (kListedRuleEvents.contains(rule.event)) rule,
+                ];
+                final List<NotificationRule> other = <NotificationRule>[
+                  for (final NotificationRule rule in rows)
+                    if (!kListedRuleEvents.contains(rule.event)) rule,
+                ];
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    for (final NotificationRule rule in listed) _ruleRow(rule),
+                    if (other.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: Brand.spaceSm),
+                      Text(
+                        'Other',
+                        key: const ValueKey<String>('rules-other-heading'),
+                        style: theme.textTheme.titleSmall,
+                      ),
+                      for (final NotificationRule rule in other) _ruleRow(rule),
+                    ],
+                  ],
+                );
+              },
             ),
           ],
         ),
