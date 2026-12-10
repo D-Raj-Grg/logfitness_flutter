@@ -504,6 +504,16 @@ Shipped by sub-projects C, D and E; ticked 2026-09-11 against the code.
       in `_submit` (`_saleGap`), independently of what happens to be on screen. Anything else
       that relies on a validator in a long scrolling form has the same hole.
 
+- [ ] **2026-12-10** The shared empty and failure states overflow a short phone, and the
+      Members screen shows them. At 320 px wide the empty state's `Column`
+      (`async_value_view.dart:56`) overflows by 82 px on a 568 px-tall screen, 10 px at 640 px,
+      and 122 px at 1.6x text on 720 px; the failure card's `Column` (`failure_view.dart:109`)
+      overflows by 18 px at 568 px. Both are non-scrolling `Column`s inside a bounded body.
+      Found while testing the side menu (Task 2.0) at 320 px; the shell tests use a 320x720
+      surface to avoid it. Fix by letting those states scroll (a `LayoutBuilder` +
+      `SingleChildScrollView`, centred), then check every other `AsyncValueView` screen at
+      320x568.
+
 ## Discovered — audit fixes (2026-09-05)
 
 - [x] **2026-09-05** Adversarial audit of Phases 0–2 found six real defects; all fixed and covered by tests. In this repo: `/set-password` was exempt from the redirect guard unconditionally (a linked member was stranded there forever, and nothing ever navigated *to* it, so an invited member could be linked without ever setting a password); an error out of `principalProvider` — an unrecognised `staff_role` throws by design — rendered a blank splash with no way out; `PendingRefresh` routed into a shell whose stale token would have made every RLS-scoped read come back empty, with no refresh actually triggered; and `AppClaims` read a malformed claim set as "not linked yet", hiding a backend regression behind a friendly screen.
@@ -681,10 +691,10 @@ Work is on branch `feat/v2`.
       (`int? Function(WidgetRef)`) puts a count on the destination's icon in the menu and the
       bar. `activeStaffDestinationProvider` / `isStaffDestinationActive`
       (`active_staff_destination.dart`) say which destination is on screen, for polling screens
-      to gate their 45 s timers on. Branch switcher and Sign out moved out of the app bar.
-      Pre-existing, not fixed here: at 320 px wide the Members empty/error state
-      (`async_value_view.dart`, `failure_view.dart` columns) overflows its body below about
-      700 px tall.
+      to gate their 45 s timers on. Branch switcher and Sign out moved out of the app bar; the
+      app bar's subtitle now names the branch scope ("All my branches", a branch name) when
+      there is more than one branch to choose from, followed by the role. The menu button
+      carries a dot when a destination the bar is not showing has a count.
 - [x] **Task 6.1 — Drop the member side of Gym Tross completely** (member-app TASKS
       "Gym Tross cleanup"). Deleted `lib/features/member/**`, the `/member` route,
       `current_member`, the member QR mint, and the member class-booking data layer;
