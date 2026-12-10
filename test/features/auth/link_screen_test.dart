@@ -7,9 +7,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:logfitness_flutter/app/router.dart';
 import 'package:logfitness_flutter/data/auth/auth_repository.dart';
-import 'package:logfitness_flutter/data/auth/current_member.dart';
 import 'package:logfitness_flutter/data/auth/current_staff.dart';
 import 'package:logfitness_flutter/features/auth/link_screen.dart';
+import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class _FakeAuthRepository implements AuthRepository {
@@ -24,12 +24,12 @@ class _FakeAuthRepository implements AuthRepository {
   int linkCallCount = 0;
 
   @override
-  Future<String> linkMemberAccount() async {
+  Future<String> linkStaffAccount() async {
     linkCallCount++;
     if (failure != null) {
       throw LinkException(failure!);
     }
-    return 'member-1';
+    return 'staff-1';
   }
 
   @override
@@ -38,14 +38,14 @@ class _FakeAuthRepository implements AuthRepository {
     required String password,
   }) async => AuthResponse();
 
+  int signOutCallCount = 0;
+
   @override
-  Future<void> signOut() async {}
+  Future<void> signOut() async => signOutCallCount++;
 
   @override
   Future<Session?> refreshSession() async => null;
 
-  @override
-  Future<CurrentMember?> currentMember() async => null;
 
   @override
   Future<CurrentStaff?> currentStaff() async => null;
@@ -66,13 +66,19 @@ Widget _app(AuthRepository repository) {
   );
 
   return ProviderScope(
-    overrides: [authRepositoryProvider.overrideWithValue(repository)],
+    overrides: [
+      authRepositoryProvider.overrideWithValue(repository),
+      // noInvitation signs out and invalidates these; keep them off the real
+      // (uninitialised) Supabase client.
+      sessionProvider.overrideWithValue(null),
+      claimsProvider.overrideWithValue(null),
+    ],
     child: MaterialApp.router(routerConfig: router),
   );
 }
 
 void main() {
-  testWidgets('noInvitation tells the member to check the front desk', (
+  testWidgets('noInvitation signs out and goes back to login', (
     tester,
   ) async {
     final repository = _FakeAuthRepository()..failure = LinkFailure.noInvitation;
@@ -80,11 +86,12 @@ void main() {
     await tester.pumpWidget(_app(repository));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('front desk'), findsOneWidget);
+    expect(repository.signOutCallCount, 1);
+    expect(find.text('Login'), findsOneWidget);
   });
 
   testWidgets(
-    'ambiguousInvitation tells the member staff must resolve it',
+    'ambiguousInvitation asks the gym owner to resolve it',
     (tester) async {
       final repository = _FakeAuthRepository()
         ..failure = LinkFailure.ambiguousInvitation;
@@ -92,7 +99,10 @@ void main() {
       await tester.pumpWidget(_app(repository));
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('invited at two gyms'), findsOneWidget);
+      expect(
+        find.textContaining('invited at more than one gym'),
+        findsOneWidget,
+      );
     },
   );
 
@@ -123,7 +133,7 @@ void main() {
   testWidgets('the screen never retries more than once on its own', (
     tester,
   ) async {
-    final repository = _FakeAuthRepository()..failure = LinkFailure.noInvitation;
+    final repository = _FakeAuthRepository()..failure = LinkFailure.unknown;
 
     await tester.pumpWidget(_app(repository));
     await tester.pumpAndSettle();

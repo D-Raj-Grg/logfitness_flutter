@@ -10,6 +10,14 @@
 Product context lives in `../logfitness_saas/docs/PRD.md`. The backend contract lives in
 `../logfitness_saas/PLANNING.md`. Read them when scope, schema, or priority is in question.
 
+## Staff-only (owner, 2026-12-10)
+
+Gym Tross is for **gym staff only** — owner, manager, front desk, trainer. Members use the
+separate LOG Fitness app (`../logfitness_membership_flutter`). There is no member shell,
+no `/member` route, and no member-only data code here. A signed-in non-staff account is
+signed out with "Gym Tross is for gym staff. Members, use the LOG Fitness app." Do not add
+member-facing screens to this app.
+
 ## Hard rules
 
 - **The database is not ours.** Schema changes belong in `logfitness_saas`, applied through Supabase MCP `apply_migration`. This repo never writes a migration. If the app needs a column, a policy, or an RPC, add the task to `../logfitness_saas/TASKS.md` first and build against it once it lands.

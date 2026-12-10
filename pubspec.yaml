@@ -52,7 +52,6 @@ dependencies:
   # tree as a transitive dependency of supabase_flutter; declared here because
   # this app imports it directly.
   url_launcher: ^6.3.1
-  qr_flutter: ^4.1.0
   # Invoice and receipt PDFs: build, print or share (Phase 4 of the Settings port).
   pdf: ^3.11.3
   printing: ^5.14.2

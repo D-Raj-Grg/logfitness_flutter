@@ -16,7 +16,7 @@ import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 /// password).
 const setPasswordPath = '/set-password';
 
-/// Where an invited member lands after opening the "set your password"
+/// Where a staff member lands after opening the "set your password"
 /// email. By the time this screen builds, supabase_flutter has already
 /// exchanged the link for a session (see `auth_deep_links.dart`) -- this
 /// screen's job is just to confirm the account, collect a new password
@@ -79,7 +79,7 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
           .updatePassword(_passwordController.text);
 
       // The account now has a password; hand off to the link step so the
-      // account gets connected to its membership/staff row and claims
+      // account gets connected to its staff row and claims
       // refresh. Any outcome (linked, not linked, or an unexpected error)
       // is rendered by whatever screen the router sends the session to
       // next -- this screen does not duplicate that logic.
@@ -88,7 +88,7 @@ class _SetPasswordScreenState extends ConsumerState<SetPasswordScreen> {
       // Navigate explicitly rather than trusting the redirect: when linking
       // does not find an invitation the principal stays `notLinked`, and the
       // guard leaves this route alone in that state -- which would strand the
-      // member here with a password set and nowhere to go. /link renders the
+      // user here with a password set and nowhere to go. /link renders the
       // outcome, whichever way it went.
       if (mounted) {
         context.go(linkPath);

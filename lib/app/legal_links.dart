@@ -29,7 +29,7 @@ const String supportUrl = '$legalBaseUrl/support.html';
 ///
 /// Apple has required a way to initiate deletion *from inside the app* since
 /// 2022 for anything that creates an account, and Play asks for this URL in
-/// the Data safety form. Staff and member accounts here are created by the
+/// the Data safety form. Staff accounts here are created by the
 /// gym, not self-signup, so the path is a request rather than a button that
 /// destroys rows -- the page says who to ask and what happens.
 const String deleteAccountUrl = '$legalBaseUrl/delete-account.html';

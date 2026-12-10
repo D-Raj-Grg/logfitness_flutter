@@ -9,16 +9,16 @@ import 'package:logfitness_flutter/data/auth/auth_repository.dart';
 import 'package:logfitness_flutter/features/auth/auth_controller.dart';
 import 'package:logfitness_flutter/features/auth/auth_error_text.dart';
 
-/// Shown when a session is authenticated but carries no claims yet -- the
-/// principal row (member or staff) has not been linked to this auth user.
-/// A normal, stable state (PLANNING.md §5), not an error.
+/// Shown when a session is authenticated but carries no claims and has no
+/// linked staff row yet. Tries [AuthController.linkPrincipal] (which calls
+/// `link_staff_account()`, as the console's `/auth/link` route does) exactly
+/// once automatically, on first open -- an invited colleague should not have
+/// to tap anything.
 ///
-/// Tries [AuthController.linkPrincipal] exactly once automatically, on
-/// first open -- an invited member who already has a pending invitation
-/// should not have to tap anything. After that one attempt, it waits: it
-/// never loops on its own, because [LinkFailure.noInvitation] and
-/// [LinkFailure.ambiguousInvitation] are states that a second automatic
-/// attempt cannot fix, and hammering the RPC would only look broken.
+/// When there is no staff row for this email the account is not staff: the
+/// controller signs it out and the router takes it to login, which says
+/// [kStaffOnlyMessage]. After that one attempt the screen never loops on its
+/// own, because a second automatic attempt cannot fix any outcome it shows.
 class LinkScreen extends ConsumerStatefulWidget {
   const LinkScreen({super.key});
 
@@ -58,6 +58,9 @@ class _LinkScreenState extends ConsumerState<LinkScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(authControllerProvider);
 
+    const title = "You're signed in, but this account isn't connected to "
+        'a gym yet.';
+
     Widget body;
     if (state.hasError) {
       body = _Message(
@@ -69,8 +72,7 @@ class _LinkScreenState extends ConsumerState<LinkScreen> {
       final outcome = state.value;
       if (outcome == null || state.isLoading) {
         body = const _Message(
-          title: "You're signed in, but this account isn't connected to a "
-              'membership yet.',
+          title: title,
           detail: 'Checking your invitation...',
           loading: true,
         );
@@ -78,41 +80,31 @@ class _LinkScreenState extends ConsumerState<LinkScreen> {
         switch (outcome) {
           case LinkOutcomeLinked():
             body = const _Message(
-              title: "You're signed in, but this account isn't connected "
-                  'to a membership yet.',
+              title: title,
               detail: "You're connected. Taking you in...",
               loading: true,
             );
           case LinkOutcomeNotLinked(:final reason):
             body = switch (reason) {
-              LinkFailure.noInvitation => _Message(
-                title: "You're signed in, but this account isn't connected "
-                    'to a membership yet.',
-                detail: 'Check with the gym\'s front desk -- they may not '
-                    'have set up your invitation yet.',
-                onRetry: _retry,
-              ),
-              LinkFailure.ambiguousInvitation => _Message(
-                title: "You're signed in, but this account isn't connected "
-                    'to a membership yet.',
-                detail: 'The same email is invited at two gyms. Staff at '
-                    'the front desk need to fix this before you can '
-                    'continue.',
-                onRetry: _retry,
-              ),
+              // The controller has already signed this account out; the
+              // router moves to login, which explains why.
+              LinkFailure.noInvitation ||
               LinkFailure.notAuthenticated => () {
                   _backToLogin();
                   return const _Message(
-                    title: "You're signed in, but this account isn't "
-                        'connected to a membership yet.',
-                    detail: "You're no longer signed in. Taking you back "
-                        'to login...',
+                    title: title,
+                    detail: 'Taking you back to sign in...',
                     loading: true,
                   );
                 }(),
+              LinkFailure.ambiguousInvitation => _Message(
+                title: title,
+                detail: 'This email is invited at more than one gym. Ask '
+                    'the gym owner to fix this before you can continue.',
+                onRetry: _retry,
+              ),
               LinkFailure.unknown => _Message(
-                title: "You're signed in, but this account isn't connected "
-                    'to a membership yet.',
+                title: title,
                 detail: kGenericAuthErrorMessage,
                 onRetry: _retry,
               ),

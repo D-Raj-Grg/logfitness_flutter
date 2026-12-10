@@ -3,15 +3,20 @@
 // between login_screen.dart and set_password_screen.dart.
 //
 // Supabase's own [AuthException.message] is written for a developer reading
-// logs, not a gym member -- these screens never show it directly. Every
+// logs, not a gym's staff -- these screens never show it directly. Every
 // branch below is a plain-English sentence a first-time, non-technical user
 // can act on.
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+/// Shown on the login screen after a signed-in account turns out not to be
+/// staff. Gym Tross is staff-only; members have their own app.
+const kStaffOnlyMessage =
+    'Gym Tross is for gym staff. Members, use the LOG Fitness app.';
+
 /// Generic fallback shown for anything not specifically mapped below --
 /// deliberately vague because the underlying cause (network blip, a
 /// Supabase outage, an error code this app does not yet recognise) is not
-/// something the member can do anything about beyond trying again.
+/// something the user can do anything about beyond trying again.
 const kGenericAuthErrorMessage = 'Something went wrong. Please try again.';
 
 /// Maps an error thrown by `signInWithPassword` to the message shown on
@@ -21,7 +26,7 @@ const kGenericAuthErrorMessage = 'Something went wrong. Please try again.';
 /// | --- | --- |
 /// | `invalid_credentials` | "Wrong email or password." |
 /// | `email_not_confirmed` | "Please confirm your email before signing in." |
-/// | `user_banned` | "This account has been disabled. Ask the front desk for help." |
+/// | `user_banned` | "This account has been disabled. Ask the gym owner for help." |
 /// | `over_request_rate_limit` / `over_email_send_rate_limit` | "Too many attempts. Please wait a few minutes and try again." |
 /// | anything else (including non-auth errors, e.g. network failures) | [kGenericAuthErrorMessage] |
 String mapSignInErrorMessage(Object error) {
@@ -32,7 +37,7 @@ String mapSignInErrorMessage(Object error) {
       case 'email_not_confirmed':
         return 'Please confirm your email before signing in.';
       case 'user_banned':
-        return 'This account has been disabled. Ask the front desk for help.';
+        return 'This account has been disabled. Ask the gym owner for help.';
       case 'over_request_rate_limit':
       case 'over_email_send_rate_limit':
         return 'Too many attempts. Please wait a few minutes and try again.';

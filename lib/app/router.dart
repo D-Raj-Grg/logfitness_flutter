@@ -8,14 +8,12 @@ import 'package:logfitness_flutter/features/auth/link_screen.dart';
 import 'package:logfitness_flutter/features/auth/login_screen.dart';
 import 'package:logfitness_flutter/features/auth/set_password_screen.dart';
 import 'package:logfitness_flutter/features/auth/splash_screen.dart';
-import 'package:logfitness_flutter/features/member/member_shell.dart';
 import 'package:logfitness_flutter/features/staff/staff_shell.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 
 const splashPath = '/splash';
 const loginPath = '/login';
 const linkPath = '/link';
-const memberPath = '/member';
 const staffPath = '/staff';
 const setPasswordPath = '/set-password';
 
@@ -58,10 +56,6 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         path: setPasswordPath,
         builder: (context, state) => const SetPasswordScreen(),
       ),
-      GoRoute(
-        path: memberPath,
-        builder: (context, state) => const MemberShell(),
-      ),
       // One route for the whole staff surface. [StaffShell] owns its own
       // destinations rather than each being a nested route, because this
       // redirect is the single navigation authority and it lands every staff
@@ -76,7 +70,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
 
   // supabase_flutter exchanges an emailed invite or recovery link for a
   // session on its own, and then says so through this event. Without acting on
-  // it the invited member would be linked and dropped into a shell having
+  // it the invited colleague would be linked and dropped into a shell having
   // never set a password -- and so could never sign in by email again. This is
   // the one navigation decided outside `_redirect`, because it is a response
   // to an event rather than to a state.
@@ -105,9 +99,7 @@ String? _redirect(Ref ref, GoRouterState state) {
     final finished = principalAsync.hasValue
         ? switch (principalAsync.requireValue) {
             PrincipalStaff() ||
-            PrincipalMember() ||
             PrincipalStaffPendingRefresh() ||
-            PrincipalMemberPendingRefresh() ||
             // No session at all: the link expired or was already used, and
             // there is nothing to set a password on.
             PrincipalSignedOut() => true,
@@ -137,19 +129,17 @@ String? _redirect(Ref ref, GoRouterState state) {
   return switch (principal) {
     PrincipalSignedOut() => currentPath == loginPath ? null : loginPath,
 
-    // Role gating here is UX only — it picks which shell renders. The
-    // database, via RLS, is what actually decides what the session can
-    // read or write (PLANNING.md §3/§6).
+    // Gym Tross is staff-only, so there is one shell. A member session never
+    // gets here: `principalProvider` signs it out and resolves it to
+    // signedOut. The database, via RLS, is what actually decides what the
+    // session can read or write (PLANNING.md §3/§6).
     PrincipalStaff() => currentPath == staffPath ? null : staffPath,
-    PrincipalMember() => currentPath == memberPath ? null : memberPath,
 
-    // The principal row exists but the token predates it — the matching
-    // shell renders while a refresh happens, exactly as the web console
-    // does. This must NOT land on /link: the account is linked.
+    // The staff row exists but the token predates it — the shell renders
+    // while a refresh happens, exactly as the web console does. This must
+    // NOT land on /link: the account is linked.
     PrincipalStaffPendingRefresh() =>
       currentPath == staffPath ? null : staffPath,
-    PrincipalMemberPendingRefresh() =>
-      currentPath == memberPath ? null : memberPath,
 
     PrincipalNotLinked() => currentPath == linkPath ? null : linkPath,
   };

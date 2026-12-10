@@ -17,7 +17,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/app/theme.dart';
 import 'package:logfitness_flutter/data/auth/auth_repository.dart';
-import 'package:logfitness_flutter/data/auth/current_member.dart';
 import 'package:logfitness_flutter/data/auth/current_staff.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/auth/auth_controller.dart';
@@ -34,8 +33,6 @@ class _FakeAuthRepository implements AuthRepository {
   @override
   Future<CurrentStaff?> currentStaff() async => null;
 
-  @override
-  Future<CurrentMember?> currentMember() async => null;
 
   @override
   Future<void> signOut() async {}
@@ -50,7 +47,7 @@ class _FakeAuthRepository implements AuthRepository {
   Future<Session?> refreshSession() => throw UnimplementedError();
 
   @override
-  Future<String> linkMemberAccount() => throw UnimplementedError();
+  Future<String> linkStaffAccount() => throw UnimplementedError();
 
   @override
   Future<void> sendPasswordReset(String email) => throw UnimplementedError();

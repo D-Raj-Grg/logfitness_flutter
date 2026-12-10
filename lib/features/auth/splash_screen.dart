@@ -69,7 +69,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                 ),
                 child: Text(
                   'We could not work out which account this is. '
-                  'Sign in again, and tell the front desk if it keeps '
+                  'Sign in again, and tell the gym owner if it keeps '
                   'happening.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyMedium,

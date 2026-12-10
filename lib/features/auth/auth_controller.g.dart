@@ -8,6 +8,72 @@ part of 'auth_controller.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
+/// Shown on the login screen after a non-staff account is signed out.
+/// Lives outside [principalProvider] because signing out rebuilds that
+/// provider, and the sentence has to outlive the session it explains.
+
+@ProviderFor(SignInNotice)
+final signInNoticeProvider = SignInNoticeProvider._();
+
+/// Shown on the login screen after a non-staff account is signed out.
+/// Lives outside [principalProvider] because signing out rebuilds that
+/// provider, and the sentence has to outlive the session it explains.
+final class SignInNoticeProvider
+    extends $NotifierProvider<SignInNotice, String?> {
+  /// Shown on the login screen after a non-staff account is signed out.
+  /// Lives outside [principalProvider] because signing out rebuilds that
+  /// provider, and the sentence has to outlive the session it explains.
+  SignInNoticeProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'signInNoticeProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$signInNoticeHash();
+
+  @$internal
+  @override
+  SignInNotice create() => SignInNotice();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(String? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<String?>(value),
+    );
+  }
+}
+
+String _$signInNoticeHash() => r'b954685df3ca20b9f6102bf5ed2faaacd48d8511';
+
+/// Shown on the login screen after a non-staff account is signed out.
+/// Lives outside [principalProvider] because signing out rebuilds that
+/// provider, and the sentence has to outlive the session it explains.
+
+abstract class _$SignInNotice extends $Notifier<String?> {
+  String? build();
+  @$mustCallSuper
+  @override
+  void runBuild() {
+    final ref = this.ref as $Ref<String?, String?>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<String?, String?>,
+              String?,
+              Object?,
+              Object?
+            >;
+    element.handleCreate(ref, build);
+  }
+}
+
 /// Resolves [Principal] for the current session. The router and every
 /// screen that needs to know "who is this" read this provider rather than
 /// re-deriving it.
@@ -55,7 +121,7 @@ final class PrincipalProvider
   }
 }
 
-String _$principalHash() => r'815f5fc09c41f50a202a6c7de57e37f922b3911b';
+String _$principalHash() => r'766908907164c194253d9199ed60dadf642736f6';
 
 /// Sign-in, sign-out, and account-linking, as one `AsyncValue<LinkOutcome?>`
 /// state: `null` before anything has been attempted, `loading` mid-call,
@@ -94,7 +160,7 @@ final class AuthControllerProvider
   AuthController create() => AuthController();
 }
 
-String _$authControllerHash() => r'31971fde2bd43b2bb609d5b7672bb2ae10272f99';
+String _$authControllerHash() => r'62716f89c3cd0d145fbec2ec2bc69cd1fbf9f623';
 
 /// Sign-in, sign-out, and account-linking, as one `AsyncValue<LinkOutcome?>`
 /// state: `null` before anything has been attempted, `loading` mid-call,
