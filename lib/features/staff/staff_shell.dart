@@ -55,6 +55,7 @@ import 'package:logfitness_flutter/features/common/motion.dart';
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/branch_switcher.dart';
+import 'package:logfitness_flutter/features/staff/staff_add_actions.dart';
 import 'package:logfitness_flutter/features/staff/staff_badge_refresh.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/staff/staff_destinations.dart';
@@ -64,6 +65,9 @@ import 'package:logfitness_flutter/features/staff/staff_identity.dart';
 import 'package:logfitness_flutter/features/staff/staff_placeholder_screen.dart';
 
 const Key staffNavigationBarKey = Key('staff-navigation-bar');
+const Key staffAddButtonKey = Key('staff-add-button');
+const Key staffAddMemberKey = Key('staff-add-member');
+const Key staffAddVisitorKey = Key('staff-add-visitor');
 
 /// Taller than [kToolbarHeight], which crowds a title over a subtitle.
 const double _toolbarHeight = 72;
@@ -75,6 +79,9 @@ const double _barButtonInset = Brand.spaceXs;
 
 /// The destinations offered as buttons on the right of the app bar, in order.
 const List<String> _appBarActionIds = <String>['requests', 'check-in'];
+
+/// Between the "+" button's 48 px tap target and its 40 px circle.
+const double _addCircleInset = 4;
 
 /// Key for the app bar button that opens destination [id].
 Key staffAppBarActionKey(String id) => Key('staff-appbar-$id');
@@ -262,7 +269,8 @@ class StaffShell extends ConsumerWidget {
 }
 
 /// Chrome shared by every destination: the menu button, which screen this is,
-/// whose gym or branch it is showing, and the buttons for [_appBarActionIds].
+/// whose gym or branch it is showing, the buttons for [_appBarActionIds] and
+/// the "+" ([_AddButton]).
 ///
 /// The branch switcher and Sign out are in the menu ([StaffDrawer]), not here:
 /// a switcher and a sign-out icon on the right left the title no room at
@@ -316,6 +324,13 @@ class _StaffAppBar extends ConsumerWidget implements PreferredSizeWidget {
       subtitle = ' ';
     }
 
+    final Set<StaffCapability> capabilities = ref.watch(
+      staffCapabilitiesProvider,
+    );
+    final bool addMember = canAddMember(capabilities);
+    final bool addVisitor = canAddVisitor(capabilities);
+    final bool showAdd = addMember || addVisitor;
+
     const Widget menuIcon = Icon(Icons.menu);
     return AppBar(
       toolbarHeight: _toolbarHeight,
@@ -337,7 +352,11 @@ class _StaffAppBar extends ConsumerWidget implements PreferredSizeWidget {
         ),
       ),
       titleSpacing: Brand.spaceSm,
-      actionsPadding: const EdgeInsets.only(right: _barButtonInset),
+      // The "+" is a filled circle, so it is its edge, not its glyph, that
+      // sits on the gutter.
+      actionsPadding: EdgeInsets.only(
+        right: showAdd ? Brand.spaceMd - _addCircleInset : _barButtonInset,
+      ),
       actions: <Widget>[
         for (final StaffDestination destination in actions)
           IconButton(
@@ -346,6 +365,7 @@ class _StaffAppBar extends ConsumerWidget implements PreferredSizeWidget {
             tooltip: destination.label,
             onPressed: () => onSelected?.call(destination),
           ),
+        if (showAdd) _AddButton(member: addMember, visitor: addVisitor),
       ],
       title: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -371,6 +391,72 @@ class _StaffAppBar extends ConsumerWidget implements PreferredSizeWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// The bar's primary action: a menu of what can be added, or -- for a role
+/// that may add only one of the two -- that one, straight away.
+class _AddButton extends StatelessWidget {
+  const _AddButton({required this.member, required this.visitor});
+
+  final bool member;
+  final bool visitor;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final ButtonStyle style = IconButton.styleFrom(
+      backgroundColor: scheme.primaryContainer,
+      foregroundColor: scheme.onPrimaryContainer,
+      minimumSize: const Size.square(kMinInteractiveDimension - 8),
+      tapTargetSize: MaterialTapTargetSize.padded,
+    );
+    const Widget icon = Icon(Icons.add);
+
+    if (!member || !visitor) {
+      return IconButton(
+        key: staffAddButtonKey,
+        icon: icon,
+        tooltip: 'Add',
+        style: style,
+        onPressed: () => unawaited(
+          member ? openRegisterMember(context) : openLogVisitor(context),
+        ),
+      );
+    }
+    // The same menu as the lists' filter button, hung under the bar.
+    return PopupMenuButton<Future<void> Function(BuildContext)>(
+      key: staffAddButtonKey,
+      icon: icon,
+      tooltip: 'Add',
+      style: style,
+      position: PopupMenuPosition.under,
+      onSelected: (Future<void> Function(BuildContext) open) {
+        unawaited(HapticFeedback.selectionClick());
+        unawaited(open(context));
+      },
+      itemBuilder: (_) =>
+          const <PopupMenuEntry<Future<void> Function(BuildContext)>>[
+            PopupMenuItem<Future<void> Function(BuildContext)>(
+              key: staffAddMemberKey,
+              value: openRegisterMember,
+              child: ListTile(
+                leading: Icon(Icons.person_add_alt),
+                title: Text('Register member'),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+            PopupMenuItem<Future<void> Function(BuildContext)>(
+              key: staffAddVisitorKey,
+              value: openLogVisitor,
+              child: ListTile(
+                leading: Icon(Icons.meeting_room_outlined),
+                title: Text('Log walk-in'),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+          ],
     );
   }
 }

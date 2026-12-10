@@ -43,10 +43,10 @@ import 'package:logfitness_flutter/features/members/app_invite_sheet.dart';
 import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/members/member_labels.dart';
 import 'package:logfitness_flutter/features/members/member_list_controller.dart';
-import 'package:logfitness_flutter/features/members/register_member_screen.dart';
 import 'package:logfitness_flutter/features/notifications/member_message_sheet.dart';
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
+import 'package:logfitness_flutter/features/staff/staff_add_actions.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// The status filters, in the console's order (`STATUS_OPTIONS` in
@@ -90,7 +90,6 @@ class MemberListScreen extends ConsumerStatefulWidget {
 class _MemberListScreenState extends ConsumerState<MemberListScreen> {
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
-  final ValueNotifier<bool> _fabExtended = ValueNotifier<bool>(true);
 
   @override
   void initState() {
@@ -104,7 +103,6 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
       ..removeListener(_onScroll)
       ..dispose();
     _search.dispose();
-    _fabExtended.dispose();
     super.dispose();
   }
 
@@ -125,7 +123,6 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
   /// A new question starts at the top. The old rows stay on screen while it is
   /// answered, so the list would otherwise keep their scroll position.
   void _toTop() {
-    _fabExtended.value = true;
     if (_scroll.hasClients) {
       _scroll.jumpTo(0);
     }
@@ -146,8 +143,7 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
     final Set<StaffCapability> capabilities = ref.watch(
       staffCapabilitiesProvider,
     );
-    // The console's "Add member" (`members.edit`).
-    final bool canRegister = capabilities.contains(StaffCapability.editMembers);
+    final bool canRegister = canAddMember(capabilities);
     // The desk's real path: chase this month's dues straight off the list,
     // without opening a record it does not need to read. Same gate as the
     // profile's own action, and `member_message_target` refuses a trainer
@@ -267,7 +263,7 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
                       )
                     : canRegister
                     ? FilledButton.tonal(
-                        onPressed: () => _openRegister(context),
+                        onPressed: () => openRegisterMember(context),
                         child: const Text('Register a member'),
                       )
                     : null,
@@ -291,16 +287,13 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
                     ref,
                     state.rows,
                   );
-                  final Widget rows = ListView.separated(
+                  return ListView.separated(
                     controller: _scroll,
                     physics: const AlwaysScrollableScrollPhysics(),
-                    // Room for the last row to scroll clear of the button.
                     padding: EdgeInsets.only(
                       bottom:
                           MediaQuery.paddingOf(context).bottom +
-                          (canRegister
-                              ? kListFabClearance
-                              : kListBottomPadding),
+                          kListBottomPadding,
                     ),
                     itemCount: state.rows.length + (state.loadingMore ? 1 : 0),
                     separatorBuilder: (_, _) => const Divider(
@@ -342,22 +335,12 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
                       );
                     },
                   );
-                  return FabScrollListener(extended: _fabExtended, child: rows);
                 },
               ),
             ),
           ),
         ],
       ),
-      floatingActionButton: canRegister
-          ? CollapsingFab(
-              heroTag: 'member-register-fab',
-              icon: Icons.person_add_alt,
-              label: 'Register',
-              extended: _fabExtended,
-              onPressed: () => _openRegister(context),
-            )
-          : null,
     );
   }
 
@@ -374,18 +357,6 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
   void _refreshAppState() {
     ref.invalidate(memberAppStateProvider);
     ref.invalidate(memberAppAdoptionProvider);
-  }
-
-  Future<void> _openRegister(BuildContext context) async {
-    await Navigator.of(context).push<String>(
-      MaterialPageRoute<String>(builder: (_) => const RegisterMemberScreen()),
-    );
-    if (!mounted) {
-      return;
-    }
-    // A registration that landed is a row this list does not have yet.
-    await ref.read(memberListProvider.notifier).refresh();
-    ref.invalidate(memberStatusCountsProvider);
   }
 }
 

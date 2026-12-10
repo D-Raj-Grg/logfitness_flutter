@@ -33,9 +33,9 @@ import 'package:logfitness_flutter/features/notifications/member_message_sheet.d
 import 'package:logfitness_flutter/features/notifications/send_message_controller.dart';
 import 'package:logfitness_flutter/features/notifications/visitor_message_sheet.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
+import 'package:logfitness_flutter/features/staff/staff_add_actions.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_actions_controller.dart';
-import 'package:logfitness_flutter/features/visitors/visitor_form_screen.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_detail_screen.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_list_controller.dart';
 import 'package:logfitness_flutter/features/visitors/widgets/visitor_dial.dart';
@@ -71,7 +71,6 @@ class VisitorLogScreen extends ConsumerStatefulWidget {
 class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
-  final ValueNotifier<bool> _fabExtended = ValueNotifier<bool>(true);
 
   Timer? _poll;
 
@@ -105,7 +104,6 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
       ..removeListener(_onScroll)
       ..dispose();
     _search.dispose();
-    _fabExtended.dispose();
     super.dispose();
   }
 
@@ -150,7 +148,6 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
   Widget build(BuildContext context) {
     // A new filter starts at the top; the old rows stay while it loads.
     ref.listen(visitorFilterProvider, (_, _) {
-      _fabExtended.value = true;
       if (_scroll.hasClients) {
         _scroll.jumpTo(0);
       }
@@ -270,83 +267,71 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
                     ? 'No callbacks outstanding.'
                     : 'No walk-ins match. Log one when someone comes in.',
                 emptyAction: FilledButton.tonal(
-                  onPressed: () => _openForm(context),
+                  onPressed: () => openLogVisitor(context),
                   child: const Text('Log a walk-in'),
                 ),
-                data: (VisitorListState state) => FabScrollListener(
-                  extended: _fabExtended,
-                  child: ListView.separated(
-                    controller: _scroll,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    // Room for the last row to scroll clear of the button.
-                    padding: EdgeInsets.only(
-                      bottom:
-                          MediaQuery.paddingOf(context).bottom +
-                          kListFabClearance,
-                    ),
-                    itemCount: state.rows.length + (state.loadingMore ? 1 : 0),
-                    separatorBuilder: (_, _) => const Divider(
-                      height: 1,
-                      indent: Brand.spaceMd,
-                      endIndent: Brand.spaceMd,
-                    ),
-                    itemBuilder: (BuildContext context, int index) {
-                      if (index >= state.rows.length) {
-                        return const Padding(
-                          padding: EdgeInsets.all(Brand.spaceMd),
-                          child: Center(
-                            child: SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          ),
-                        );
-                      }
-                      final Visitor visitor = state.rows[index];
-                      return VisitorTile(
-                        visitor: visitor,
-                        onCall: (String phone) => dialPhone(context, phone),
-                        onTap: () => Navigator.of(context).push<void>(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                VisitorDetailScreen(visitorId: visitor.id),
+                data: (VisitorListState state) => ListView.separated(
+                  controller: _scroll,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: EdgeInsets.only(
+                    bottom:
+                        MediaQuery.paddingOf(context).bottom +
+                        kListBottomPadding,
+                  ),
+                  itemCount: state.rows.length + (state.loadingMore ? 1 : 0),
+                  separatorBuilder: (_, _) => const Divider(
+                    height: 1,
+                    indent: Brand.spaceMd,
+                    endIndent: Brand.spaceMd,
+                  ),
+                  itemBuilder: (BuildContext context, int index) {
+                    if (index >= state.rows.length) {
+                      return const Padding(
+                        padding: EdgeInsets.all(Brand.spaceMd),
+                        child: Center(
+                          child: SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
                           ),
                         ),
-                        hint: state.hints[visitor.id],
-                        onOpenMember: !canOpenMember
-                            ? null
-                            : (String memberId) =>
-                                  Navigator.of(context).push<void>(
-                                    MaterialPageRoute<void>(
-                                      builder: (_) => MemberDetailScreen(
-                                        memberId: memberId,
-                                      ),
-                                    ),
-                                  ),
-                        onArrived: !canWorkCallbacks
-                            ? null
-                            : () => _markArrived(visitor),
-                        arrivedBusy: busy,
-                        onRowAction: !canWorkCallbacks
-                            ? null
-                            : (VisitorRowAction action) =>
-                                  _onRowAction(context, visitor, action),
                       );
-                    },
-                  ),
+                    }
+                    final Visitor visitor = state.rows[index];
+                    return VisitorTile(
+                      visitor: visitor,
+                      onCall: (String phone) => dialPhone(context, phone),
+                      onTap: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              VisitorDetailScreen(visitorId: visitor.id),
+                        ),
+                      ),
+                      hint: state.hints[visitor.id],
+                      onOpenMember: !canOpenMember
+                          ? null
+                          : (String memberId) =>
+                                Navigator.of(context).push<void>(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        MemberDetailScreen(memberId: memberId),
+                                  ),
+                                ),
+                      onArrived: !canWorkCallbacks
+                          ? null
+                          : () => _markArrived(visitor),
+                      arrivedBusy: busy,
+                      onRowAction: !canWorkCallbacks
+                          ? null
+                          : (VisitorRowAction action) =>
+                                _onRowAction(context, visitor, action),
+                    );
+                  },
                 ),
               ),
             ),
           ),
         ],
-      ),
-      floatingActionButton: CollapsingFab(
-        heroTag: 'visitor-log-fab',
-        icon: Icons.person_add_alt,
-        label: 'Log walk-in',
-        extended: _fabExtended,
-        onPressed: () => _openForm(context),
       ),
     );
   }
@@ -421,12 +406,6 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
         // the database raises, and none of them is a crash.
         showFailureSnackBar(context, failure);
     }
-  }
-
-  Future<void> _openForm(BuildContext context) async {
-    await Navigator.of(context).push<String>(
-      MaterialPageRoute<String>(builder: (_) => const VisitorFormScreen()),
-    );
   }
 
   static bool _sameScope(List<String>? a, List<String>? b) {

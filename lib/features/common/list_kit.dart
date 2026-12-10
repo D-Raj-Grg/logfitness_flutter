@@ -1,6 +1,6 @@
 // What the daily screens share, so a gutter or an empty state is decided once:
 // the search row, the count line, row padding, the list's loading / empty /
-// failed states and the add button that gets out of the way.
+// failed states and the floating button that gets out of the way.
 //
 // Everything sits on a [Brand.spaceMd] side gutter.
 import 'package:flutter/material.dart';
@@ -247,7 +247,7 @@ class AsyncListView<T> extends StatelessWidget {
   }
 }
 
-/// Folds the add button away while the list below [child] is scrolled down,
+/// Folds the floating button away while the list below [child] is scrolled down,
 /// and brings its label back on the way up.
 class FabScrollListener extends StatelessWidget {
   const FabScrollListener({
