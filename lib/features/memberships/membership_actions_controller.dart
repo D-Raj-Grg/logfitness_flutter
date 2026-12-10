@@ -21,6 +21,7 @@
 // declares its providers the same way.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:logfitness_flutter/data/memberships/membership.dart';
 import 'package:logfitness_flutter/data/memberships/membership_rpc_results.dart';
 import 'package:logfitness_flutter/data/memberships/memberships_repository.dart';
 import 'package:logfitness_flutter/data/members/member_rpc_results.dart';
@@ -28,6 +29,8 @@ import 'package:logfitness_flutter/data/payments/payment_rpc_results.dart';
 import 'package:logfitness_flutter/data/payments/payments_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/domain/format/dates.dart';
+import 'package:logfitness_flutter/features/memberships/freeze_line.dart';
 
 /// The result of one corrective write. A screen either shows what changed or
 /// shows why it did not; there is no third case, and in particular there is
@@ -93,21 +96,53 @@ class MembershipActions extends Notifier<bool> {
 
   // --- membership status --------------------------------------------------
 
-  /// Pauses an active membership, with an optional note.
+  /// Pauses an active membership for its plan's freeze length, with an
+  /// optional note.
   ///
-  /// The RPC takes a note, not a date range: `freeze_membership` stamps
-  /// `frozen_on` from `org_today(org_id)` itself and `unfreeze_membership`
-  /// measures the elapsed days when the freeze ends. There is no end date to
-  /// collect, because the gym does not know one yet -- a screen that asked
-  /// for one would be inventing an argument the function does not take.
+  /// A freeze is booked, not open-ended: `min(7, the plan's free freeze days)`
+  /// from the gym's today, taken once per membership. The nightly sweep
+  /// unfreezes it on the resume date, so this sends `p_frozen_until` and the
+  /// desk is not left to remember an Unfreeze. The start is still stamped by
+  /// `freeze_membership` from `org_today(org_id)`.
+  ///
+  /// [today] is the gym's today and defaults to `todayInOrgTimezone()` -- never
+  /// `DateTime.now()`: at 00:30 in Kathmandu a phone on UTC is still on
+  /// yesterday, and a resume date counted from it would be a day short of what
+  /// the sheet previewed. Pass the same value the sheet showed so the date
+  /// booked is the date the desk read. The server checks it again and refuses
+  /// a date more than the plan allows ("A freeze on this plan can last at most
+  /// % days"); that sentence is returned as written.
+  ///
+  /// A plan with no freeze days is refused here with the server's own
+  /// sentence, because sending a zero-day freeze would be answered with "The
+  /// resume date must be after today", which blames the wrong thing.
   Future<MembershipActionResult<FreezeMembershipResult>> freeze(
-    String membershipId, {
+    Membership membership, {
     String? notes,
+    DateTime? today,
   }) {
+    final int days = freezeLength(membership);
+    if (days <= 0) {
+      return Future<MembershipActionResult<FreezeMembershipResult>>.value(
+        const MembershipActionFailed<FreezeMembershipResult>(
+          AppFailure(
+            FailureKind.invalid,
+            'This plan does not include freezing',
+          ),
+        ),
+      );
+    }
+    final String? note = notes == null || notes.trim().isEmpty
+        ? null
+        : notes.trim();
+    final DateTime resumes = freezeResumeDate(
+      today: today ?? todayInOrgTimezone(),
+      days: days,
+    );
     return _run(
       () => ref
           .read(membershipsRepositoryProvider)
-          .freezeMembership(membershipId, notes: notes),
+          .freezeMembership(membership.id, notes: note, frozenUntil: resumes),
     );
   }
 

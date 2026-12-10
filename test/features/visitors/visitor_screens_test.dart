@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/visitors/visitor.dart';
+import 'package:logfitness_flutter/data/visitors/visitor_booking.dart';
 import 'package:logfitness_flutter/data/visitors/visitors_repository.dart';
 import 'package:logfitness_flutter/data/plans/membership_plan.dart';
 import 'package:logfitness_flutter/data/plans/plans_repository.dart';
@@ -105,6 +106,20 @@ class _FakeVisitorsRepository implements VisitorsRepository {
 
   @override
   Future<void> convertVisitor(String visitorId, String memberId) async {}
+
+  // App bookings have their own tests (visitor_app_bookings_screens_test.dart);
+  // these keep this fake whole.
+  @override
+  Future<int> countNewAppBookings([List<String>? branchIds]) async => 0;
+
+  @override
+  Future<void> markVisitorArrived(String visitorId) async {}
+
+  @override
+  Future<Map<String, AppBookingHint>> listAppBookingHints(
+    List<Visitor> rows,
+  ) async =>
+      const <String, AppBookingHint>{};
 }
 
 AppClaims _claims({List<String> branchIds = const <String>['branch-1']}) =>

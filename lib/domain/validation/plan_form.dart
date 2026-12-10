@@ -16,11 +16,16 @@ enum PlanField {
   sessionCount,
   price,
   signupFee,
+  freezeDays,
   branchIds,
 }
 
 const int kMaxPlanNameLength = 120;
 const int kMaxPlanDescriptionLength = 500;
+
+/// The most free freeze days a plan can carry
+/// (`membership_plans_freeze_days_range`). A single freeze is still capped at 7.
+const int kMaxPlanFreezeDays = 30;
 
 /// Stops a pasted number from overflowing the integer paisa column. The
 /// console has no ceiling; this one is far above any real membership.
@@ -67,6 +72,7 @@ class PlanValues {
     required this.sessionCount,
     required this.pricePaisa,
     required this.signupFeePaisa,
+    required this.freezeDays,
     required this.branchIds,
     required this.isActive,
   });
@@ -78,6 +84,9 @@ class PlanValues {
   final int? sessionCount;
   final int pricePaisa;
   final int signupFeePaisa;
+
+  /// Free freeze days, 0 to 30. Always 0 for a session pack.
+  final int freezeDays;
   final List<String> branchIds;
   final bool isActive;
 
@@ -90,6 +99,7 @@ class PlanValues {
     'session_count': sessionCount,
     'price_paisa': pricePaisa,
     'signup_fee_paisa': signupFeePaisa,
+    'freeze_days': freezeDays,
     'branch_ids': branchIds,
     'is_active': isActive,
   };
@@ -144,6 +154,26 @@ class PlanValidation {
 
 const String _wholeNumberMessage = 'Enter a whole number greater than zero';
 
+/// Free freeze days: blank is 0, otherwise a whole number from 0 to 30.
+/// Sentences are the console's (`freezeDays` in `lib/validation/plans.ts`).
+({int value, String? error}) _freezeDaysOf(String raw) {
+  final String text = raw.trim();
+  if (text.isEmpty) {
+    return (value: 0, error: null);
+  }
+  final int? parsed = int.tryParse(text);
+  if (parsed == null) {
+    return (value: 0, error: 'Whole days only');
+  }
+  if (parsed < 0) {
+    return (value: 0, error: 'At least 0');
+  }
+  if (parsed > kMaxPlanFreezeDays) {
+    return (value: 0, error: 'At most $kMaxPlanFreezeDays days');
+  }
+  return (value: parsed, error: null);
+}
+
 PlanValidation validatePlan({
   required String name,
   required String description,
@@ -152,6 +182,7 @@ PlanValidation validatePlan({
   required String sessionCount,
   required String price,
   required String signupFee,
+  required String freezeDays,
   required List<String> branchIds,
   required StaffRole role,
   required List<String> actorBranchIds,
@@ -209,6 +240,13 @@ PlanValidation validatePlan({
     }
   }
 
+  // A session pack is never frozen, so a number left in a box the form does
+  // not show for it is neither checked nor kept.
+  final ({int value, String? error}) freeze = _freezeDaysOf(freezeDays);
+  if (planType == PlanType.time && freeze.error != null) {
+    errors[PlanField.freezeDays] = freeze.error!;
+  }
+
   final List<String> branches = List<String>.unmodifiable(
     branchIds.toSet().toList(),
   );
@@ -231,6 +269,7 @@ PlanValidation validatePlan({
       sessionCount: planType == PlanType.sessionPack ? sessions.value : null,
       pricePaisa: priceResult.paisa!,
       signupFeePaisa: feeResult.paisa!,
+      freezeDays: planType == PlanType.time ? freeze.value : 0,
       branchIds: branches,
       isActive: isActive,
     ),
