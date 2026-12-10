@@ -341,6 +341,36 @@ void main() {
     );
   });
 
+  testWidgets('the renewal confirmation offers no hour either', (
+    WidgetTester tester,
+  ) async {
+    // Same trigger-driven shape as the welcome: it goes out when the sale
+    // does. The console shows "Goes out within a minute" and no time picker
+    // for `membership_renewed`; this screen used to offer an hour.
+    final _FakeRepository repository = _FakeRepository(<NotificationRule>[
+      _rule(
+        id: 'rule-renewed',
+        event: NotificationEvent.membershipRenewed,
+        offsetDays: 0,
+      ),
+    ]);
+    await _pump(tester, repository);
+
+    expect(find.text('Goes out within a minute'), findsOne);
+    expect(
+      find.byKey(const ValueKey<String>('rule-time-rule-renewed')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('rule-min-amount-rule-renewed')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('rule-repeat-rule-renewed')),
+      findsNothing,
+    );
+  });
+
   testWidgets('the welcome and the clearance take neither', (
     WidgetTester tester,
   ) async {

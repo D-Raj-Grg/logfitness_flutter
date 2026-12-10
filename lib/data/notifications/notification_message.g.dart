@@ -39,6 +39,13 @@ _NotificationMessage _$NotificationMessageFromJson(Map<String, dynamic> json) =>
       sentAt: json['sent_at'] == null
           ? null
           : DateTime.parse(json['sent_at'] as String),
+      route: json['route'] as String?,
+      deviceId: json['device_id'] as String?,
+      simAttempts: (json['sim_attempts'] as num?)?.toInt() ?? 0,
+      deliveryStatus: json['delivery_status'] as String?,
+      deliveredAt: json['delivered_at'] == null
+          ? null
+          : DateTime.parse(json['delivered_at'] as String),
       dedupeKey: json['dedupe_key'] as String,
       createdBy: json['created_by'] as String?,
       createdAt: DateTime.parse(json['created_at'] as String),
@@ -69,6 +76,11 @@ Map<String, dynamic> _$NotificationMessageToJson(
   'provider_message_id': ?instance.providerMessageId,
   'last_error': ?instance.lastError,
   'sent_at': ?instance.sentAt?.toIso8601String(),
+  'route': ?instance.route,
+  'device_id': ?instance.deviceId,
+  'sim_attempts': instance.simAttempts,
+  'delivery_status': ?instance.deliveryStatus,
+  'delivered_at': ?instance.deliveredAt?.toIso8601String(),
   'dedupe_key': instance.dedupeKey,
   'created_by': ?instance.createdBy,
   'created_at': instance.createdAt.toIso8601String(),
