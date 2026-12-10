@@ -23,10 +23,25 @@
 // for a tab they never opened, and a log-only role would issue one for a tab
 // they do not have. A listener that lives with the thing it drives cannot do
 // that, because a tab that was never built never registers one.
+//
+// IT IS ALSO WHERE THE LOG MEETS THE MEMBER SHEETS. A PIN text cannot be sent
+// again, so the log's "Send new PIN" / "Send new invite" open the member's PIN
+// sheet or the invite sheet. The console sends from the row in one press; here
+// the desk sees the sheet first, because either one replaces the member's PIN.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:logfitness_flutter/data/members/app_invite.dart';
+import 'package:logfitness_flutter/data/members/member.dart';
+import 'package:logfitness_flutter/data/members/members_repository.dart';
+import 'package:logfitness_flutter/data/notifications/notification_message.dart';
+import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/announcements/announcements_tab.dart';
+import 'package:logfitness_flutter/features/members/app_invite_sheet.dart';
+import 'package:logfitness_flutter/features/members/member_pin_sheet.dart';
+import 'package:logfitness_flutter/features/notifications/notification_actions_controller.dart';
+import 'package:logfitness_flutter/features/notifications/notification_log_controller.dart';
 import 'package:logfitness_flutter/features/notifications/notification_log_screen.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
@@ -41,6 +56,63 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
     with TickerProviderStateMixin {
   TabController? _tabs;
   int _tabCount = 0;
+
+  /// True from the tap until the sheet closes, so a slow member read cannot be
+  /// tapped into two sheets.
+  bool _sending = false;
+
+  /// The log's [SendNewPinCallback]. Null once a sheet has done the talking.
+  Future<NotificationActionResult?> _sendNewPin(
+    NotificationMessage message,
+  ) async {
+    // The console's sentence for a row with nobody to send to.
+    const NotificationActionFailed gone = NotificationActionFailed(
+      AppFailure(FailureKind.invalid, 'That message does not exist.'),
+    );
+    final String? memberId = message.memberId;
+    if (memberId == null) return gone;
+    if (_sending) return null;
+    _sending = true;
+    try {
+      if (message.pinKind == PinMessageKind.reset) {
+        final Member? member = await ref
+            .read(membersRepositoryProvider)
+            .fetchById(memberId);
+        if (!mounted) return null;
+        if (member == null) return gone;
+        await showMemberPinSheet(
+          context,
+          memberId: memberId,
+          fullName: member.fullName,
+          phone: member.phone,
+        );
+      } else {
+        // The same link and channel as the row. A custom invite goes out in
+        // the Download page wording, as the console sends it.
+        await showAppInviteSheet(
+          context,
+          memberId: memberId,
+          format: switch (message.event) {
+            NotificationEvent.appInviteIos => AppInviteFormat.ios,
+            NotificationEvent.appInviteAndroid => AppInviteFormat.android,
+            _ => AppInviteFormat.page,
+          },
+          channel: message.channel == NotificationChannel.email
+              ? AppInviteChannel.email
+              : AppInviteChannel.sms,
+        );
+      }
+      if (!mounted) return null;
+      // Whatever the sheet queued is a new row, and a new Waiting count.
+      ref.invalidate(notificationStatusCountsProvider);
+      await ref.read(notificationLogProvider.notifier).refresh();
+      return null;
+    } catch (error, stackTrace) {
+      return NotificationActionFailed(mapError(error, stackTrace));
+    } finally {
+      _sending = false;
+    }
+  }
 
   @override
   void dispose() {
@@ -61,7 +133,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen>
     );
 
     final List<(String, Widget)> tabs = <(String, Widget)>[
-      if (canSeeLog) ('Log', const NotificationLogScreen()),
+      if (canSeeLog) ('Log', NotificationLogScreen(onSendNewPin: _sendNewPin)),
       if (canAnnounce) ('Announcements', const AnnouncementsTab()),
     ];
 

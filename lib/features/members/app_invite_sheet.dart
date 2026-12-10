@@ -110,17 +110,24 @@ String _noContactWord(AppInviteChannel channel) =>
   return (headline: headline, detail: detail.toString());
 }
 
-/// Opens the invite sheet for one member.
+/// Opens the invite sheet for one member. [format] and [channel] are what it
+/// starts on: the delivery log passes the failed invite's own.
 Future<void> showAppInviteSheet(
   BuildContext context, {
   required String memberId,
+  AppInviteFormat format = AppInviteFormat.page,
+  AppInviteChannel channel = AppInviteChannel.sms,
 }) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (BuildContext sheetContext) => AppInviteSheet(memberId: memberId),
+    builder: (BuildContext sheetContext) => AppInviteSheet(
+      memberId: memberId,
+      initialFormat: format,
+      initialChannel: channel,
+    ),
   );
 }
 
@@ -137,10 +144,23 @@ Future<void> showBulkAppInviteSheet(BuildContext context) {
 
 /// The sheet's contents. Public so a test can pump it without a navigator.
 class AppInviteSheet extends ConsumerStatefulWidget {
-  const AppInviteSheet({required String this.memberId, super.key})
-    : bulk = false;
+  const AppInviteSheet({
+    required String this.memberId,
+    this.initialFormat = AppInviteFormat.page,
+    this.initialChannel = AppInviteChannel.sms,
+    super.key,
+  }) : bulk = false;
 
-  const AppInviteSheet.bulk({super.key}) : memberId = null, bulk = true;
+  const AppInviteSheet.bulk({super.key})
+    : memberId = null,
+      initialFormat = AppInviteFormat.page,
+      initialChannel = AppInviteChannel.sms,
+      bulk = true;
+
+  /// The link and channel selected when the sheet opens. Never `custom`: there
+  /// is no wording to start it from here.
+  final AppInviteFormat initialFormat;
+  final AppInviteChannel initialChannel;
 
   /// The member being invited; null for a bulk invite.
   final String? memberId;
@@ -151,8 +171,8 @@ class AppInviteSheet extends ConsumerStatefulWidget {
 }
 
 class _AppInviteSheetState extends ConsumerState<AppInviteSheet> {
-  AppInviteFormat _format = AppInviteFormat.page;
-  AppInviteChannel _channel = AppInviteChannel.sms;
+  late AppInviteFormat _format = widget.initialFormat;
+  late AppInviteChannel _channel = widget.initialChannel;
   AppInviteAudience _audience = AppInviteAudience.notOnApp;
 
   final TextEditingController _custom = TextEditingController();
