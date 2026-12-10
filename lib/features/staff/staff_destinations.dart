@@ -211,7 +211,7 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     builder: _checkInScreen,
   ),
   // What members asked for from outside the counter: renewals from the card
-  // balance page. Side menu only, by ordering -- declared after every role's
+  // balance page and new PINs from the LOG Fitness app. Side menu only, by ordering -- declared after every role's
   // first four -- because the count on its badge is what brings the desk
   // here, not a tap at thumb reach. The console's `/members/requests`.
   StaffDestination(
@@ -219,7 +219,7 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     label: 'Requests',
     icon: Icons.notifications_active_outlined,
     selectedIcon: Icons.notifications_active,
-    description: 'Renewals members asked for',
+    description: 'Renewals and PIN resets members asked for',
     requires: StaffCapability.handleMemberRequests,
     builder: _requestsScreen,
     badge: requestsBadge,

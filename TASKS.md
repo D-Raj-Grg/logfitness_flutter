@@ -713,6 +713,21 @@ Work is on branch `feat/v2`.
       custom PIN (exactly 6 digits), Remove PIN. The generated PIN lives only in an
       auto-disposing provider the sheet watches: gone when the sheet closes or the app
       goes to the background, and the state's `toString` is redacted.
+- [x] **Task 4.3 — Forgot-PIN requests.** The Requests destination now has two tabs,
+      Renewals and PIN resets (counts on the tabs). The PIN resets tab lists pending
+      `pin_reset_requests` with the member's card and phone, as the console's "App PIN
+      resets": Send new PIN by SMS (off with "No phone on the record"; the dialog stays
+      open on the RPC's refusal, e.g. "This member has no mobile number to text…" /
+      "SMS is not set up for this gym…"), Hand over at desk (the Task 4.2 PIN sheet),
+      Dismiss (`handle_pin_reset_request`). The badge is renewals + PIN resets, each
+      count failing to 0 on its own. A new PIN from the profile sheet refreshes the
+      list and badge (it closes the request in the database).
+- [ ] **Discovered (Task 4.3):** wire the Task 2.5 delivery-log "Send new PIN" row action
+      to `showMemberPinSheet` once 2.5 and 4.3 are both on `feat/v2` (2.5 was not in the
+      4.3 worktree). `pin_messages_waiting` (console `lib/db/notifications.ts`) belongs
+      with the notifications repository / delivery log, not the requests repository.
+      The console's "Auto-send is on, so the ones listed here were not texted…" sentence
+      needs `orgs.settings.pin_reset_auto_sms`, which `OrgProfile` does not read yet.
 
 ## Open questions
 

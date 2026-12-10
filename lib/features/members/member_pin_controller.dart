@@ -199,8 +199,12 @@ class MemberPinSheet extends Notifier<MemberPinSheetState> {
     });
   }
 
+  /// A new PIN also closes the member's Forgot-PIN request (a trigger on
+  /// `member_pins`), so the request list and badge are stale too.
   void _refreshStatus() {
     ref.invalidate(memberPinStatusProvider(memberId));
+    ref.invalidate(pendingPinResetRequestsProvider);
+    ref.invalidate(requestsBadgeCountProvider);
   }
 
   Future<MemberPinOutcome> _run(

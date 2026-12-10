@@ -13,6 +13,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:logfitness_flutter/data/requests/pin_reset_request.dart';
+import 'package:logfitness_flutter/data/requests/pin_reset_requests_repository.dart';
 import 'package:logfitness_flutter/data/requests/renewal_request.dart';
 import 'package:logfitness_flutter/data/requests/renewal_requests_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
@@ -39,6 +41,15 @@ final pendingRenewalRequestsProvider =
           .listPendingRenewalRequests(branchIds: scope.effectiveBranchIds);
     }, retry: _noRetry);
 
+/// Everyone waiting for a new app PIN, newest ask first, in the branch scope.
+final pendingPinResetRequestsProvider =
+    FutureProvider.autoDispose<List<PendingPinResetRequest>>((ref) {
+      final BranchScope scope = ref.watch(branchScopeProvider);
+      return ref
+          .watch(pinResetRequestsRepositoryProvider)
+          .listPendingPinResetRequests(branchIds: scope.effectiveBranchIds);
+    }, retry: _noRetry);
+
 /// One member's requests, newest first, for the profile panel.
 final memberRenewalRequestsProvider = FutureProvider.autoDispose
     .family<List<RenewalRequest>, String>((ref, String memberId) {
@@ -47,21 +58,38 @@ final memberRenewalRequestsProvider = FutureProvider.autoDispose
           .listRenewalRequestsForMember(memberId);
     }, retry: _noRetry);
 
-/// The number on the Requests destination: pending renewals in the branch
-/// scope.
+/// The number on the Requests destination: pending renewals plus pending PIN
+/// resets in the branch scope, as the console's `RenewalRequestsBadge` sums
+/// them.
 ///
 /// A failed count is 0, not an error -- the console's badge "renders nothing
 /// rather than taking the list down with it", and here the list is the whole
 /// side menu.
 final requestsBadgeCountProvider = FutureProvider.autoDispose<int>((ref) async {
-  try {
-    final BranchScope scope = ref.watch(branchScopeProvider);
-    return await ref
-        .watch(renewalRequestsRepositoryProvider)
-        .countPendingRenewalRequests(branchIds: scope.effectiveBranchIds);
-  } catch (_) {
-    return 0;
+  final BranchScope scope = ref.watch(branchScopeProvider);
+  // Each count fails on its own, as the console's `.catch(() => 0)` does:
+  // a broken PIN count must not hide the renewals that are waiting.
+  Future<int> orZero(Future<int> Function() count) async {
+    try {
+      return await count();
+    } catch (_) {
+      return 0;
+    }
   }
+
+  final List<int> counts = await Future.wait(<Future<int>>[
+    orZero(
+      () => ref
+          .read(renewalRequestsRepositoryProvider)
+          .countPendingRenewalRequests(branchIds: scope.effectiveBranchIds),
+    ),
+    orZero(
+      () => ref
+          .read(pinResetRequestsRepositoryProvider)
+          .countPendingPinResetRequests(branchIds: scope.effectiveBranchIds),
+    ),
+  ]);
+  return counts[0] + counts[1];
 }, retry: _noRetry);
 
 /// The badge hook for the Requests destination
@@ -73,6 +101,7 @@ int? requestsBadge(WidgetRef ref) =>
 /// pull-to-refresh and after every successful answer.
 void refreshMemberRequests(WidgetRef ref) {
   ref.invalidate(pendingRenewalRequestsProvider);
+  ref.invalidate(pendingPinResetRequestsProvider);
   ref.invalidate(requestsBadgeCountProvider);
 }
 
@@ -140,6 +169,28 @@ class RequestActions extends Notifier<bool> {
     String? note,
   }) => _handle(requestId, memberId, RenewalRequestStatus.rejected, note);
 
+  /// "Dismiss": close a PIN request without sending anything.
+  Future<RequestActionOutcome> dismissPinReset(String requestId) {
+    return _run(() async {
+      await ref
+          .read(pinResetRequestsRepositoryProvider)
+          .dismissPinResetRequest(requestId);
+      return 'Request dismissed.';
+    });
+  }
+
+  /// "Send new PIN": a new PIN texted to the phone on the record, from a PIN
+  /// request row. The PIN never comes here; only the masked number.
+  Future<RequestActionOutcome> sendPinSms(String memberId) {
+    return _run(() async {
+      final String to = await ref
+          .read(pinResetRequestsRepositoryProvider)
+          .sendMemberPinSms(memberId);
+      return 'New PIN queued by SMS to $to. If it does not arrive, the '
+          'request comes back here.';
+    });
+  }
+
   Future<RequestActionOutcome> _handle(
     String requestId,
     String memberId,
@@ -167,6 +218,7 @@ class RequestActions extends Notifier<bool> {
     try {
       final String message = await action();
       ref.invalidate(pendingRenewalRequestsProvider);
+      ref.invalidate(pendingPinResetRequestsProvider);
       ref.invalidate(requestsBadgeCountProvider);
       return RequestActionSucceeded(message);
     } catch (error, stackTrace) {

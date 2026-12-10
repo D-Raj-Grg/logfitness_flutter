@@ -206,7 +206,7 @@ revoke_member_card(p_member_id, p_reason)
 handle_renewal_request(p_request_id, p_status, p_note default null)
 member_pin_status(p_member_id)       clear_member_pin(p_member_id)
 set_member_pin(p_member_id, p_pin default null)
-send_member_pin_sms(p_member_id)
+send_member_pin_sms(p_member_id)     handle_pin_reset_request(p_request_id)
 ```
 
 The two card RPCs landed with `TASKS.md`'s "RFID cards" (2026-10-12). Both are

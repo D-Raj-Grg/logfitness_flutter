@@ -666,3 +666,29 @@ enum RenewalRequestStatus {
 
   String toDb() => wire;
 }
+
+/// Mirrors `public.pin_reset_request_status` (20261209150100).
+///
+/// A "Forgot your PIN?" request opens `pending`. Any new PIN for the member
+/// closes it `done` (a trigger on `member_pins`, with `delivery` 'sms' or
+/// 'desk'); the desk's Dismiss closes it `rejected` (`handle_pin_reset_request`).
+enum PinResetRequestStatus {
+  @JsonValue('pending')
+  pending('pending'),
+  @JsonValue('done')
+  done('done'),
+  @JsonValue('rejected')
+  rejected('rejected');
+
+  const PinResetRequestStatus(this.wire);
+
+  final String wire;
+
+  static PinResetRequestStatus fromDb(String value) =>
+      PinResetRequestStatus.values.firstWhere(
+        (e) => e.wire == value,
+        orElse: () => throw UnknownEnumValue('PinResetRequestStatus', value),
+      );
+
+  String toDb() => wire;
+}

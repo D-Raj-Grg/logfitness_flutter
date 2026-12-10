@@ -11,6 +11,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:logfitness_flutter/data/requests/pin_reset_request.dart';
+import 'package:logfitness_flutter/data/requests/pin_reset_requests_repository.dart';
 import 'package:logfitness_flutter/data/requests/renewal_request.dart';
 import 'package:logfitness_flutter/data/requests/renewal_requests_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
@@ -110,11 +112,29 @@ class _FakeRepository implements RenewalRequestsRepository {
       throw UnimplementedError('${invocation.memberName} is not faked');
 }
 
+/// Nobody waiting for a PIN: the screen reads both lists, and these tests are
+/// about the renewals.
+class _NoPinResets implements PinResetRequestsRepository {
+  @override
+  Future<List<PendingPinResetRequest>> listPendingPinResetRequests({
+    List<String>? branchIds,
+  }) async => const <PendingPinResetRequest>[];
+
+  @override
+  Future<int> countPendingPinResetRequests({List<String>? branchIds}) async =>
+      0;
+
+  @override
+  Never noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName} is not faked');
+}
+
 List<dynamic> _overrides(
   _FakeRepository repository, {
   Duration poll = const Duration(hours: 1),
 }) => [
   renewalRequestsRepositoryProvider.overrideWithValue(repository),
+  pinResetRequestsRepositoryProvider.overrideWithValue(_NoPinResets()),
   staffRoleProvider.overrideWithValue(StaffRole.frontDesk),
   branchScopeProvider.overrideWithValue(
     const BranchScope(
