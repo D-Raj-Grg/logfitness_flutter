@@ -32,10 +32,12 @@ import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/last_visit.dart';
 import 'package:logfitness_flutter/data/photos/member_photos_repository.dart';
-import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/members/widgets/member_avatar.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/list_filter_menu.dart';
+import 'package:logfitness_flutter/features/common/list_kit.dart';
+import 'package:logfitness_flutter/features/common/motion.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/members/app_invite_controller.dart';
 import 'package:logfitness_flutter/features/members/app_invite_sheet.dart';
 import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
@@ -44,6 +46,7 @@ import 'package:logfitness_flutter/features/members/member_list_controller.dart'
 import 'package:logfitness_flutter/features/members/register_member_screen.dart';
 import 'package:logfitness_flutter/features/notifications/member_message_sheet.dart';
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
+import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// The status filters, in the console's order (`STATUS_OPTIONS` in
@@ -87,6 +90,7 @@ class MemberListScreen extends ConsumerStatefulWidget {
 class _MemberListScreenState extends ConsumerState<MemberListScreen> {
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
+  final ValueNotifier<bool> _fabExtended = ValueNotifier<bool>(true);
 
   @override
   void initState() {
@@ -100,6 +104,7 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
       ..removeListener(_onScroll)
       ..dispose();
     _search.dispose();
+    _fabExtended.dispose();
     super.dispose();
   }
 
@@ -117,8 +122,20 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
     }
   }
 
+  /// A new question starts at the top. The old rows stay on screen while it is
+  /// answered, so the list would otherwise keep their scroll position.
+  void _toTop() {
+    _fabExtended.value = true;
+    if (_scroll.hasClients) {
+      _scroll.jumpTo(0);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(memberQueryProvider, (_, _) => _toTop());
+    ref.listen(memberSortProvider, (_, _) => _toTop());
+    ref.listen(branchScopeProvider, (_, _) => _toTop());
     final MemberListQuery query = ref.watch(memberQueryProvider);
     final AsyncValue<MemberListState> listing = ref.watch(memberListProvider);
     final MemberSort sort = ref.watch(memberSortProvider);
@@ -184,10 +201,15 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
     return Scaffold(
       body: Column(
         children: <Widget>[
-          _SearchField(
+          ListSearchRow(
+            fieldKey: const ValueKey<String>('member-search'),
             controller: _search,
+            // The console's placeholder, and the three things the
+            // repository's `or()` actually matches on.
+            hintText: 'Phone, name, or member code',
             onSubmitted: (String value) =>
                 ref.read(memberQueryProvider.notifier).setQuery(value),
+            onClear: () => ref.read(memberQueryProvider.notifier).setQuery(''),
             trailing: _FilterButton(
               active: filtered,
               onInviteToApp: canBulkInvite
@@ -195,18 +217,24 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
                   : null,
             ),
           ),
-          if (filtered)
-            ActiveFilterChip(
-              key: const ValueKey<String>('member-active-filter'),
-              label: <String>[
-                if (query.status != null) memberListFilterLabel(query.status),
-                if (sort != MemberSort.name) sort.label,
-              ].join(' · '),
-              onRemoved: () {
-                ref.read(memberQueryProvider.notifier).setStatus(null);
-                ref.read(memberSortProvider.notifier).set(MemberSort.name);
-              },
-            ),
+          Reveal(
+            child: !filtered
+                ? null
+                : ActiveFilterChip(
+                    key: const ValueKey<String>('member-active-filter'),
+                    label: <String>[
+                      if (query.status != null)
+                        memberListFilterLabel(query.status),
+                      if (sort != MemberSort.name) sort.label,
+                    ].join(' · '),
+                    onRemoved: () {
+                      ref.read(memberQueryProvider.notifier).setStatus(null);
+                      ref
+                          .read(memberSortProvider.notifier)
+                          .set(MemberSort.name);
+                    },
+                  ),
+          ),
           const _AppAdoptionLine(),
           _CountLine(listing: listing),
           Expanded(
@@ -218,10 +246,12 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
                 _refreshAppState();
                 return ref.read(memberListProvider.notifier).refresh();
               },
-              child: AsyncValueView<MemberListState>(
+              child: AsyncListView<MemberListState>(
                 value: listing,
                 onRetry: () => ref.invalidate(memberListProvider),
                 isEmpty: (MemberListState state) => state.rows.isEmpty,
+                skeleton: const SkeletonRows(leading: _avatarSize),
+                emptyIcon: Icons.people_outline,
                 // The console's two empty copies, kept apart for the same
                 // reason it keeps them apart: "nobody matched" and "nobody
                 // yet" call for different next actions.
@@ -261,14 +291,16 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
                     ref,
                     state.rows,
                   );
-                  return ListView.separated(
+                  final Widget rows = ListView.separated(
                     controller: _scroll,
                     physics: const AlwaysScrollableScrollPhysics(),
                     // Room for the last row to scroll clear of the button.
                     padding: EdgeInsets.only(
                       bottom:
                           MediaQuery.paddingOf(context).bottom +
-                          (canRegister ? kListFabClearance : 0),
+                          (canRegister
+                              ? kListFabClearance
+                              : kListBottomPadding),
                     ),
                     itemCount: state.rows.length + (state.loadingMore ? 1 : 0),
                     separatorBuilder: (_, _) => const Divider(
@@ -310,6 +342,7 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
                       );
                     },
                   );
+                  return FabScrollListener(extended: _fabExtended, child: rows);
                 },
               ),
             ),
@@ -317,10 +350,11 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
         ],
       ),
       floatingActionButton: canRegister
-          ? FloatingActionButton.extended(
+          ? CollapsingFab(
               heroTag: 'member-register-fab',
-              icon: const Icon(Icons.person_add_alt),
-              label: const Text('Register'),
+              icon: Icons.person_add_alt,
+              label: 'Register',
+              extended: _fabExtended,
               onPressed: () => _openRegister(context),
             )
           : null,
@@ -375,69 +409,6 @@ Map<String, MemberAppState> _watchAppState(
     );
   }
   return merged;
-}
-
-class _SearchField extends StatelessWidget {
-  const _SearchField({
-    required this.controller,
-    required this.onSubmitted,
-    required this.trailing,
-  });
-
-  final TextEditingController controller;
-  final ValueChanged<String> onSubmitted;
-
-  /// Sits beside the box, at the right edge -- the filter menu.
-  final Widget trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        Brand.spaceMd,
-        Brand.spaceSm,
-        // The 24 px glyph sits 12 px inside its 48 px button, so this puts it
-        // on the 16 px gutter.
-        Brand.spaceXs,
-        Brand.spaceXs,
-      ),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            // Rebuilds on typing so the clear button appears as soon as there
-            // is something to clear, not only after the next submit.
-            child: ListenableBuilder(
-              listenable: controller,
-              builder: (BuildContext context, _) => TextField(
-                key: const ValueKey<String>('member-search'),
-                controller: controller,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.search),
-                  // The console's placeholder, and the three things the
-                  // repository's `or()` actually matches on.
-                  hintText: 'Phone, name, or member code',
-                  suffixIcon: controller.text.isEmpty
-                      ? null
-                      : IconButton(
-                          tooltip: 'Clear search',
-                          icon: const Icon(Icons.close),
-                          onPressed: () {
-                            controller.clear();
-                            onSubmitted('');
-                          },
-                        ),
-                ),
-                onSubmitted: onSubmitted,
-              ),
-            ),
-          ),
-          const SizedBox(width: Brand.spaceXs),
-          trailing,
-        ],
-      ),
-    );
-  }
 }
 
 /// The status filters, the sorts, and -- for an owner or manager -- what can be
@@ -538,19 +509,18 @@ class _AppAdoptionLine extends ConsumerWidget {
       return const SizedBox.shrink();
     }
     final ThemeData theme = Theme.of(context);
-    final TextStyle? muted = theme.textTheme.bodySmall?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-      fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-    );
+    final TextStyle? muted = ListCountLine.styleOf(context);
     final TextStyle? strong = muted?.copyWith(
       color: theme.colorScheme.onSurface,
       fontWeight: FontWeight.w600,
     );
-    return Padding(
+    return Container(
       key: const ValueKey<String>('member-app-adoption'),
+      width: double.infinity,
+      alignment: Alignment.centerLeft,
       padding: const EdgeInsets.fromLTRB(
         Brand.spaceMd,
-        Brand.spaceXs,
+        Brand.spaceSm,
         Brand.spaceMd,
         0,
       ),
@@ -594,19 +564,7 @@ class _CountLine extends StatelessWidget {
           ? '${state.rows.length} of ${state.total}'
           : '${state.total} member${state.total == 1 ? '' : 's'}';
     }
-    return Container(
-      constraints: const BoxConstraints(minHeight: Brand.spaceLg),
-      alignment: Alignment.centerLeft,
-      padding: const EdgeInsets.symmetric(horizontal: Brand.spaceMd),
-      child: label == null
-          ? null
-          : Text(
-              label,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-    );
+    return ListCountLine(label);
   }
 }
 
@@ -711,11 +669,11 @@ class MemberTile extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           Brand.spaceMd,
-          Brand.spaceSm,
+          kListRowVerticalPadding,
           // The 24 px glyph sits 12 px inside its 48 px button, so this puts
           // it on the 16 px gutter.
           onSendMessage == null ? Brand.spaceMd : Brand.spaceXs,
-          Brand.spaceSm,
+          kListRowVerticalPadding,
         ),
         child: Row(
           children: <Widget>[

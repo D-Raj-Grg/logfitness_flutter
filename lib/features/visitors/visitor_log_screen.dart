@@ -22,10 +22,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/visitors/visitor.dart';
 import 'package:logfitness_flutter/data/visitors/visitors_repository.dart';
-import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/list_filter_menu.dart';
+import 'package:logfitness_flutter/features/common/list_kit.dart';
+import 'package:logfitness_flutter/features/common/motion.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/notifications/member_message_sheet.dart';
 import 'package:logfitness_flutter/features/notifications/send_message_controller.dart';
@@ -69,6 +71,7 @@ class VisitorLogScreen extends ConsumerStatefulWidget {
 class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
+  final ValueNotifier<bool> _fabExtended = ValueNotifier<bool>(true);
 
   Timer? _poll;
 
@@ -102,6 +105,7 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
       ..removeListener(_onScroll)
       ..dispose();
     _search.dispose();
+    _fabExtended.dispose();
     super.dispose();
   }
 
@@ -144,6 +148,13 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // A new filter starts at the top; the old rows stay while it loads.
+    ref.listen(visitorFilterProvider, (_, _) {
+      _fabExtended.value = true;
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(0);
+      }
+    });
     final scope = ref.watch(branchScopeProvider);
     final filter = ref.watch(visitorFilterProvider);
     final listing = ref.watch(visitorListProvider);
@@ -204,34 +215,42 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
     return Scaffold(
       body: Column(
         children: <Widget>[
-          _SearchField(
+          ListSearchRow(
             controller: _search,
+            // Name or phone, because someone who enquired last month and walks
+            // back in is looked up by whichever the desk has to hand.
+            hintText: 'Search name or phone',
             onSubmitted: (String value) =>
                 ref.read(visitorFilterProvider.notifier).setQuery(value),
+            onClear: () =>
+                ref.read(visitorFilterProvider.notifier).setQuery(''),
             trailing: _FilterButton(active: filtered, newBookings: newBookings),
           ),
-          if (filtered)
-            ActiveFilterChip(
-              key: const ValueKey<String>('visitor-active-filter'),
-              label: <String>[
-                if (!defaultStatus)
-                  visitorStatusFilterLabel(
-                    VisitorStatusFilterName.values.firstWhere(
-                      (VisitorStatusFilterName name) =>
-                          _filterFor(name) == filter.status,
-                    ),
+          Reveal(
+            child: !filtered
+                ? null
+                : ActiveFilterChip(
+                    key: const ValueKey<String>('visitor-active-filter'),
+                    label: <String>[
+                      if (!defaultStatus)
+                        visitorStatusFilterLabel(
+                          VisitorStatusFilterName.values.firstWhere(
+                            (VisitorStatusFilterName name) =>
+                                _filterFor(name) == filter.status,
+                          ),
+                        ),
+                      if (filter.source == kVisitorSourceApp) 'From app',
+                      if (filter.sort != VisitorSort.standard)
+                        _sortLabel(filter.sort, filter.source),
+                    ].join(' · '),
+                    onRemoved: () {
+                      ref.read(visitorFilterProvider.notifier)
+                        ..setStatus(VisitorStatusFilter.open)
+                        ..setSource(null)
+                        ..setSort(VisitorSort.standard);
+                    },
                   ),
-                if (filter.source == kVisitorSourceApp) 'From app',
-                if (filter.sort != VisitorSort.standard)
-                  _sortLabel(filter.sort, filter.source),
-              ].join(' · '),
-              onRemoved: () {
-                ref.read(visitorFilterProvider.notifier)
-                  ..setStatus(VisitorStatusFilter.open)
-                  ..setSource(null)
-                  ..setSort(VisitorSort.standard);
-              },
-            ),
+          ),
           _CountLine(
             listing: listing,
             lead: defaultStatus
@@ -241,10 +260,12 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
           Expanded(
             child: RefreshIndicator(
               onRefresh: () => ref.read(visitorListProvider.notifier).refresh(),
-              child: AsyncValueView<VisitorListState>(
+              child: AsyncListView<VisitorListState>(
                 value: listing,
                 onRetry: () => ref.invalidate(visitorListProvider),
                 isEmpty: (VisitorListState state) => state.rows.isEmpty,
+                skeleton: const SkeletonRows(),
+                emptyIcon: Icons.meeting_room_outlined,
                 emptyMessage: filter.status == VisitorStatusFilter.open
                     ? 'No callbacks outstanding.'
                     : 'No walk-ins match. Log one when someone comes in.',
@@ -252,74 +273,79 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
                   onPressed: () => _openForm(context),
                   child: const Text('Log a walk-in'),
                 ),
-                data: (VisitorListState state) => ListView.separated(
-                  controller: _scroll,
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  // Room for the last row to scroll clear of the button.
-                  padding: EdgeInsets.only(
-                    bottom:
-                        MediaQuery.paddingOf(context).bottom +
-                        kListFabClearance,
-                  ),
-                  itemCount: state.rows.length + (state.loadingMore ? 1 : 0),
-                  separatorBuilder: (_, _) => const Divider(
-                    height: 1,
-                    indent: Brand.spaceMd,
-                    endIndent: Brand.spaceMd,
-                  ),
-                  itemBuilder: (BuildContext context, int index) {
-                    if (index >= state.rows.length) {
-                      return const Padding(
-                        padding: EdgeInsets.all(Brand.spaceMd),
-                        child: Center(
-                          child: SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                data: (VisitorListState state) => FabScrollListener(
+                  extended: _fabExtended,
+                  child: ListView.separated(
+                    controller: _scroll,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    // Room for the last row to scroll clear of the button.
+                    padding: EdgeInsets.only(
+                      bottom:
+                          MediaQuery.paddingOf(context).bottom +
+                          kListFabClearance,
+                    ),
+                    itemCount: state.rows.length + (state.loadingMore ? 1 : 0),
+                    separatorBuilder: (_, _) => const Divider(
+                      height: 1,
+                      indent: Brand.spaceMd,
+                      endIndent: Brand.spaceMd,
+                    ),
+                    itemBuilder: (BuildContext context, int index) {
+                      if (index >= state.rows.length) {
+                        return const Padding(
+                          padding: EdgeInsets.all(Brand.spaceMd),
+                          child: Center(
+                            child: SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                        );
+                      }
+                      final Visitor visitor = state.rows[index];
+                      return VisitorTile(
+                        visitor: visitor,
+                        onCall: (String phone) => dialPhone(context, phone),
+                        onTap: () => Navigator.of(context).push<void>(
+                          MaterialPageRoute<void>(
+                            builder: (_) =>
+                                VisitorDetailScreen(visitorId: visitor.id),
                           ),
                         ),
-                      );
-                    }
-                    final Visitor visitor = state.rows[index];
-                    return VisitorTile(
-                      visitor: visitor,
-                      onCall: (String phone) => dialPhone(context, phone),
-                      onTap: () => Navigator.of(context).push<void>(
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              VisitorDetailScreen(visitorId: visitor.id),
-                        ),
-                      ),
-                      hint: state.hints[visitor.id],
-                      onOpenMember: !canOpenMember
-                          ? null
-                          : (String memberId) =>
-                                Navigator.of(context).push<void>(
-                                  MaterialPageRoute<void>(
-                                    builder: (_) =>
-                                        MemberDetailScreen(memberId: memberId),
+                        hint: state.hints[visitor.id],
+                        onOpenMember: !canOpenMember
+                            ? null
+                            : (String memberId) =>
+                                  Navigator.of(context).push<void>(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => MemberDetailScreen(
+                                        memberId: memberId,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                      onArrived: !canWorkCallbacks
-                          ? null
-                          : () => _markArrived(visitor),
-                      arrivedBusy: busy,
-                      onRowAction: !canWorkCallbacks
-                          ? null
-                          : (VisitorRowAction action) =>
-                                _onRowAction(context, visitor, action),
-                    );
-                  },
+                        onArrived: !canWorkCallbacks
+                            ? null
+                            : () => _markArrived(visitor),
+                        arrivedBusy: busy,
+                        onRowAction: !canWorkCallbacks
+                            ? null
+                            : (VisitorRowAction action) =>
+                                  _onRowAction(context, visitor, action),
+                      );
+                    },
+                  ),
                 ),
               ),
             ),
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: CollapsingFab(
         heroTag: 'visitor-log-fab',
-        icon: const Icon(Icons.person_add_alt),
-        label: const Text('Log walk-in'),
+        icon: Icons.person_add_alt,
+        label: 'Log walk-in',
+        extended: _fabExtended,
         onPressed: () => _openForm(context),
       ),
     );
@@ -419,63 +445,6 @@ class _VisitorLogScreenState extends ConsumerState<VisitorLogScreen> {
   }
 }
 
-class _SearchField extends StatelessWidget {
-  const _SearchField({
-    required this.controller,
-    required this.onSubmitted,
-    required this.trailing,
-  });
-
-  final TextEditingController controller;
-  final ValueChanged<String> onSubmitted;
-
-  /// Sits beside the box, at the right edge -- the filter menu.
-  final Widget trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        Brand.spaceMd,
-        Brand.spaceSm,
-        // Puts the button's glyph on the 16 px gutter.
-        Brand.spaceXs,
-        Brand.spaceXs,
-      ),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: TextField(
-              controller: controller,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search),
-                // Name or phone, because someone who enquired last month and
-                // walks back in is looked up by whichever the desk has to
-                // hand.
-                hintText: 'Search name or phone',
-                isDense: true,
-                suffixIcon: controller.text.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(Icons.close),
-                        onPressed: () {
-                          controller.clear();
-                          onSubmitted('');
-                        },
-                      ),
-              ),
-              onSubmitted: onSubmitted,
-            ),
-          ),
-          const SizedBox(width: Brand.spaceXs),
-          trailing,
-        ],
-      ),
-    );
-  }
-}
-
 /// Where they stand, where they came from, and the order.
 ///
 /// "From app" is a check of its own rather than one of the statuses: it is a
@@ -554,7 +523,7 @@ class _CountLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = listing.value;
     if (state == null || state.rows.isEmpty) {
-      return const SizedBox(height: Brand.spaceSm + Brand.spaceXs);
+      return const ListCountLine(null);
     }
 
     // Both numbers, because "12" alone does not say whether the desk is
@@ -562,24 +531,7 @@ class _CountLine extends StatelessWidget {
     final count = state.rows.length >= state.total
         ? '${state.total} walk-in${state.total == 1 ? '' : 's'}'
         : 'Showing ${state.rows.length} of ${state.total}';
-    final text = <String>[?lead, count].join(' · ');
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        Brand.spaceMd,
-        Brand.spaceSm,
-        Brand.spaceMd,
-        Brand.spaceSm,
-      ),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Text(
-          text,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ),
-    );
+    return ListCountLine(<String>[?lead, count].join(' · '));
   }
 }

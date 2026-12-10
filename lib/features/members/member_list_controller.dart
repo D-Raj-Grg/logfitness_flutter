@@ -156,7 +156,12 @@ class MemberList extends AsyncNotifier<MemberListState> {
   /// queue five identical requests.
   Future<void> loadMore() async {
     final MemberListState? current = state.value;
-    if (current == null || !current.hasMore || current.loadingMore) {
+    // `isLoading`: the rows on screen are the last question's while a new one
+    // is being answered, and a page appended to them would belong to neither.
+    if (state.isLoading ||
+        current == null ||
+        !current.hasMore ||
+        current.loadingMore) {
       return;
     }
 

@@ -190,7 +190,12 @@ class VisitorList extends _$VisitorList {
   /// queue five identical requests.
   Future<void> loadMore() async {
     final current = state.value;
-    if (current == null || !current.hasMore || current.loadingMore) {
+    // `isLoading`: the rows on screen are the last filter's while a new one is
+    // being answered, and a page appended to them would belong to neither.
+    if (state.isLoading ||
+        current == null ||
+        !current.hasMore ||
+        current.loadingMore) {
       return;
     }
 
@@ -260,7 +265,10 @@ class VisitorList extends _$VisitorList {
   /// screen stay, and the next tick or a pull-to-refresh tries again.
   Future<void> reloadQuietly() async {
     final current = state.value;
-    if (current == null || current.page != 1 || current.loadingMore) {
+    if (state.isLoading ||
+        current == null ||
+        current.page != 1 ||
+        current.loadingMore) {
       return;
     }
 

@@ -19,6 +19,7 @@ import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/visitors/visitor.dart';
 import 'package:logfitness_flutter/data/visitors/visitor_booking.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
+import 'package:logfitness_flutter/features/common/list_kit.dart';
 import 'package:logfitness_flutter/features/visitors/widgets/visitor_app_badge.dart';
 import 'package:logfitness_flutter/features/visitors/widgets/visitor_labels.dart';
 import 'package:logfitness_flutter/features/visitors/widgets/visitor_status_badge.dart';
@@ -99,11 +100,11 @@ class VisitorTile extends StatelessWidget {
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           Brand.spaceMd,
-          Brand.spaceSm,
+          kListRowVerticalPadding,
           // The SMS glyph sits 12 px inside its button; this puts it on the
           // 16 px gutter.
           showSms ? Brand.spaceXs : Brand.spaceMd,
-          Brand.spaceSm,
+          kListRowVerticalPadding,
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
