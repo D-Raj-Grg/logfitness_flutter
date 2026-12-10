@@ -10,18 +10,14 @@ Draft copy; check against the shipped feature set and the live 1.x listing befor
 
 ## Description
 
-Gym Tross is the mobile companion to your gym's management console.
+Gym Tross is the mobile companion to your gym's management console, for gym staff: owners,
+managers, front desk and trainers. Members use the LOG Fitness app.
 
-For staff
 - Scan a member's QR code to check them in, instantly
 - Register members and take their photo
 - Renew, freeze or cancel memberships; record payments and refunds
 - See today's collection and who is behind on dues
 - Message a member or walk-in, and review what was sent
-
-For members
-- See your membership status and expiry date
-- Show your QR code at the door
 
 Your gym's data stays in your gym's own account and is protected per-branch by role.
 
@@ -36,6 +32,6 @@ Check-ins, memberships, payments and reminders for your gym.
 3. Renew membership and record payment
 4. Arrears (dues) report
 5. Notifications log / reminder rules
-6. Member shell: QR pass and status
+6. Staff settings / letterhead
 
 Use seeded demo data only, never real member names or numbers.

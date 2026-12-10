@@ -1,6 +1,7 @@
 # Lord of Gyms — Mobile
 
-One Flutter binary, two role shells (member and staff), speaking `supabase_flutter` to the same
+A staff-only Flutter app (owner, manager, front desk, trainer) — members use the separate
+LOG Fitness app — speaking `supabase_flutter` to the same
 Supabase project that backs the staff web console in `../logfitness_saas`. There is no separate
 backend and no bespoke API — RLS is the tenant boundary.
 
@@ -43,8 +44,8 @@ Startup asserts both are present and fails loudly with the flag names if they ar
 
 ## Deep links
 
-Supabase Auth emails (member invite, password recovery) must redirect back into this app so
-the member can set a password on first open. The redirect URL is:
+Supabase Auth emails (password recovery) must redirect back into this app so the staff
+member can set a new password. The redirect URL is:
 
 ```
 com.gymtross.app://login-callback

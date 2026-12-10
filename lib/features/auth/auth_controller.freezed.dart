@@ -55,15 +55,13 @@ extension PrincipalPatterns on Principal {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( PrincipalSignedOut value)?  signedOut,TResult Function( PrincipalStaff value)?  staff,TResult Function( PrincipalMember value)?  member,TResult Function( PrincipalStaffPendingRefresh value)?  staffPendingRefresh,TResult Function( PrincipalMemberPendingRefresh value)?  memberPendingRefresh,TResult Function( PrincipalNotLinked value)?  notLinked,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( PrincipalSignedOut value)?  signedOut,TResult Function( PrincipalStaff value)?  staff,TResult Function( PrincipalStaffPendingRefresh value)?  staffPendingRefresh,TResult Function( PrincipalNotLinked value)?  notLinked,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case PrincipalSignedOut() when signedOut != null:
 return signedOut(_that);case PrincipalStaff() when staff != null:
-return staff(_that);case PrincipalMember() when member != null:
-return member(_that);case PrincipalStaffPendingRefresh() when staffPendingRefresh != null:
-return staffPendingRefresh(_that);case PrincipalMemberPendingRefresh() when memberPendingRefresh != null:
-return memberPendingRefresh(_that);case PrincipalNotLinked() when notLinked != null:
+return staff(_that);case PrincipalStaffPendingRefresh() when staffPendingRefresh != null:
+return staffPendingRefresh(_that);case PrincipalNotLinked() when notLinked != null:
 return notLinked(_that);case _:
   return orElse();
 
@@ -82,15 +80,13 @@ return notLinked(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( PrincipalSignedOut value)  signedOut,required TResult Function( PrincipalStaff value)  staff,required TResult Function( PrincipalMember value)  member,required TResult Function( PrincipalStaffPendingRefresh value)  staffPendingRefresh,required TResult Function( PrincipalMemberPendingRefresh value)  memberPendingRefresh,required TResult Function( PrincipalNotLinked value)  notLinked,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( PrincipalSignedOut value)  signedOut,required TResult Function( PrincipalStaff value)  staff,required TResult Function( PrincipalStaffPendingRefresh value)  staffPendingRefresh,required TResult Function( PrincipalNotLinked value)  notLinked,}){
 final _that = this;
 switch (_that) {
 case PrincipalSignedOut():
 return signedOut(_that);case PrincipalStaff():
-return staff(_that);case PrincipalMember():
-return member(_that);case PrincipalStaffPendingRefresh():
-return staffPendingRefresh(_that);case PrincipalMemberPendingRefresh():
-return memberPendingRefresh(_that);case PrincipalNotLinked():
+return staff(_that);case PrincipalStaffPendingRefresh():
+return staffPendingRefresh(_that);case PrincipalNotLinked():
 return notLinked(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
@@ -105,15 +101,13 @@ return notLinked(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( PrincipalSignedOut value)?  signedOut,TResult? Function( PrincipalStaff value)?  staff,TResult? Function( PrincipalMember value)?  member,TResult? Function( PrincipalStaffPendingRefresh value)?  staffPendingRefresh,TResult? Function( PrincipalMemberPendingRefresh value)?  memberPendingRefresh,TResult? Function( PrincipalNotLinked value)?  notLinked,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( PrincipalSignedOut value)?  signedOut,TResult? Function( PrincipalStaff value)?  staff,TResult? Function( PrincipalStaffPendingRefresh value)?  staffPendingRefresh,TResult? Function( PrincipalNotLinked value)?  notLinked,}){
 final _that = this;
 switch (_that) {
 case PrincipalSignedOut() when signedOut != null:
 return signedOut(_that);case PrincipalStaff() when staff != null:
-return staff(_that);case PrincipalMember() when member != null:
-return member(_that);case PrincipalStaffPendingRefresh() when staffPendingRefresh != null:
-return staffPendingRefresh(_that);case PrincipalMemberPendingRefresh() when memberPendingRefresh != null:
-return memberPendingRefresh(_that);case PrincipalNotLinked() when notLinked != null:
+return staff(_that);case PrincipalStaffPendingRefresh() when staffPendingRefresh != null:
+return staffPendingRefresh(_that);case PrincipalNotLinked() when notLinked != null:
 return notLinked(_that);case _:
   return null;
 
@@ -131,14 +125,12 @@ return notLinked(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  signedOut,TResult Function( AppClaims claims)?  staff,TResult Function( AppClaims claims)?  member,TResult Function( CurrentStaff staff)?  staffPendingRefresh,TResult Function( CurrentMember member)?  memberPendingRefresh,TResult Function()?  notLinked,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  signedOut,TResult Function( AppClaims claims)?  staff,TResult Function( CurrentStaff staff)?  staffPendingRefresh,TResult Function()?  notLinked,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case PrincipalSignedOut() when signedOut != null:
 return signedOut();case PrincipalStaff() when staff != null:
-return staff(_that.claims);case PrincipalMember() when member != null:
-return member(_that.claims);case PrincipalStaffPendingRefresh() when staffPendingRefresh != null:
-return staffPendingRefresh(_that.staff);case PrincipalMemberPendingRefresh() when memberPendingRefresh != null:
-return memberPendingRefresh(_that.member);case PrincipalNotLinked() when notLinked != null:
+return staff(_that.claims);case PrincipalStaffPendingRefresh() when staffPendingRefresh != null:
+return staffPendingRefresh(_that.staff);case PrincipalNotLinked() when notLinked != null:
 return notLinked();case _:
   return orElse();
 
@@ -157,14 +149,12 @@ return notLinked();case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  signedOut,required TResult Function( AppClaims claims)  staff,required TResult Function( AppClaims claims)  member,required TResult Function( CurrentStaff staff)  staffPendingRefresh,required TResult Function( CurrentMember member)  memberPendingRefresh,required TResult Function()  notLinked,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  signedOut,required TResult Function( AppClaims claims)  staff,required TResult Function( CurrentStaff staff)  staffPendingRefresh,required TResult Function()  notLinked,}) {final _that = this;
 switch (_that) {
 case PrincipalSignedOut():
 return signedOut();case PrincipalStaff():
-return staff(_that.claims);case PrincipalMember():
-return member(_that.claims);case PrincipalStaffPendingRefresh():
-return staffPendingRefresh(_that.staff);case PrincipalMemberPendingRefresh():
-return memberPendingRefresh(_that.member);case PrincipalNotLinked():
+return staff(_that.claims);case PrincipalStaffPendingRefresh():
+return staffPendingRefresh(_that.staff);case PrincipalNotLinked():
 return notLinked();}
 }
 /// A variant of `when` that fallback to returning `null`
@@ -179,14 +169,12 @@ return notLinked();}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  signedOut,TResult? Function( AppClaims claims)?  staff,TResult? Function( AppClaims claims)?  member,TResult? Function( CurrentStaff staff)?  staffPendingRefresh,TResult? Function( CurrentMember member)?  memberPendingRefresh,TResult? Function()?  notLinked,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  signedOut,TResult? Function( AppClaims claims)?  staff,TResult? Function( CurrentStaff staff)?  staffPendingRefresh,TResult? Function()?  notLinked,}) {final _that = this;
 switch (_that) {
 case PrincipalSignedOut() when signedOut != null:
 return signedOut();case PrincipalStaff() when staff != null:
-return staff(_that.claims);case PrincipalMember() when member != null:
-return member(_that.claims);case PrincipalStaffPendingRefresh() when staffPendingRefresh != null:
-return staffPendingRefresh(_that.staff);case PrincipalMemberPendingRefresh() when memberPendingRefresh != null:
-return memberPendingRefresh(_that.member);case PrincipalNotLinked() when notLinked != null:
+return staff(_that.claims);case PrincipalStaffPendingRefresh() when staffPendingRefresh != null:
+return staffPendingRefresh(_that.staff);case PrincipalNotLinked() when notLinked != null:
 return notLinked();case _:
   return null;
 
@@ -296,72 +284,6 @@ as AppClaims,
 /// @nodoc
 
 
-class PrincipalMember implements Principal {
-  const PrincipalMember(this.claims);
-  
-
- final  AppClaims claims;
-
-/// Create a copy of Principal
-/// with the given fields replaced by the non-null parameter values.
-@JsonKey(includeFromJson: false, includeToJson: false)
-@pragma('vm:prefer-inline')
-$PrincipalMemberCopyWith<PrincipalMember> get copyWith => _$PrincipalMemberCopyWithImpl<PrincipalMember>(this, _$identity);
-
-
-
-@override
-bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is PrincipalMember&&(identical(other.claims, claims) || other.claims == claims));
-}
-
-
-@override
-int get hashCode => Object.hash(runtimeType,claims);
-
-@override
-String toString() {
-  return 'Principal.member(claims: $claims)';
-}
-
-
-}
-
-/// @nodoc
-abstract mixin class $PrincipalMemberCopyWith<$Res> implements $PrincipalCopyWith<$Res> {
-  factory $PrincipalMemberCopyWith(PrincipalMember value, $Res Function(PrincipalMember) _then) = _$PrincipalMemberCopyWithImpl;
-@useResult
-$Res call({
- AppClaims claims
-});
-
-
-
-
-}
-/// @nodoc
-class _$PrincipalMemberCopyWithImpl<$Res>
-    implements $PrincipalMemberCopyWith<$Res> {
-  _$PrincipalMemberCopyWithImpl(this._self, this._then);
-
-  final PrincipalMember _self;
-  final $Res Function(PrincipalMember) _then;
-
-/// Create a copy of Principal
-/// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? claims = null,}) {
-  return _then(PrincipalMember(
-null == claims ? _self.claims : claims // ignore: cast_nullable_to_non_nullable
-as AppClaims,
-  ));
-}
-
-
-}
-
-/// @nodoc
-
-
 class PrincipalStaffPendingRefresh implements Principal {
   const PrincipalStaffPendingRefresh(this.staff);
   
@@ -430,81 +352,6 @@ $CurrentStaffCopyWith<$Res> get staff {
   
   return $CurrentStaffCopyWith<$Res>(_self.staff, (value) {
     return _then(_self.copyWith(staff: value));
-  });
-}
-}
-
-/// @nodoc
-
-
-class PrincipalMemberPendingRefresh implements Principal {
-  const PrincipalMemberPendingRefresh(this.member);
-  
-
- final  CurrentMember member;
-
-/// Create a copy of Principal
-/// with the given fields replaced by the non-null parameter values.
-@JsonKey(includeFromJson: false, includeToJson: false)
-@pragma('vm:prefer-inline')
-$PrincipalMemberPendingRefreshCopyWith<PrincipalMemberPendingRefresh> get copyWith => _$PrincipalMemberPendingRefreshCopyWithImpl<PrincipalMemberPendingRefresh>(this, _$identity);
-
-
-
-@override
-bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is PrincipalMemberPendingRefresh&&(identical(other.member, member) || other.member == member));
-}
-
-
-@override
-int get hashCode => Object.hash(runtimeType,member);
-
-@override
-String toString() {
-  return 'Principal.memberPendingRefresh(member: $member)';
-}
-
-
-}
-
-/// @nodoc
-abstract mixin class $PrincipalMemberPendingRefreshCopyWith<$Res> implements $PrincipalCopyWith<$Res> {
-  factory $PrincipalMemberPendingRefreshCopyWith(PrincipalMemberPendingRefresh value, $Res Function(PrincipalMemberPendingRefresh) _then) = _$PrincipalMemberPendingRefreshCopyWithImpl;
-@useResult
-$Res call({
- CurrentMember member
-});
-
-
-$CurrentMemberCopyWith<$Res> get member;
-
-}
-/// @nodoc
-class _$PrincipalMemberPendingRefreshCopyWithImpl<$Res>
-    implements $PrincipalMemberPendingRefreshCopyWith<$Res> {
-  _$PrincipalMemberPendingRefreshCopyWithImpl(this._self, this._then);
-
-  final PrincipalMemberPendingRefresh _self;
-  final $Res Function(PrincipalMemberPendingRefresh) _then;
-
-/// Create a copy of Principal
-/// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? member = null,}) {
-  return _then(PrincipalMemberPendingRefresh(
-null == member ? _self.member : member // ignore: cast_nullable_to_non_nullable
-as CurrentMember,
-  ));
-}
-
-/// Create a copy of Principal
-/// with the given fields replaced by the non-null parameter values.
-@override
-@pragma('vm:prefer-inline')
-$CurrentMemberCopyWith<$Res> get member {
-  
-  return $CurrentMemberCopyWith<$Res>(_self.member, (value) {
-    return _then(_self.copyWith(member: value));
   });
 }
 }

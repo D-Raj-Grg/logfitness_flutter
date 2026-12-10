@@ -52,6 +52,11 @@ Phase 0 items live in the `logfitness_saas` repo. They are listed here because t
 
 ## Phase 3 — Member app
 
+> **Removed 2026-12-10 (owner decision).** Gym Tross is staff-only; members use the
+> separate LOG Fitness app (`../logfitness_membership_flutter`). Everything below was
+> built here and then deleted in 2.0 parity Task 6.1 — see "2.0 parity" further down.
+> Kept as history.
+
 Untouched. `lib/features/member/member_shell.dart` is a `TODO(phase-3)` and
 nothing in `lib/` calls `mint_qr_token`, `book_class_session` or reads
 `class_sessions`; `firebase_messaging` is in `pubspec.yaml` with zero
@@ -665,10 +670,18 @@ Work is on branch `feat/v2`.
       was unreadable for any owner whose gym had sent one. The three invite
       wordings join `kEditableTemplateEvents`, as in the console. PLANNING.md
       §3/§5 record the exception to "unknown fails loudly".
+- [x] **Task 6.1 — Drop the member side of Gym Tross completely** (member-app TASKS
+      "Gym Tross cleanup"). Deleted `lib/features/member/**`, the `/member` route,
+      `current_member`, the member QR mint, and the member class-booking data layer;
+      `qr_flutter` dropped from `pubspec.yaml`. A non-staff session (member claims, or no
+      staff row for the email after `link_staff_account()`) is signed out with "Gym Tross is
+      for gym staff. Members, use the LOG Fitness app." The `/link` step now calls
+      `link_staff_account()`, as the console's `/auth/link` route does. No version bump
+      (single 2.0.0 release at the end).
 
 ## Open questions
 
-- [ ] Nepali-language UI at launch, or English-only? (bites harder on the member shell)
+- [ ] Nepali-language UI at launch, or English-only? (the member shell it bit hardest on is gone; members use the LOG Fitness app)
 - [ ] Is the home branch binding for billing, or can any branch collect a renewal?
 - [x] How much staff parity belongs on mobile — is Phase 6 worth building, or does the console stay sole surface?
       Answered 2026-09-09: **full parity**, both surfaces. See "Staff parity

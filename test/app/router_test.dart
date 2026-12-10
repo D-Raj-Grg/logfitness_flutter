@@ -15,10 +15,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/app/router.dart';
 import 'package:logfitness_flutter/data/auth/auth_repository.dart';
-import 'package:logfitness_flutter/data/auth/current_member.dart';
 import 'package:logfitness_flutter/data/auth/current_staff.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/auth/auth_controller.dart';
+import 'package:logfitness_flutter/features/auth/auth_error_text.dart';
 import 'package:logfitness_flutter/supabase/app_claims.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -60,20 +60,6 @@ const _currentStaff = CurrentStaff(
   email: 'sita@example.com',
   role: StaffRole.frontDesk,
   branchIds: ['branch-1'],
-);
-
-const _currentMember = CurrentMember(
-  memberId: 'member-1',
-  orgId: 'org-1',
-  orgName: 'Lord of Gyms',
-  currency: 'NPR',
-  timezone: 'Asia/Kathmandu',
-  homeBranchId: 'branch-1',
-  homeBranchName: 'Main branch',
-  memberCode: 'M-001',
-  fullName: 'Ram Member',
-  phone: '9800000000',
-  status: MemberStatus.active,
 );
 
 /// Pumps the app router with `principalProvider` fixed to [principalValue]
@@ -139,19 +125,22 @@ final _claimsHolderProvider = NotifierProvider<_ClaimsHolder, AppClaims?>(
   _ClaimsHolder.new,
 );
 
-/// Only [signOut] is exercised by the test below; every other member throws
+/// Only [signOut] (and [linkStaffAccount] when told to fail) are exercised;
+/// every other member throws
 /// so an accidental call surfaces immediately instead of silently no-oping.
 class _FakeAuthRepository implements AuthRepository {
-
   @override
   Future<void> sendPasswordReset(String email) async {}
 
   @override
   Future<UserResponse> updatePassword(String password) async =>
       UserResponse.fromJson(const <String, dynamic>{});
-  _FakeAuthRepository(this.onSignOut);
+  _FakeAuthRepository(this.onSignOut, {this.linkFailure});
 
   final void Function() onSignOut;
+
+  /// When set, [linkStaffAccount] raises it instead of being unimplemented.
+  final LinkFailure? linkFailure;
 
   @override
   Future<void> signOut() async => onSignOut();
@@ -166,10 +155,11 @@ class _FakeAuthRepository implements AuthRepository {
   Future<Session?> refreshSession() => throw UnimplementedError();
 
   @override
-  Future<String> linkMemberAccount() => throw UnimplementedError();
-
-  @override
-  Future<CurrentMember?> currentMember() async => null;
+  Future<String> linkStaffAccount() async {
+    final failure = linkFailure;
+    if (failure == null) throw UnimplementedError();
+    throw LinkException(failure);
+  }
 
   @override
   Future<CurrentStaff?> currentStaff() async => null;
@@ -185,14 +175,13 @@ void main() {
     expect(landed.path, loginPath);
   });
 
-  testWidgets(
-    'still resolving parks on /splash, never flashing /login',
-    (tester) async {
-      final landed = await _landed(tester, const AsyncValue.loading());
+  testWidgets('still resolving parks on /splash, never flashing /login', (
+    tester,
+  ) async {
+    final landed = await _landed(tester, const AsyncValue.loading());
 
-      expect(landed.path, splashPath);
-    },
-  );
+    expect(landed.path, splashPath);
+  });
 
   testWidgets('staff claims redirect to /staff', (tester) async {
     final landed = await _landed(
@@ -203,42 +192,113 @@ void main() {
     expect(landed.path, staffPath);
   });
 
-  testWidgets('member claims redirect to /member', (tester) async {
+  testWidgets(
+    'member claims never reach a shell: signed out with the staff-only notice',
+    (tester) async {
+      late final ProviderContainer container;
+      var signOutCalls = 0;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sessionProvider.overrideWith(
+              (ref) => ref.watch(_sessionHolderProvider),
+            ),
+            claimsProvider.overrideWith(
+              (ref) => ref.watch(_sessionHolderProvider) == null
+                  ? null
+                  : _memberClaims,
+            ),
+            authRepositoryProvider.overrideWithValue(
+              _FakeAuthRepository(() {
+                signOutCalls++;
+                container.read(_sessionHolderProvider.notifier).clear();
+              }),
+            ),
+          ],
+          child: Consumer(
+            builder: (context, ref, _) {
+              container = ProviderScope.containerOf(context);
+              final router = ref.watch(goRouterProvider);
+              return MaterialApp.router(routerConfig: router);
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final router = container.read(goRouterProvider);
+      expect(router.routerDelegate.currentConfiguration.uri.path, loginPath);
+      expect(signOutCalls, 1);
+      expect(
+        container.read(principalProvider).value,
+        const Principal.signedOut(),
+      );
+      expect(container.read(signInNoticeProvider), kStaffOnlyMessage);
+      expect(
+        find.text(
+          'Gym Tross is for gym staff. Members, use the LOG Fitness app.',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'an account with no staff row goes /link -> signed out -> /login with '
+    'the staff-only sentence',
+    (tester) async {
+      late final ProviderContainer container;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sessionProvider.overrideWith(
+              (ref) => ref.watch(_sessionHolderProvider),
+            ),
+            // Claimless token: principal() asks current_staff(), gets
+            // nothing, and resolves to notLinked.
+            claimsProvider.overrideWithValue(null),
+            authRepositoryProvider.overrideWithValue(
+              _FakeAuthRepository(
+                () => container.read(_sessionHolderProvider.notifier).clear(),
+                linkFailure: LinkFailure.noInvitation,
+              ),
+            ),
+          ],
+          child: Consumer(
+            builder: (context, ref, _) {
+              container = ProviderScope.containerOf(context);
+              final router = ref.watch(goRouterProvider);
+              return MaterialApp.router(routerConfig: router);
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final router = container.read(goRouterProvider);
+      expect(router.routerDelegate.currentConfiguration.uri.path, loginPath);
+      expect(container.read(sessionProvider), isNull);
+      expect(
+        find.text(
+          'Gym Tross is for gym staff. Members, use the LOG Fitness app.',
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('staff pending refresh lands on the staff shell, not /link', (
+    tester,
+  ) async {
     final landed = await _landed(
       tester,
-      const AsyncValue.data(Principal.member(_memberClaims)),
+      const AsyncValue.data(Principal.staffPendingRefresh(_currentStaff)),
     );
 
-    expect(landed.path, memberPath);
+    expect(landed.path, staffPath);
   });
-
-  testWidgets(
-    'staff pending refresh lands on the staff shell, not /link',
-    (tester) async {
-      final landed = await _landed(
-        tester,
-        const AsyncValue.data(
-          Principal.staffPendingRefresh(_currentStaff),
-        ),
-      );
-
-      expect(landed.path, staffPath);
-    },
-  );
-
-  testWidgets(
-    'member pending refresh lands on the member shell, not /link',
-    (tester) async {
-      final landed = await _landed(
-        tester,
-        const AsyncValue.data(
-          Principal.memberPendingRefresh(_currentMember),
-        ),
-      );
-
-      expect(landed.path, memberPath);
-    },
-  );
 
   testWidgets('not linked redirects to /link', (tester) async {
     final landed = await _landed(
@@ -272,28 +332,23 @@ void main() {
     },
   );
 
-  testWidgets(
-    'a resolved principal is not stranded on /set-password',
-    (tester) async {
-      // The carve-out used to be unconditional, which left a member who had
-      // set a password and been linked stuck on that screen for good.
-      final landed = await _landed(
-        tester,
-        const AsyncValue.data(Principal.member(_memberClaims)),
-        session: _fakeSession(),
-      );
-      expect(landed.path, memberPath);
+  testWidgets('a resolved principal is not stranded on /set-password', (
+    tester,
+  ) async {
+    // The carve-out used to be unconditional, which left a user who had
+    // set a password and been linked stuck on that screen for good.
+    final landed = await _landed(
+      tester,
+      const AsyncValue.data(Principal.staff(_staffClaims)),
+    );
+    expect(landed.path, staffPath);
 
-      landed.container.read(goRouterProvider).go(setPasswordPath);
-      await tester.pumpAndSettle();
+    landed.container.read(goRouterProvider).go(setPasswordPath);
+    await tester.pumpAndSettle();
 
-      final router = landed.container.read(goRouterProvider);
-      expect(
-        router.routerDelegate.currentConfiguration.uri.path,
-        memberPath,
-      );
-    },
-  );
+    final router = landed.container.read(goRouterProvider);
+    expect(router.routerDelegate.currentConfiguration.uri.path, staffPath);
+  });
 
   testWidgets(
     'a principal that fails to resolve lands on splash with a way out',

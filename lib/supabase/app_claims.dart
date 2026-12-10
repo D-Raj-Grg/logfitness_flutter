@@ -53,6 +53,9 @@ class AppClaims {
 
   /// Whether this session belongs to a member principal, as opposed to a
   /// staff principal. A member carries `member_id` and no `staff_role`.
+  /// Gym Tross is staff-only: `principalProvider` signs such a session out,
+  /// but the claim is still decoded so it is recognised, not mistaken for an
+  /// unlinked account.
   bool get isMember => memberId != null && staffRole == null;
 
   /// Whether this session belongs to a staff principal.
@@ -115,7 +118,9 @@ class AppClaims {
         }
         return id;
       }).toList(),
-      staffRole: staffRoleWire is String ? StaffRole.fromDb(staffRoleWire) : null,
+      staffRole: staffRoleWire is String
+          ? StaffRole.fromDb(staffRoleWire)
+          : null,
       memberId: memberId is String ? memberId : null,
       staffId: staffId is String ? staffId : null,
     );
