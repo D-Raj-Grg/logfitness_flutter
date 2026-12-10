@@ -35,6 +35,9 @@ void main() {
         // `announcement_branch_scope` bounds a desk to its own branches, and a
         // desk with none is refused outright.
         StaffCapability.sendAnnouncement,
+        // Added 2026-12-10 with the Cards destination. Transcribed from the
+        // three card stock RPCs, which gate on `jwt_can_serve_members()`.
+        StaffCapability.manageCards,
         // Task 4.4. `member_pin_authorize` gates `app_invite_preview` and
         // `invite_member_to_app` on `jwt_can_serve_members()`, which is
         // {owner, manager, front_desk}; the console's `DESK_ROLES`.
@@ -48,6 +51,31 @@ void main() {
         StaffCapability.managePins,
       });
     });
+
+    test(
+      'numbering a run of cards is a purchasing decision, not the desk\'s',
+      () {
+        // `create_card_stock_range` raises "Only owners and managers can number
+        // cards". The desk handles cards; it does not order them.
+        expect(
+          capabilitiesFor(StaffRole.frontDesk),
+          isNot(contains(StaffCapability.numberCards)),
+        );
+        expect(
+          capabilitiesFor(StaffRole.manager),
+          contains(StaffCapability.numberCards),
+        );
+        expect(
+          capabilitiesFor(StaffRole.owner),
+          contains(StaffCapability.numberCards),
+        );
+        // A trainer holds neither half of the card surface.
+        expect(
+          capabilitiesFor(StaffRole.trainer),
+          isNot(contains(StaffCapability.manageCards)),
+        );
+      },
+    );
 
     test('inviting many at once is the manager row, not the front desk', () {
       // `app_invite_bulk_count` and `invite_members_to_app_bulk` raise

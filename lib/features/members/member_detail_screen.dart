@@ -1098,7 +1098,10 @@ class _ActionsTab extends ConsumerWidget {
             ref.invalidate(memberFreezesProvider(profile.member.id));
           },
         ),
-        MemberAdminPanel(member: profile.member),
+        MemberAdminPanel(
+          member: profile.member,
+          cardNo: profile.overview.cardNo,
+        ),
         // The member's LOG Fitness app PIN; nothing for a trainer.
         MemberPinTile(
           memberId: profile.member.id,

@@ -370,4 +370,24 @@ void main() {
       );
     });
   });
+
+  group('CardStockStatus', () {
+    test('round-trips every wire value', () {
+      for (final value in ['free', 'lost', 'retired']) {
+        expect(CardStockStatus.fromDb(value).toDb(), value);
+      }
+    });
+
+    test('throws UnknownEnumValue on a bogus value', () {
+      // "assigned" is the trap: it is what the list shows, and it is not a
+      // value the column can hold -- see the enum's own comment.
+      for (final value in ['assigned', 'bogus']) {
+        expect(
+          () => CardStockStatus.fromDb(value),
+          throwsA(isA<UnknownEnumValue>()),
+          reason: value,
+        );
+      }
+    });
+  });
 }

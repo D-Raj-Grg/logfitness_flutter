@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/features/attendance/check_in_screen.dart';
 import 'package:logfitness_flutter/features/attendance/who_came_screen.dart';
+import 'package:logfitness_flutter/features/cards/cards_screen.dart';
 import 'package:logfitness_flutter/features/members/member_list_screen.dart';
 import 'package:logfitness_flutter/features/notifications/messages_screen.dart';
 import 'package:logfitness_flutter/features/settings/settings_screen.dart';
@@ -239,6 +240,19 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     requires: StaffCapability.checkIn,
     builder: _whoCameScreen,
   ),
+  // Side menu only, by the same ordering: the desk reaches for a card when a
+  // member asks for one or hands one back, which is a thing it does from a
+  // member's profile or this list, not the screen it works from all day. The
+  // console lists Cards beside Members; here it follows Check-in, which is
+  // also a lookup by something the desk is holding.
+  StaffDestination(
+    id: 'cards',
+    label: 'Cards',
+    icon: Icons.credit_card_outlined,
+    selectedIcon: Icons.credit_card,
+    requires: StaffCapability.manageCards,
+    builder: _cardsScreen,
+  ),
   // Staff administration, moved here from the console by an owner decision
   // on 2026-12-10 (CLAUDE.md, "Scope discipline"). Side menu only, by
   // ordering: it is declared after every role's first four destinations, so
@@ -298,6 +312,10 @@ Widget _checkInScreen() => const CheckInScreen();
 /// The attendance log for a day or a run of days. A top-level function rather
 /// than a closure so [staffDestinations] can stay `const`.
 Widget _whoCameScreen() => const WhoCameScreen();
+
+/// Printed card stock and who holds a card. A top-level function rather than
+/// a closure so [staffDestinations] can stay `const`.
+Widget _cardsScreen() => const CardsScreen();
 
 /// The visitor log, sub-project B's screen. A top-level function rather than
 /// a closure so [staffDestinations] can stay `const`.
