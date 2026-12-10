@@ -368,7 +368,7 @@ Shipped by sub-projects C, D and E; ticked 2026-09-11 against the code.
 
 ## Phase 6 — Staff reports and admin
 
-- [ ] Branch and chain collection reports, read-only, date-ranged. `daily_collection` is today-only today; a ranged report is the new part
+- [x] Branch and chain collection reports, read-only, date-ranged. Done 2026-12-10 (2.0 Task 2.3): the Collection sheet takes a date range and follows the branch scope
 - [ ] Expiring-soon and arrears dashboards for managers and owners. **Arrears half is done** (Phase 5) and is what the Reports destination opens on; expiring-soon is not built, and when it lands Reports becomes an index with both behind it
 - [x] Plan catalog view and management (2026-10-07: add, edit, activate/deactivate, mirroring the console's `/plans`; no delete, the console has none) — Settings -> This gym -> Plans (owner and manager, `StaffCapability.managePlans`), with a read-only Branches list beside it; `lib/features/settings/catalogue/`, validators in `lib/domain/validation/plan_form.dart`
 - [ ] Class and trainer schedule view (read-only; editing stays on the web console)
@@ -389,7 +389,7 @@ Shipped by sub-projects C, D and E; ticked 2026-09-11 against the code.
 
 <!-- Format: - [ ] **YYYY-MM-DD** What was found and what to do about it -->
 
-- [ ] **2026-10-07** `test/features/staff/staff_capabilities_test.dart` "owner: manager capability, widened to every branch" fails (expected vs actual capability set); not touched by the Settings/More redesign, likely a concurrent edit to `staff_capabilities.dart`. Check which side is stale.
+- [x] **2026-10-07** (green again at the 2.0 baseline, 2026-12-10; for its expected state now see "2.0 testing phase") `test/features/staff/staff_capabilities_test.dart` "owner: manager capability, widened to every branch" fails (expected vs actual capability set); not touched by the Settings/More redesign, likely a concurrent edit to `staff_capabilities.dart`. Check which side is stale.
 - [ ] **2026-09-12** Two deliberate deviations from the console in the
       notification settings, both recorded so a reviewer does not read them as
       drift. (1) The dues rule's minimum amount is capped at 10,000,000
@@ -591,7 +591,7 @@ Shipped by sub-projects C, D and E; ticked 2026-09-11 against the code.
       `../logfitness_saas/TASKS.md`), then offer it on both forms. Until then,
       consent is collected after the fact, on the first edit.
 
-- [ ] **2026-09-10** Two role gates in the mobile lifecycle panel are stricter
+- [x] **2026-09-10** (resolved: front desk has `recordDeparture`, and date changes have their own `adjustMembership`) Two role gates in the mobile lifecycle panel are stricter
       than the console's and want a deliberate decision rather than drift.
       `staff_capabilities.dart` has no capability for *adjust membership dates*,
       so it was gated on `manageMembers` (manager and up), matching the
@@ -1071,8 +1071,101 @@ Work is on branch `feat/v2`.
       timer) and needs rewriting in the testing pass.
 - [ ] **Discovered (wiring task):** `member_lookup_panel.dart` / `member_lookup_controller.dart`
       (and the controller's test) have no caller; they were already orphaned on `main`.
-- [ ] **Discovered (wiring task):** remove `memberAttendanceProvider` if Task 2.3 leaves it
-      without a caller (2.3 was not merged at the time of the wiring task).
+- [ ] **Discovered (wiring task):** remove `memberAttendanceProvider` and
+      `AttendanceRepository.listForMember`: Task 2.3 is merged and nothing calls them.
+
+- [x] **6.3 Docs.** PLANNING.md, CLAUDE.md, this file and `docs/STORE_LISTING.md`
+      ("What's new in 2.0") brought level with the code. No CHANGELOG in this repo.
+- [x] **7.1 (part) Version 2.0.0+16** (highest build in App Store Connect was 15).
+- [ ] **7.1 (rest)** Full gates, IPA and signed AAB builds; upload only with the owner's OK.
+      This build must be on every staff device before the fees cutover in
+      `logfitness_saas/TASKS.md`.
+
+## 2.0 testing phase (not started)
+
+Owner instruction, 2026-12-10: implement first, test later. From that point the only
+gate was `build_runner` + `flutter analyze` (clean).
+
+### Tests and lint
+
+- [ ] Run the full suite on the final tree. It has never run there. The last full runs
+      were on earlier trees or task branches (1196 passed at the 6.2 merge, 1298 on the
+      4.4 branch); a run on `feat/v2` was stopped before it finished.
+- [ ] Run `dart run custom_lint` on the final tree.
+- [ ] Expected to fail: `staff_shell_test.dart` "the Phone dot and badge follow the
+      count" (expects the removed refresh path).
+- [ ] Expected to fail: `staff_shell_test.dart` menu-order assertion (Staff vs Phone).
+- [ ] Likely to fail: `staff_capabilities_test.dart` exact sets per role (Task 3.5 added
+      capabilities).
+- [ ] Likely to fail: staff list widget tests (there are now Roles / Staff tabs and an
+      owner opens on Roles).
+- [ ] Write tests for 3.5 (permission narrowing, `StaffPermissions` re-reads, each gate
+      site), 3.6 (Users & Roles tab and editor) and the wiring (row actions, waiting PIN
+      texts, Phone badge refresh). None exist.
+
+### Reviews not done
+
+- [ ] Tasks 3.5, 3.6 and the wiring task: no review.
+- [ ] The last merges into `feat/v2` (3.1, 2.3 with its conflicts against 2.2, wiring,
+      3.5/3.6): not reviewed.
+- [ ] Review fix rounds never re-reviewed: 2.2, 3.1, 4.1-4.3, 5.1-5.2, 5.3.
+- [ ] Final whole-branch review.
+
+### Never checked on a device or the live database
+
+- [ ] No 2.0 screen has been run on a device or emulator (widget tests only).
+- [ ] Check in / check out and "In the gym now" against real data; a stale cross-branch row.
+- [ ] "Who came" paging with more than 50 check-ins.
+- [ ] Door cards: link, assign, lost/retired, staff cards, with a real reader.
+- [ ] App invites (single and bulk), member PINs, renewal and PIN-reset requests; queued
+      PIN texts showing as Waiting with the PIN masked.
+- [ ] Send now, weekly days off and holidays, holiday date picker.
+- [ ] Gym phone: receive, reply, calls, opt-outs.
+- [ ] Staff invite and password reset from the app. First confirm the live
+      `staff-password-reset` version includes the `staff.edit` check.
+- [ ] Per-gym permissions: narrow a role on the console, resume the app, screens go;
+      a manager on a custom role without `staff.edit`; Users & Roles save and delete.
+- [ ] `/link` for a new, ambiguous (P0003) and inactive staff login.
+- [ ] Whether `authenticated` may call `org_can_send` (by the migrations it may not; the
+      route banner then falls back).
+
+### Owner questions to raise
+
+- [ ] Front desk is still not offered refund, freeze or cancel, though the console's role
+      editor lets a Front desk role have them.
+- [ ] Account -> Staff opens on the Roles tab for owners. Keep?
+- [ ] Trainers' only work screen, Classes, still says "Not built yet."
+- [ ] The bottom bar is hidden on menu-only screens. Keep?
+
+### Deferred minor findings
+
+From the task reviews and reports; not all re-checked against the final tree.
+
+- [ ] App-wide: Riverpod's default retry shows a spinner for about 38 s before a first-load failure.
+- [ ] App-wide: `mapError` replaces some RPC 42501 sentences (Adjust price among them) with the generic refusal.
+- [ ] Auth: a claims decode error on `/link` becomes a retry loop; stale doc comments in `link_screen.dart` and `auth_deep_links.dart`.
+- [ ] Fees: unknown `charge_rule` fails the whole read; plan screens use `FeeSetup.legacy` for display; "Add fee" / "Edit fee" differ from the console.
+- [ ] Menu: the count dot has no semantics label; the shell rebuilds on every count change.
+- [ ] Freeze: a null `freezeAvailable` reads "Used".
+- [ ] Visitors: the 45 s poll keeps running while the tab is hidden; `reloadQuietly` can race a manual refresh; hints delay first paint.
+- [ ] Check-out: setting and roster are not re-read after a change made elsewhere; "They were already checked out." is practically unreachable; the roster strictly decodes fields it never shows.
+- [ ] Who came: no link from Check-in; tiles vanish on an empty day; duplicated snackbar listener; `loadMore` during refresh unchecked.
+- [ ] Delivery log: no "Via" filter; the Via line can ellipsize early; no SIM reader name on the member's Messages tab; `getSmsSendingStatus` untested.
+- [ ] Cards: invalid-UID wording differs from the console; no summary tiles; no card number on member rows; unknown-tap list includes chips already in use; a late page can land after a write.
+- [ ] Staff: a failed roles read leaves an empty picker with no reason; unknown `staff.status` fails the list; the invite lists every branch to a manager; detail screen needs splitting.
+- [ ] Requests: the copied PIN stays on the clipboard; the two request repositories duplicate logic; small tap targets on member names.
+- [ ] App invites: chips flicker on load more; preview retries swallow network errors; no QR of the download link; "Sending..." can go stale past 25 messages; sheet may be dragged shut mid-send; legacy-only invite shows "pending" beside "Not invited yet".
+- [ ] Gym schedule and Send now: one busy flag labels both buttons; a test refusal is reworded as owner-only.
+- [ ] Phone: SMS segment count differs from the console; call log re-read grows with paging; `*` and `#` stripped when dialling; Remove buttons vanish while busy.
+- [ ] Adjust price: no test of the Actions-tab wiring; typed values are lost on a failed write; one test comment misstates the console.
+- [ ] Large files to split: `app_invite_sheet.dart`, `membership_action_panel.dart`, `staff_detail_screen.dart`.
+
+### Outside this repo
+
+- [ ] `logfitness_saas/TASKS.md`: tick the Flutter items for the new notification events,
+      Adjust price and hiding check-out; correct the line saying Gym Tross keeps a member shell.
+- [ ] `logfitness_membership_flutter/TASKS.md`: tick and reword "Gym Tross cleanup".
+- [ ] Confirm `/forgot-password` is in the Auth redirect allow-list (staff reset emails).
 
 ## Open questions
 
@@ -1084,4 +1177,4 @@ Work is on branch `feat/v2`.
       capabilities and the database stays the single boundary for both.
 - [ ] Push provider — FCM directly, or OneSignal? Affects the upstream fanout contract
 - [ ] Do trainers get PT-session tooling in v1, or a read-only shell?
-- [ ] Phone OTP member login — deferred until an SMS gateway is chosen; invite/email is v1
+- [x] Phone OTP member login — moot here since 2026-12-10: member login belongs to the LOG Fitness app

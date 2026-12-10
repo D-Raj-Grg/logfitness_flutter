@@ -23,10 +23,12 @@ work and stays.
 Mobile owns the counter: scan check-in, collect payment, walk-in signup, renewals, today's
 collection — and, since the parity decision of 2026-09-09, the rest of the member surface too:
 the visitor log, the member list and detail, the membership lifecycle, refunds and reversals,
-archiving, and member-app invitations. **Staff administration came here on 2026-12-10**
+archiving, member-app invitations, PINs and member requests, printed door cards, the gym SIM's
+inbox, plans, fees and the gym schedule. **Staff administration came here on 2026-12-10**
 (owner decision) — inviting staff, status, roles and branch assignments, staff door cards and
-clock-ins, and password resets. **What stays on the web console is creating branches** —
-along with timetable editing and plan catalog management. **Notification gateway
+clock-ins, and password resets. **What stays on the web console is creating and editing
+branches** — along with timetable editing, the card designer and numbering a run of cards,
+and the SIM modem's own settings (call forwarding, delivery reports, device commands). **Notification gateway
 configuration moved here on 2026-09-12** — see `TASKS.md`, "Notifications parity" — so the
 whole messaging surface now lives on both clients: the delivery log, the gateway, the
 reminder schedule, the gym's own wording, and sending one member or one walk-in a message
@@ -41,14 +43,16 @@ by hand. See `TASKS.md`, "Staff parity programme".
 | SDK | Flutter 3.38 / Dart 3.10 | Pin the constraint in `pubspec.yaml`. Installed globally; no fvm, no melos. |
 | Backend | `supabase_flutter` | Auth, PostgREST, Realtime. Same project as the web console. No separate backend. |
 | State + DI | `flutter_riverpod` + `riverpod_annotation` | Codegen providers. No global singletons, no service locator. |
-| Routing | `go_router` | Typed routes with a single auth + role redirect guard. |
+| Routing | `go_router` | A few top-level routes (splash, login, link, set password, staff shell) behind a single auth + role redirect guard. Screens inside the shell are switched by the side menu and pushed with `Navigator`, not routed. |
 | Models | `freezed` + `json_serializable` | Generated off the Supabase schema. Never hand-written. |
 | Codegen | `build_runner` | Shared by riverpod, freezed, and go_router. |
-| QR | `mobile_scanner` | Staff scans; member screen renders the minted token. |
+| QR | `mobile_scanner` | Staff scan the token the LOG Fitness app renders. This app renders no QR. |
 | Photos | `image_picker` | Camera or gallery, for the member photo. Added 2026-09-11. Downscaled and re-encoded on pick, because the `member-photos` bucket caps an object at 5&nbsp;MB and a phone camera clears that on its own. Not `camera`: this needs one still image with the system UI, not a viewfinder. |
 | Push | `firebase_messaging` | Declared, and still with zero references behind it. FCM vs. OneSignal is still open — see §10 — and push was **explicitly deferred** when the rest of the notification surface landed on 2026-09-12. |
 | Session | `flutter_secure_storage` | Refresh token at rest. |
 | Preferences | `shared_preferences` | Non-secret settings that survive a restart — the theme choice today. Deliberately not `flutter_secure_storage`: a display preference is not a credential, and putting it in the keychain would blur where secrets live. |
+| Links | `url_launcher` | Legal and support pages, and dialling a number. |
+| Documents | `pdf`, `printing`, `share_plus`, `path_provider` | Invoice and receipt PDFs: build, print, share. |
 | Formatting | `intl` | Money and dates. Locale and timezone come from `orgs`, not from the device. |
 | Lints | `flutter_lints` + `custom_lint` + `riverpod_lint` | `flutter analyze` clean is a merge gate. |
 
@@ -87,8 +91,17 @@ value must fail loudly rather than silently fall through to a default. **One exc
 (owner-approved 2026-12-10): `NotificationEvent` and `NotificationProviderKind`** — see §5.
 
 **Role shell.** `go_router`'s redirect reads the resolved principal and routes staff to the
-staff shell; there is no member shell (members are signed out, see §1). This is navigation, not
+staff shell; there is no member shell (members are signed out, see §1). Inside the shell a side
+menu lists every destination the person is offered (grouped Front desk / Reports and messages /
+Account), and the bottom bar carries the first four of them. This is navigation, not
 authorization — the database decides what the session can actually see.
+
+**Per-gym permissions.** Each gym edits its own roles. `get_my_permissions()` feeds
+`staffPermissionsProvider`, and `staffCapabilitiesProvider` is the base-role map in
+`staff_capabilities.dart` **minus** every capability whose permission keys are not all held:
+permissions only narrow, never widen. While the set is unknown the base-role map applies; a
+failed re-read keeps the last set read. Screens ask for a `StaffCapability`, never for a role
+or a key. Unknown permission keys are dropped, as the console drops them.
 
 **Offline stance.** Deferred, not solved. Cache reads aggressively and keep the check-in
 interaction optimistic so the counter never blocks on the network. Do not build a local write
@@ -98,12 +111,15 @@ queue, a sync engine, or a local database in v1.
 
 ## 4. Roles
 
-| Role | Surface | Capabilities |
+These are the base roles' ceilings; a gym's own role can only take things away (§3). The full
+table is `staff_capabilities.dart`.
+
+| Base role | Surface | Capabilities |
 | --- | --- | --- |
-| `front_desk` | Staff shell | Check-in (scan and manual), collect payment, walk-in signup, renewals, today's collection. Scoped to assigned branches. |
-| `trainer` | Staff shell | Own classes and sessions, attendance for them. Scoped to assigned branches. |
-| `manager` | Staff shell | Everything front desk can do, plus member management, freezes, cancellations, refunds, and branch reports. Scoped to assigned branches. |
-| `owner` | Staff shell | Manager capability across every branch in the org. Creating branches stays on the web console. Staff administration — inviting staff, status, roles and branch assignments — is in this app since 2026-12-10 (`manageStaff`, owner and manager; RLS bounds a manager to front desk and trainers at their own branches). Notification configuration — the gateway, the reminder rules and the templates — is owner-only here too, and the RLS policies on `notification_providers`, `notification_rules` and `notification_templates` say so independently of any gate in `staff_capabilities.dart`. Everything else reached parity on 2026-09-09; see `TASKS.md`, "Staff parity programme". |
+| `front_desk` | Staff shell | Check-in (scan and manual), who came, payments, renewals, walk-ins, member records (add, edit, mark left, door card, PIN, app invite), member requests, printed cards, one-off messages and announcements. Scoped to assigned branches. |
+| `trainer` | Staff shell | A Classes destination that is still a "Not built yet." placeholder, and Settings. |
+| `manager` | Staff shell | Everything front desk can do, plus freezes, cancellations, date and price adjustments, refunds and reversals, archiving, arrears, plans, gym schedule, the delivery log, bulk app invites, the gym phone, and staff administration for front desk and trainers at their own branches. |
+| `owner` | Staff shell | Manager capability across every branch, plus Users & Roles, gym profile, fees, preferences, SMS opt-outs, deleting visitors, and notification configuration (gateway, reminder rules, templates, Send now). The RLS policies on `notification_providers`, `notification_rules` and `notification_templates` say so independently of any gate in `staff_capabilities.dart`. Creating branches stays on the web console. |
 
 Staff roles match the `staff_role` Postgres enum exactly. `member` is a distinct principal type
 that reaches the database through its own RLS policies — from the LOG Fitness app, not this
@@ -118,8 +134,9 @@ and `../logfitness_saas/supabase/migrations/`.** Do not restate or fork it here.
 must know:
 
 **Identity.** `members.phone` is unique per org — phone is the identity anchor in this market,
-and stays the search key. Login is by invited email; phone OTP is deferred. `members.auth_user_id` is nullable and is the link this
-app populates. `members.home_branch_id` sets the member's home branch.
+and stays the search key. Staff log in by email. Member logins belong to the LOG Fitness app;
+this app never writes `members.auth_user_id` or `staff.auth_user_id`. `members.home_branch_id`
+sets the member's home branch.
 
 **Postgres enums the client mirrors:**
 
@@ -147,6 +164,11 @@ notification_status    queued | sending | sent | failed | cancelled | skipped
 announcement_audience  members | visitors | both
 announcement_status    scheduled | sending | cancelled
 ```
+
+Also mirrored, each failing loudly: `discount_reason`, `visitor_kind`, `visitor_status`,
+`branch_status`, `attendance_method`, and the checked-text columns `fees.charge_rule`
+(`once | every_sale`), card stock status (`free | lost | retired`), renewal and PIN-reset
+request status (`pending | done | rejected`) and `staff.status` (`invited | active | inactive`).
 
 `announcement_overview.state` (`cancelled | scheduled | sending | sent`) looks
 like one of these and is not: it is a `case` expression in the view, derived
@@ -178,42 +200,35 @@ under an "Other" heading with its own toggle. Every other enum keeps failing
 loudly. Adding a real value is still the
 right response; `unknown` only stops the log dying in the meantime.
 
-**RPC surface — call these, do not reimplement:**
+**RPC surface — call these, do not reimplement.** This is every RPC `lib/` calls:
 
 ```
-register_member       renew_membership     record_payment
-refund_payment        reverse_payment      adjust_membership_dates
-freeze_membership     unfreeze_membership  cancel_membership
-set_member_left       reactivate_member    archive_member
-restore_member        invite_member        convert_visitor
-check_in_member       check_out_member     in_gym_now
-mint_qr_token         verify_qr_token      current_staff
-daily_collection(...) arrears_report(p_branch_id default null)
+-- session, permissions
+current_staff              link_staff_account         get_my_permissions
 
-enqueue_notification                 retry_notification
-cancel_notification                  member_notification_preview
-send_member_notification             visitor_notification_preview
-send_visitor_notification            notification_template_preview
-org_notification_locale              notification_has_credential
-set_notification_credential          clear_notification_credential
-request_notification_gateway_balance read_notification_gateway_balance
-sms_route(p_org_id)                  org_can_send(p_org_id, p_channel)
-pin_messages_waiting(p_branch_ids default null)
+-- members, memberships, money
+register_member            archive_member             restore_member
+set_member_left            reactivate_member          renew_membership
+freeze_membership(.., p_frozen_until)                 unfreeze_membership
+cancel_membership          adjust_membership_dates
+adjust_membership_discount(p_membership_id, p_discount_paisa, p_discount_reason,
+                           p_reason, p_discount_note default null)
+record_payment             refund_payment             reverse_payment
+daily_collection(p_on, p_branch_ids, p_to)            arrears_report(p_branch_id default null)
 
-announcement_audience_count          send_announcement
-send_announcement_test               cancel_announcement
+-- door, attendance, visitors
+check_in_member            check_out_member           in_gym_now
+verify_qr_token            convert_visitor            mark_visitor_arrived
 
+-- door cards
 assign_member_card(p_member_id, p_card_uid, p_replace default false)
 revoke_member_card(p_member_id, p_reason)
-
-next_free_card_no()
-link_card_stock_uid(p_card_no, p_card_uid)
+next_free_card_no()        link_card_stock_uid(p_card_no, p_card_uid)
 assign_card_stock_to_member(p_member_id, p_card_no, p_card_uid default null,
                             p_replace default false)
 set_card_stock_status(p_card_no, p_status, p_reason default null)
 
-adjust_membership_discount(p_membership_id, p_discount_paisa, p_discount_reason,
-                           p_reason, p_discount_note default null)
+-- member app: invites, PINs, requests
 app_invite_preview(p_member_id, p_format, p_custom_body default null,
                    p_channel default 'sms')
 invite_member_to_app(p_member_id, p_channel default 'sms',
@@ -221,62 +236,79 @@ invite_member_to_app(p_member_id, p_channel default 'sms',
 app_invite_bulk_count(p_audience, p_channel default 'sms')
 invite_members_to_app_bulk(p_audience, p_channel default 'sms',
                            p_format default 'page', p_custom_body default null)
+member_pin_status          set_member_pin             clear_member_pin
+send_member_pin_sms        handle_pin_reset_request
 handle_renewal_request(p_request_id, p_status, p_note default null)
-member_pin_status(p_member_id)       clear_member_pin(p_member_id)
-set_member_pin(p_member_id, p_pin default null)
-send_member_pin_sms(p_member_id)     handle_pin_reset_request(p_request_id)
-```
 
-The four app-invite RPCs (`20261210050100`–`20261210050800`, 2.0 parity Task 4.4)
-are what "Mobile app" on a member's Actions tab and "Invite to app" on the list
-call. `invite_member_to_app` makes a **new PIN** and queues the invite; only a
-masked destination comes back, never the PIN, which is scrubbed from every copy
-staff can read. `app_invite_preview` / `invite_member_to_app` guard on
-`member_pin_authorize` (`jwt_can_serve_members()`, plus the member's branch
-outside the owner) and the two bulk RPCs on owner / manager; they raise their
-sentence for the desk under 23514, P0002 and 42501, which the app shows as
-written. `invite_member` (the old email link) is no longer called from any
-screen, and its Dart wrapper is gone.
+-- notifications and announcements
+enqueue_notification       retry_notification         cancel_notification
+member_notification_preview            send_member_notification
+visitor_notification_preview           send_visitor_notification
+notification_template_preview          org_notification_locale
+notification_has_credential            set_notification_credential
+clear_notification_credential          request_notification_gateway_balance
+read_notification_gateway_balance      pin_messages_waiting(p_branch_ids default null)
+sms_route(p_org_id)        org_can_send(p_org_id, p_channel)
+send_now_preview(p_event)  send_notification_now(p_event, p_include_recent default false)
+announcement_audience_count            send_announcement
+send_announcement_test                 cancel_announcement
+
+-- gym phone (SIM inbox)
 phone_conversations(p_search default null, p_limit default 50)
-phone_thread(p_msisdn, p_limit default 100)    phone_send(p_to, p_body)
-phone_mark_read(p_msisdn)                      phone_mark_calls_seen()
-phone_unread_counts()                          phone_set_opt_out(p_msisdn, p_out)
+phone_thread(p_msisdn, p_limit default 100)           phone_send(p_to, p_body)
+phone_mark_read(p_msisdn)  phone_mark_calls_seen      phone_unread_counts
+phone_set_opt_out(p_msisdn, p_out)
+
+-- settings
+set_org_setting            add_org_holiday(p_on_date, p_name)
+remove_org_holiday(p_id)
+
+-- staff
+assign_staff_card          revoke_staff_card          staff_attendance_summary
+save_staff_role
 ```
 
-The seven Phone RPCs are the gym SIM's inbox (2026-12-06 onward, 2.0 parity
-Task 5.3). Reading and replying (`phone_conversations`, `phone_thread`,
-`phone_send`, the two mark calls and the counts) are owner and manager; a front
-desk is refused 42501, which `StaffCapability.usePhone` mirrors so the entry is
-not offered. `phone_set_opt_out` is the owner's alone
-(`StaffCapability.managePhoneOptOuts`). The call log and the opt-out list are
-read straight from `sim_calls` and `sms_opt_outs` (RLS), and call forwarding,
-delivery reports and the SIM's own settings stay on the web console: they queue
-commands to the modem.
+`org_can_send` is, going by the upstream migrations, not executable by `authenticated`; the SMS
+route banner swallows that refusal and falls back to reading the rows.
 
-The two card RPCs landed with `TASKS.md`'s "RFID cards" (2026-10-12). Both are
+**Edge Function: `staff-password-reset`.** `functions.invoke` with `{staff_id, password}`, from
+the staff record. It exists because setting another person's password needs the service role.
+The app shows the function's `message` or `error` as written, and "Password resets are not
+available yet. Use the web console." for a gateway 404 or no connection.
+
+**App invites.** `invite_member_to_app` makes a **new PIN** and queues the invite; only a
+masked destination comes back, never the PIN, which is scrubbed from every copy staff can read.
+`app_invite_preview` / `invite_member_to_app` guard on `member_pin_authorize`
+(`jwt_can_serve_members()`, plus the member's branch outside the owner) and the two bulk RPCs
+on owner / manager; they raise their sentence for the desk under 23514, P0002 and 42501, which
+the app shows as written. The old email-link `invite_member` is no longer called.
+
+**Gym phone.** Reading and replying are owner and manager; a front desk is refused 42501, which
+`StaffCapability.usePhone` mirrors. `phone_set_opt_out` is the owner's alone
+(`managePhoneOptOuts`). The call log and the opt-out list are read straight from `sim_calls` and
+`sms_opt_outs` (RLS). Call forwarding, delivery reports and the SIM's own settings stay on the
+web console: they queue commands to the modem.
+
+**Users & Roles.** `save_staff_role` writes a gym's role and its permissions; the catalogue,
+roles and holders are read from `permissions`, `staff_roles`, `staff_role_permissions` and
+`staff`. Inviting and editing staff are RLS writes on `staff` (`role_id` with its base `role`),
+followed for an invite by `enqueue_notification` (`staff_invite`).
+
+The member-card RPCs landed with `TASKS.md`'s "RFID cards" (2026-10-12). Both are
 security invoker, so RLS (`jwt_can_serve_members()`) decides who may run them.
 The door itself is `rfid_check_in`, which is SECURITY DEFINER, granted to
 `service_role` only, and called by the `rfid-check` edge function on behalf of
 a reader. It is **never callable from a client** -- this app included -- and is
 listed here only so nobody goes looking.
 
-The four printed-card-stock RPCs (`next_free_card_no`, `link_card_stock_uid`,
-`assign_card_stock_to_member`, `set_card_stock_status`) are the Cards
-destination's calls (`TASKS.md`, "2.0 parity programme", Task 3.1); the reads
-are the `card_stock_overview` and `member_card_holders` views, and the staff
-role is checked in the database, not here (`manageCards` only hides the
-destination). A refusal -- "Card 0004 is in someone's hand; revoke it first",
-"That chip is card 0007" -- is the database's own sentence and is shown as
-written. Numbering a run of cards and the designer stay on the web console:
-they end in a print-shop PDF.
+The printed-card-stock RPCs are the Cards destination's calls; the reads are the
+`card_stock_overview` and `member_card_holders` views, and the staff role is checked in the
+database (`manageCards` only hides the destination). A refusal is the database's own sentence
+and is shown as written. Numbering a run of cards and the designer stay on the web console.
 
-`adjust_membership_discount` is the console's "Adjust price" (`20260920120200`),
-added to this app by 2.0 parity Task 6.2. It is security invoker and refuses
-anyone but an owner or the membership's branch manager with `42501`; the
-price can only come down, never below what has been collected, and the
-subtotal and `price_paisa` never move -- the discount and the invoice total do.
-`MembershipActionPanel` offers it to `StaffCapability.manageMembers` only, which
-is a courtesy: the RPC is the gate.
+`adjust_membership_discount` is the console's "Adjust price". It is security invoker and
+refuses anyone but an owner or the membership's branch manager with `42501`; the price can
+only come down, never below what has been collected.
 
 The notification block landed on 2026-09-12 with `TASKS.md`'s "Notifications
 parity"; the four announcement RPCs on 2026-09-18 with "Announcements". Three of
@@ -307,14 +339,14 @@ and the sample. The sheet's "try it on one number" reuses `send_announcement_tes
 lives in the wording editor beside "Save wording" (one per event, as the console), not on the rule
 rows: the RPCs render the saved wording, so the sheet warns when the wording box has unsaved text.
 
-Seventeen of these, plus the fourteen notification RPCs above and the four
-notification tables behind them, now have a **second consumer**. Changing an argument list or
+These now have a **second consumer** beside the web console (and some a third, the LOG Fitness
+app). Changing an argument list or
 a returned shape breaks a shipped app that updates on a store's schedule rather
 than on deploy; the corresponding note lives in
 `../logfitness_saas/TASKS.md`. Adding an argument with a default is safe;
 reordering or renaming is not.
 
-`daily_collection`, `daily_collection_summary` and `daily_collection_detail` take
+`daily_collection` takes
 `(p_on date default null, p_branch_ids uuid[] default null, p_to date default null)`
 (`20261103100000_daily_collection_date_range.sql`): the window is `p_on .. coalesce(p_to, p_on)`,
 both ends inclusive and both the org's own days, and omitting both is the org's today. The app
@@ -343,6 +375,7 @@ without looping:
 | No session | `sessionProvider` is null | `/login` |
 | Signed in, not linked | Session present, no `member_id` / `staff_role` claim, and `current_staff()` returns nothing | `/link` — claims a staff invitation via `link_staff_account()` (as the console's `/auth/link` does), then refreshes the session so claims arrive. No staff row for the email → signed out with the staff-only sentence |
 | Linked staff | `staff_role` claim, or `current_staff()` returns a row | Staff shell |
+| Inactive staff | The link succeeds but the refreshed token has no staff claims and `current_staff()` returns nothing | Signed out with "This staff login is not active. Ask your gym owner to turn it back on." |
 | Member | `member_id` claim | Signed out with "Gym Tross is for gym staff. Members, use the LOG Fitness app." |
 
 `current_staff()` is a security-definer RPC precisely so it can be read before claims exist. Linking only takes effect after `refreshSession()`, so the link step must
@@ -367,8 +400,10 @@ lib/main.dart
 lib/app/                  router, theme, role shell, bootstrap
 lib/supabase/             client, session, claims
 lib/data/<module>/        repository + generated models
-                          (members, memberships, payments, plans,
-                           classes, attendance, visitors)
+                          (announcements, attendance, auth, branches, cards,
+                           documents, fees, members, memberships, notifications,
+                           orgs, payments, phone, photos, plans, requests, staff,
+                           visitors)
 lib/domain/               formatters, enums, shared value types
 lib/features/<module>/    screens, widgets, controllers
 test/                     mirrors lib/ one-to-one
@@ -408,38 +443,26 @@ Ordered and sequential. Do not skip ahead without an explicit instruction.
 Card-on-file and Stripe recurring billing · member web self-service · POS and inventory ·
 payroll and HR · biometric hardware · workout program builder · exercise library ·
 body-composition tracking · marketing and CRM · accounting integrations · offline-first write
-sync · chain administration on mobile (timetable editing, staff CRUD, plan catalog CRUD).
+sync · timetable editing and branch creation on mobile.
 
 ---
 
-## 9. Current state (2026-09-05)
+## 9. Current state (2026-12-10)
 
-- **Phases 0, 1 and 2 are complete.** 85 tests pass, `flutter analyze` and
-  `dart run custom_lint` are clean, and the debug APK builds.
-- Phase 0 landed upstream in `logfitness_saas`: `invite_member` / `link_member_account` /
-  `current_member`, member claims from the access-token hook, member-scope RLS with negative
-  tests, QR mint/verify as Postgres RPCs, the class schema with self-booking and waitlist
-  promotion, and `device_tokens` plus a `push-fanout` function.
-- Phase 1: pinned SDK, stack deps, strict lints, Supabase client with the session in the
-  keychain, Riverpod root, generated models and enums, money and date formatters, theme, CI.
-- Phase 2: one login for both principals, the invite deep link and set-password screen, the
-  link step, the not-linked screen, and a role router driven by `principalProvider`.
-- Two things are built but unverifiable from this machine, both needing the Supabase
-  dashboard: the deep-link redirect URL (`com.gymtross.app://login-callback`)
-  must be added to Auth → URL Configuration, and `FCM_SERVICE_ACCOUNT_JSON` must be set before
-  push can send anything.
+- **2.0.0 (build 16) is on branch `feat/v2`.** All 2.0 parity features are merged and
+  `flutter analyze` is clean. The full test suite and `custom_lint` have not been run on the
+  final tree, and nothing has been uploaded to a store. See `TASKS.md`, "2.0 testing phase".
+- The member side that Phases 2 and 3 built here is gone; members use the LOG Fitness app.
+- The Classes destination (the trainer's only work screen) is not built.
+- Push is not built: `firebase_messaging` is declared with nothing behind it.
 - `path_provider_foundation` is pinned to 2.4.1 and Android `compileSdk` to 36 — see TASKS.md
   **Discovered** for why.
 - Supabase project ref: `hefptanjhwxcuhikuhwd`, shared with the web console.
-
-*(Historical, 2026-09-05. Superseded 2026-12-10: the member app was built here, then moved to
-the separate LOG Fitness app; Gym Tross is staff-only. See §1 and `TASKS.md`.)*
 
 ## 10. Open questions
 
 - Nepali-language UI at launch, or English-only? (Written when members used this app; they now use the LOG Fitness app.) Partly answered by the notification work: **message** wording is already bilingual, because `notification_templates` is keyed by locale and the app renders whatever `org_notification_locale` resolves to. The app's own chrome is still English.
 - Is the home branch binding for billing, or can any branch collect a renewal? Determines whether the staff shell needs a branch picker at payment time.
-- How much staff parity actually belongs on mobile? Phases 5 and 6 are scoped on an assumption that can be revisited.
 - Push provider: FCM directly, or OneSignal? Affects the Edge Function fanout contract upstream. Deferred again on 2026-09-12: the SMS/Viber/email half of notifications shipped without it, because that half needs no Firebase project, no native configuration and no `FCM_SERVICE_ACCOUNT_JSON` — all three of which push still waits on.
-- Do trainers get PT-session tooling in v1, or is the trainer shell read-only?
+- Do trainers get PT-session tooling, or a read-only shell? Today they get a placeholder.
 - Phone OTP login for members — moot here since 2026-12-10 (members use the LOG Fitness app).
