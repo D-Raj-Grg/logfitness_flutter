@@ -17,6 +17,7 @@ import 'package:logfitness_flutter/data/notifications/notifications_repository.d
 import 'package:logfitness_flutter/data/notifications/send_now.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/features/notifications/notification_labels.dart';
 import 'package:logfitness_flutter/features/settings/notifications/template_editor.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/supabase/app_claims.dart';
@@ -144,6 +145,18 @@ Future<void> _pump(
     ),
   );
   await tester.pumpAndSettle();
+  // The editors are collapsed rows; open them all.
+  for (final NotificationEvent event in kEditableTemplateEvents) {
+    final Finder tile = find.byKey(
+      ValueKey<String>('template-tile-${event.wire}'),
+    );
+    await tester.ensureVisible(tile);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: tile, matching: find.byType(ListTile)).first,
+    );
+    await tester.pumpAndSettle();
+  }
 }
 
 Finder _sendNow(NotificationEvent event) =>

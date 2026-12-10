@@ -53,6 +53,11 @@ class _FakeRepository implements NotificationsRepository {
 }
 
 Future<void> _pump(WidgetTester tester, _FakeRepository repository) async {
+  tester.view.physicalSize = const Size(800, 12000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  // A second pump in one test must not inherit the first one's open rows.
+  await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -72,6 +77,22 @@ Future<void> _pump(WidgetTester tester, _FakeRepository repository) async {
     ),
   );
   await tester.pumpAndSettle();
+  await _openAll(tester);
+}
+
+/// The editors are collapsed rows now; open them all.
+Future<void> _openAll(WidgetTester tester) async {
+  for (final NotificationEvent event in kEditableTemplateEvents) {
+    final Finder tile = find.byKey(
+      ValueKey<String>('template-tile-${event.wire}'),
+    );
+    await tester.ensureVisible(tile);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: tile, matching: find.byType(ListTile)).first,
+    );
+    await tester.pumpAndSettle();
+  }
 }
 
 void main() {
@@ -140,7 +161,7 @@ void main() {
       find.byKey(const ValueKey<String>('template-reset-renewal_reminder')),
       findsNothing,
     );
-    expect(find.text('Standard wording'), findsWidgets);
+    expect(find.text('Yours'), findsNothing);
 
     await _pump(tester, _FakeRepository(orgOwned: true));
 
@@ -148,7 +169,7 @@ void main() {
       find.byKey(const ValueKey<String>('template-reset-renewal_reminder')),
       findsOne,
     );
-    expect(find.text('Your wording'), findsWidgets);
+    expect(find.text('Yours'), findsWidgets);
   });
 
   testWidgets('every editable event gets an editor', (

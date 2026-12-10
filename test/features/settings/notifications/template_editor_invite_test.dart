@@ -16,6 +16,7 @@ import 'package:logfitness_flutter/data/notifications/notifications_repository.d
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/validation/app_invite_pin.dart';
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_actions.dart';
+import 'package:logfitness_flutter/features/notifications/notification_labels.dart';
 import 'package:logfitness_flutter/features/settings/notifications/template_editor.dart';
 import 'package:logfitness_flutter/supabase/app_claims.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
@@ -69,7 +70,7 @@ const AppClaims _claims = AppClaims(
 );
 
 Future<void> _pump(WidgetTester tester, _FakeRepository repository) async {
-  // Eleven editors stacked: tall enough that every Save button is on screen.
+  // Eleven editors opened: tall enough that every Save button is on screen.
   tester.view.physicalSize = const Size(800, 12000);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -85,6 +86,22 @@ Future<void> _pump(WidgetTester tester, _FakeRepository repository) async {
     ),
   );
   await tester.pumpAndSettle();
+  await _openAll(tester);
+}
+
+/// The editors are collapsed rows now; open them all.
+Future<void> _openAll(WidgetTester tester) async {
+  for (final NotificationEvent event in kEditableTemplateEvents) {
+    final Finder tile = find.byKey(
+      ValueKey<String>('template-tile-${event.wire}'),
+    );
+    await tester.ensureVisible(tile);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: tile, matching: find.byType(ListTile)).first,
+    );
+    await tester.pumpAndSettle();
+  }
 }
 
 Key _body(NotificationEvent e) => ValueKey<String>('template-body-${e.wire}');

@@ -41,6 +41,7 @@ import 'package:logfitness_flutter/domain/validation/app_invite_pin.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/notifications/notification_labels.dart';
+import 'package:logfitness_flutter/features/settings/notifications/disclosure.dart';
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_actions.dart';
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_controllers.dart';
 import 'package:logfitness_flutter/features/settings/notifications/send_now_sheet.dart';
@@ -184,46 +185,77 @@ class TemplateEditor extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ThemeData theme = Theme.of(context);
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(Brand.spaceMd),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
           children: <Widget>[
-            Text('What the message says', style: theme.textTheme.titleMedium),
-            const SizedBox(height: Brand.spaceXs),
-            Text(
-              'Editing this changes messages queued from now on. Anything already '
-              'in the log keeps the words it was sent with.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+            Expanded(
+              child: Text(
+                'Edits apply to messages queued from now on.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
-            for (final NotificationEvent event in kEditableTemplateEvents)
-              _TemplateSlot(event: event),
+            const InfoButton(
+              title: 'Wording',
+              message:
+                  'Anything already in the log keeps the words it was sent '
+                  'with. The preview is rough: the message that goes out is put '
+                  'together by the database, so the nightly reminders and this '
+                  'screen always use the same wording.',
+            ),
           ],
         ),
-      ),
+        Card(
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: <Widget>[
+              for (final NotificationEvent event in kEditableTemplateEvents)
+                _TemplateSlot(event: event),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
 
 /// One event's wording, resolved through the database.
-class _TemplateSlot extends ConsumerWidget {
+class _TemplateSlot extends ConsumerStatefulWidget {
   const _TemplateSlot({required this.event});
 
   final NotificationEvent event;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_TemplateSlot> createState() => _TemplateSlotState();
+}
+
+class _TemplateSlotState extends ConsumerState<_TemplateSlot> {
+  // Kept here because a save rebuilds the card below, which must stay open.
+  // Not PageStorage: the message field's scroll position would share its slot.
+  bool _open = false;
+
+  NotificationEvent get event => widget.event;
+
+  @override
+  Widget build(BuildContext context) {
     final AsyncValue<NotificationTemplatePreview?> preview = ref.watch(
       notificationTemplatePreviewProvider(event),
     );
     final AsyncValue<String> locale = ref.watch(notificationLocaleProvider);
 
-    return Padding(
-      padding: const EdgeInsets.only(top: Brand.spaceMd),
-      child: AsyncValueView<NotificationTemplatePreview?>(
+    // A save re-reads every wording; keep the rows while it does.
+    final NotificationTemplatePreview? current = preview.hasError
+        ? null
+        : preview.value;
+    if (current != null) return _card(current, locale.value);
+
+    return ListTile(
+      dense: true,
+      title: Text(notificationEventLabel(event)),
+      subtitle: AsyncValueView<NotificationTemplatePreview?>(
         value: preview,
         onRetry: () =>
             ref.invalidate(notificationTemplatePreviewProvider(event)),
@@ -236,24 +268,28 @@ class _TemplateSlot extends ConsumerWidget {
         emptyMessage:
             'There is no built-in wording for this reminder yet, so there is '
             'nothing to edit here.',
-        data: (NotificationTemplatePreview? resolved) => _TemplateCard(
-          // Rebuilt from whatever the database resolved after a save or a
-          // reset, rather than keeping the text that was on screen: "reset to
-          // built-in" is exactly the case where those two differ.
-          key: ValueKey<String>(
-            '${event.wire}-${resolved?.templateId}-${resolved?.body.length}',
-          ),
-          event: event,
-          preview: resolved,
-          // The locale the gym actually sends in, never a Dart-side `'en'`.
-          // A Nepali gym previewing English while sending Nepali is a bug
-          // nobody reports, because the preview looks right to the person
-          // reading it.
-          locale: locale.value,
-        ),
+        data: (NotificationTemplatePreview? _) => const SizedBox.shrink(),
       ),
     );
   }
+
+  Widget _card(NotificationTemplatePreview resolved, String? locale) =>
+      _TemplateCard(
+        // Rebuilt from whatever the database resolved after a save or a reset,
+        // rather than keeping the text that was on screen: "reset to built-in"
+        // is exactly the case where those two differ.
+        key: ValueKey<String>(
+          '${event.wire}-${resolved.templateId}-${resolved.body.length}',
+        ),
+        event: event,
+        preview: resolved,
+        initiallyExpanded: _open,
+        onExpansionChanged: (bool open) => _open = open,
+        // The locale the gym actually sends in, never a Dart-side `'en'`. A
+        // Nepali gym previewing English while sending Nepali is a bug nobody
+        // reports, because the preview looks right to the person reading it.
+        locale: locale,
+      );
 }
 
 class _TemplateCard extends ConsumerStatefulWidget {
@@ -261,8 +297,13 @@ class _TemplateCard extends ConsumerStatefulWidget {
     required this.event,
     required this.preview,
     required this.locale,
+    required this.initiallyExpanded,
+    required this.onExpansionChanged,
     super.key,
   });
+
+  final bool initiallyExpanded;
+  final ValueChanged<bool> onExpansionChanged;
 
   final NotificationEvent event;
   final NotificationTemplatePreview? preview;
@@ -328,26 +369,54 @@ class _TemplateCardState extends ConsumerState<_TemplateCard> {
     final bool invite = isAppInviteEvent(event);
     final bool pinOk = !invite || appInvitePinOk(_body.text);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Row(
-          children: <Widget>[
-            Expanded(
+    return ExpansionTile(
+      key: ValueKey<String>('template-tile-${event.wire}'),
+      initiallyExpanded: widget.initiallyExpanded,
+      onExpansionChanged: widget.onExpansionChanged,
+      expansionAnimationStyle: disclosureAnimation(context),
+      dense: true,
+      shape: const Border(),
+      collapsedShape: const Border(),
+      childrenPadding: const EdgeInsets.fromLTRB(
+        Brand.spaceMd,
+        0,
+        Brand.spaceMd,
+        Brand.spaceMd,
+      ),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      title: Row(
+        children: <Widget>[
+          Flexible(
+            child: Text(
+              notificationEventLabel(event),
+              style: theme.textTheme.bodyLarge,
+            ),
+          ),
+          if (orgOwned) ...<Widget>[
+            const SizedBox(width: Brand.spaceSm),
+            Container(
+              key: ValueKey<String>('template-ownership-${event.wire}'),
+              padding: const EdgeInsets.symmetric(horizontal: Brand.spaceSm),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(Brand.radiusSmall),
+              ),
               child: Text(
-                notificationEventLabel(event),
-                style: theme.textTheme.titleSmall,
+                'Yours',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onPrimaryContainer,
+                ),
               ),
             ),
-            Chip(
-              key: ValueKey<String>('template-ownership-${event.wire}'),
-              label: Text(orgOwned ? 'Your wording' : 'Standard wording'),
-              visualDensity: VisualDensity.compact,
-            ),
           ],
-        ),
-        const SizedBox(height: Brand.spaceSm),
-
+        ],
+      ),
+      subtitle: Text(
+        previewTemplateBody(_body.text),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      children: <Widget>[
         Wrap(
           spacing: Brand.spaceXs,
           runSpacing: Brand.spaceXs,
@@ -425,15 +494,6 @@ class _TemplateCardState extends ConsumerState<_TemplateCard> {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(height: Brand.spaceXs),
-              Text(
-                'A rough preview. The message that goes out is put together by the '
-                'database, so the nightly reminders and this screen always use the '
-                'same wording.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
             ],
           ),
         ),
@@ -478,7 +538,6 @@ class _TemplateCardState extends ConsumerState<_TemplateCard> {
               ),
           ],
         ),
-        const Divider(),
       ],
     );
   }
