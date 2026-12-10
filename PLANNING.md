@@ -203,7 +203,28 @@ send_announcement_test               cancel_announcement
 
 assign_member_card(p_member_id, p_card_uid, p_replace default false)
 revoke_member_card(p_member_id, p_reason)
+
+adjust_membership_discount(p_membership_id, p_discount_paisa, p_discount_reason,
+                           p_reason, p_discount_note default null)
+app_invite_preview(p_member_id, p_format, p_custom_body default null,
+                   p_channel default 'sms')
+invite_member_to_app(p_member_id, p_channel default 'sms',
+                     p_format default 'page', p_custom_body default null)
+app_invite_bulk_count(p_audience, p_channel default 'sms')
+invite_members_to_app_bulk(p_audience, p_channel default 'sms',
+                           p_format default 'page', p_custom_body default null)
 ```
+
+The four app-invite RPCs (`20261210050100`–`20261210050800`, 2.0 parity Task 4.4)
+are what "Mobile app" on a member's Actions tab and "Invite to app" on the list
+call. `invite_member_to_app` makes a **new PIN** and queues the invite; only a
+masked destination comes back, never the PIN, which is scrubbed from every copy
+staff can read. `app_invite_preview` / `invite_member_to_app` guard on
+`member_pin_authorize` (`jwt_can_serve_members()`, plus the member's branch
+outside the owner) and the two bulk RPCs on owner / manager; they raise their
+sentence for the desk under 23514, P0002 and 42501, which the app shows as
+written. `invite_member` (the old email link) is no longer called from any
+screen, and its Dart wrapper is gone.
 
 The two card RPCs landed with `TASKS.md`'s "RFID cards" (2026-10-12). Both are
 security invoker, so RLS (`jwt_can_serve_members()`) decides who may run them.
@@ -211,6 +232,14 @@ The door itself is `rfid_check_in`, which is SECURITY DEFINER, granted to
 `service_role` only, and called by the `rfid-check` edge function on behalf of
 a reader. It is **never callable from a client** -- this app included -- and is
 listed here only so nobody goes looking.
+
+`adjust_membership_discount` is the console's "Adjust price" (`20260920120200`),
+added to this app by 2.0 parity Task 6.2. It is security invoker and refuses
+anyone but an owner or the membership's branch manager with `42501`; the
+price can only come down, never below what has been collected, and the
+subtotal and `price_paisa` never move -- the discount and the invoice total do.
+`MembershipActionPanel` offers it to `StaffCapability.manageMembers` only, which
+is a courtesy: the RPC is the gate.
 
 The notification block landed on 2026-09-12 with `TASKS.md`'s "Notifications
 parity"; the four announcement RPCs on 2026-09-18 with "Announcements". Three of

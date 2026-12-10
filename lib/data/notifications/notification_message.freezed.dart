@@ -36,9 +36,11 @@ mixin _$NotificationMessage {
  String? get deviceId;/// How many times the SIM tried this one. Zero for everything that never
 /// went near it.
  int get simAttempts;/// The network's delivery report, for a SIM message sent with one asked
-/// for: `pending`, `delivered` or `failed`. Null when none was asked for --
-/// a gateway row, or a SIM that has delivery reports off -- which is *not*
-/// the same as "not delivered".
+/// for (`20261206130100_sim_phone_schema.sql`): `pending`, `delivered` or
+/// `failed`. Null when none was asked for -- a gateway row, or a SIM that
+/// has delivery reports off -- which is *not* the same as "not delivered".
+/// Read by the log's ticks and by a member's "App activity", which says
+/// "Delivered" or "Sent, phone did not receive it" off it.
  String? get deliveryStatus; DateTime? get deliveredAt; String get dedupeKey;/// The staff member who pressed Send. Null for anything a nightly sweep
 /// raised, which is how the log tells the two apart.
  String? get createdBy; DateTime get createdAt; DateTime get updatedAt;
@@ -312,9 +314,11 @@ class _NotificationMessage extends NotificationMessage {
 /// went near it.
 @override@JsonKey() final  int simAttempts;
 /// The network's delivery report, for a SIM message sent with one asked
-/// for: `pending`, `delivered` or `failed`. Null when none was asked for --
-/// a gateway row, or a SIM that has delivery reports off -- which is *not*
-/// the same as "not delivered".
+/// for (`20261206130100_sim_phone_schema.sql`): `pending`, `delivered` or
+/// `failed`. Null when none was asked for -- a gateway row, or a SIM that
+/// has delivery reports off -- which is *not* the same as "not delivered".
+/// Read by the log's ticks and by a member's "App activity", which says
+/// "Delivered" or "Sent, phone did not receive it" off it.
 @override final  String? deliveryStatus;
 @override final  DateTime? deliveredAt;
 @override final  String dedupeKey;

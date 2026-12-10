@@ -9,6 +9,10 @@
 // time: editing a template never retroactively changes what somebody was told,
 // and the body stored here is the body that went out.
 //
+// `delivery_status` / `delivered_at` (the SIM gateway's delivery report) have
+// two readers: the delivery log's ticks (Task 2.5) and a member's "App
+// activity" (Task 4.4).
+//
 // `request_id bigint` is on the table and is deliberately **not** on this
 // model: it is the pg_net request handle the response reaper joins on, and
 // nothing on a screen can do anything with it. The omission is written down
@@ -94,9 +98,11 @@ abstract class NotificationMessage with _$NotificationMessage {
     @Default(0) int simAttempts,
 
     /// The network's delivery report, for a SIM message sent with one asked
-    /// for: `pending`, `delivered` or `failed`. Null when none was asked for --
-    /// a gateway row, or a SIM that has delivery reports off -- which is *not*
-    /// the same as "not delivered".
+    /// for (`20261206130100_sim_phone_schema.sql`): `pending`, `delivered` or
+    /// `failed`. Null when none was asked for -- a gateway row, or a SIM that
+    /// has delivery reports off -- which is *not* the same as "not delivered".
+    /// Read by the log's ticks and by a member's "App activity", which says
+    /// "Delivered" or "Sent, phone did not receive it" off it.
     String? deliveryStatus,
     DateTime? deliveredAt,
     required String dedupeKey,
