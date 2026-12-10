@@ -45,8 +45,11 @@ discussable. Do not build these without an explicit scope decision.
 **Chain administration** was a third exclusion until 2026-09-09, when the staff half of
 this app was scoped to full parity with the web console (see `TASKS.md`, "Staff parity
 programme"). Member, membership, payment, plan and visitor management all belong here now.
-What is still console-only is **branch and staff administration** — creating branches,
-inviting staff, setting roles and branch assignments.
+What is still console-only is **creating branches** (and renaming or deactivating them).
+**Staff administration came here on 2026-12-10** (owner decision): the staff list and a
+colleague's record, inviting staff, deactivating and reactivating them, setting roles and
+branch assignments, their door card and clock-in history, and resetting their password
+(through the `staff-password-reset` Edge Function, since it needs the service role).
 
 **Notifications came here on 2026-09-12**, and that is a second scope decision, taken
 explicitly: the delivery log, the gateway configuration, the reminder rules, the gym's own

@@ -241,4 +241,25 @@ void main() {
       });
     });
   });
+
+  test('manageStaff is owner and manager, as /staff requireRole', () {
+    expect(
+      StaffRole.values
+          .where((role) => capabilitiesFor(role).contains(StaffCapability.manageStaff))
+          .toSet(),
+      <StaffRole>{StaffRole.owner, StaffRole.manager},
+    );
+  });
+
+  test('manageStaffCards is owner and manager, as the card RPCs', () {
+    expect(
+      StaffRole.values
+          .where(
+            (role) =>
+                capabilitiesFor(role).contains(StaffCapability.manageStaffCards),
+          )
+          .toSet(),
+      <StaffRole>{StaffRole.owner, StaffRole.manager},
+    );
+  });
 }

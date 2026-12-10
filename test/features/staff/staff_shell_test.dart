@@ -338,6 +338,8 @@ void main() {
       'collection',
       'reports',
       'notifications',
+      // Staff administration, 2026-12-10 (Task 3.3): owner and manager.
+      'staff',
       'settings',
     });
   });
@@ -357,6 +359,8 @@ void main() {
       'collection',
       'reports',
       'notifications',
+      // Staff administration, 2026-12-10 (Task 3.3): owner and manager.
+      'staff',
       'settings',
     });
   });
@@ -488,6 +492,7 @@ void main() {
       'check-in',
       'reports',
       'notifications',
+      'staff',
       'settings',
     ]);
   });

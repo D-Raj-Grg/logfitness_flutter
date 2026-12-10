@@ -15,6 +15,7 @@ import 'package:logfitness_flutter/features/settings/settings_screen.dart';
 import 'package:logfitness_flutter/features/payments/arrears_screen.dart';
 import 'package:logfitness_flutter/features/payments/collection_sheet_screen.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
+import 'package:logfitness_flutter/features/staff_admin/staff_list_screen.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_log_screen.dart';
 
 /// The labelled sections of the side menu, in the order they are shown.
@@ -197,11 +198,25 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     requires: StaffCapability.checkIn,
     builder: _checkInScreen,
   ),
+  // Staff administration, moved here from the console by an owner decision
+  // on 2026-12-10 (CLAUDE.md, "Scope discipline"). Side menu only, by
+  // ordering: it is declared after every role's first four destinations, so
+  // it never takes a bar slot. Owners and managers (`manageStaff`); RLS
+  // bounds a manager to front desk and trainers at their own branches.
+  StaffDestination(
+    id: 'staff',
+    label: 'Staff',
+    icon: Icons.badge_outlined,
+    selectedIcon: Icons.badge,
+    group: StaffDestinationGroup.account,
+    requires: StaffCapability.manageStaff,
+    builder: _staffScreen,
+  ),
   // Settings is the signed-in person's own account and preferences — sign
   // out, app version, theme — not the org administration the console keeps
-  // under `/settings`. Branch and staff administration stays on the web
-  // console (CLAUDE.md, "Scope discipline"), so no role is gated out of this
-  // one.
+  // under `/settings`. Creating branches stays on the web console (CLAUDE.md,
+  // "Scope discipline"), and staff administration is its own destination
+  // above, so no role is gated out of this one.
   StaffDestination(
     id: 'settings',
     label: 'Settings',
@@ -241,6 +256,10 @@ Widget _reportsScreen() => const ArrearsScreen();
 /// The delivery log, sub-project H's screen. A top-level function rather than
 /// a closure so [staffDestinations] can stay `const`.
 Widget _messagesScreen() => const MessagesScreen();
+
+/// Staff administration. A top-level function rather than a closure so
+/// [staffDestinations] can stay `const`.
+Widget _staffScreen() => const StaffListScreen();
 
 /// How many destinations the bottom bar shows; every other destination is
 /// reached from the side menu, which lists all of them.

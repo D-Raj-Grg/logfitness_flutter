@@ -606,6 +606,23 @@ class NotificationsRepository {
       return id as String;
     });
   }
+
+  /// Where one message stands, or `null` when RLS hides it.
+  ///
+  /// Not an export of `lib/db/notifications.ts`: the console's `inviteStaff`
+  /// action runs this same select inline, to tell "an email is on its way"
+  /// from a `skipped` row when the gym has no email gateway.
+  Future<NotificationStatus?> notificationStatus(String notificationId) async {
+    return guardFailures(() async {
+      final Map<String, dynamic>? row = await _client
+          .from(_messages)
+          .select('status')
+          .eq('id', notificationId)
+          .maybeSingle();
+      final Object? status = row?['status'];
+      return status is String ? NotificationStatus.fromDb(status) : null;
+    });
+  }
 }
 
 @riverpod

@@ -733,6 +733,61 @@ Work is on branch `feat/v2`.
       "Only an owner or the branch manager can change a price"). Success reads the invoice back ("Invoice INV-… is now NPR …")
       with a Print invoice action. `MemberDetailScreen` now passes the member's
       invoices to the panel and re-reads them after a change.
+- [x] **Task 3.3 — Staff administration (invite, status, role and branch assignment).**
+      Owner decision 2026-12-10: staff administration moves into the app (CLAUDE.md
+      "Scope discipline", PLANNING.md updated; creating branches stays console-only).
+      Account -> Staff (drawer-only, `manageStaff`: owner and manager) lists every
+      colleague; a record shows details plus Edit (role and branches,
+      `staff_assignment_sheet.dart`) and Deactivate / Reactivate. Invite
+      (`invite_staff_sheet.dart`) is an RLS insert into `staff` (`status: invited`,
+      `invited_by`) then the `staff_invite` email through `enqueue_notification` with
+      dedupe key `staff_invite:<id>`, reading the message back to choose between the
+      console's two success sentences. `StaffRepository` mirrors `lib/db/staff.ts` plus the
+      writes of `actions.ts`; `staff_admin_controller.dart` ports the actions' checks and
+      copy; `staff_form.dart` ports `inviteStaffSchema` and `assignableRoles()`. Never
+      writes `staff.auth_user_id`. Differences from the console: status and assignment
+      writes chain `.select('id')` (zero rows is "could not be updated", not success)
+      instead of the console's redundant `org_id` filter.
+- [x] **Task 3.2 — Staff door cards + staff attendance** (on the staff record, no second
+      staff screen). Details tab: "Last clock-in" (`staff_attendance_summary`) and "Door
+      card" (`staff_cards` with the assigner embed; Assign / Replace through
+      `staff_card_sheet.dart`, which mirrors `member_card_sheet.dart` and reuses
+      `unassignedCardScansProvider`; Revoke with a required reason). Attendance tab:
+      `staff_attendance_detail` for a date window (default last 30 days, range picker),
+      25 a page, with the console's "worked N days, H h M min" sentence and the
+      forgotten-clock-out note. `StaffCardsRepository` / `StaffAttendanceRepository` mirror
+      `lib/db/staff-cards.ts` / `staff-attendance.ts` (console names
+      `getStaffAttendanceSummary`, `listStaffAttendance`). New capability
+      `manageStaffCards` (owner, manager; RLS predicate in its doc comment); who may card
+      whom is the console page's `canManageCard`. Not ported: the console's Check-ins,
+      Payments and Trainer tabs, and its filtering of scans already live for someone (the
+      RPC refuses those with its own sentence).
+- [x] **Task 3.4 (app half) — Staff password reset.** "Reset password" (or "Activate" for
+      an invited row) on the staff record, for rows `assignableRoles()` covers, opens
+      `reset_password_sheet.dart` (console copy; password typed twice and compared
+      locally). `StaffRepository.resetStaffPassword` calls
+      `functions.invoke('staff-password-reset', {staff_id, password})` and shows the
+      response's `message`; `linked_reset_email_sent` adds "The password you typed was not
+      applied." Failures use the function's JSON `error` as written; a 404 with no `error`
+      (function not deployed), or no connection, reads "Password resets are not available
+      yet. Use the web console." The password is never kept, logged or echoed.
+      The function is deployed (ACTIVE) and the `auth_user_id` lock is applied; the
+      "not available yet" sentence stays as the fallback for a gateway 404 or no connection.
+- [x] **Staff admin follows per-gym roles (saas `feat/staff-permissions`, live 2026-12-10).**
+      The invite and edit role pickers offer the gym's `staff_roles` (built-in under
+      "Default roles", custom under "Custom roles" with their base role), filtered by
+      `assignableRoles()` on each role's base role, and write `role_id` with its base
+      `role`; the picked role is read back first (the console's `resolvePickedRole`:
+      gone / changed / above the ceiling are refused next to the field). The staff list
+      and record show the role's name (a row with no `role_id` sits on the built-in role
+      for its base role). `guardStaffWrite` keeps the staff guard triggers' `42501`
+      sentences ("You do not have permission to add staff.") as written; RLS's own
+      `42501` keeps the generic refusal. Still gated on `manageStaff`, not
+      `get_my_permissions()`.
+- [ ] Switch the whole app from role capabilities to `get_my_permissions()` (staff.view /
+      staff.edit / roles.manage and the rest of the catalogue). Separate task.
+- [ ] Users & Roles: create, edit and delete gym roles and their permissions
+      (`save_staff_role`, `staff_role_permissions`). Separate task; the console has it.
 - [x] **2.1 Freeze: 7-day cap, plan perk, on/off switch, resume date.** A freeze
       is booked for `min(7, the plan's free freeze days)` from the gym's today
       (`todayInOrgTimezone()`, never the device date) and sent as
