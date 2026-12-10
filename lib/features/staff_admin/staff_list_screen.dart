@@ -16,6 +16,7 @@ import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/branches/branch.dart';
 import 'package:logfitness_flutter/data/branches/branches_repository.dart';
 import 'package:logfitness_flutter/data/staff/staff_member.dart';
+import 'package:logfitness_flutter/data/staff/staff_role.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/staff/staff_identity.dart';
@@ -31,6 +32,13 @@ String staffBranchLabel(StaffMember staff, Map<String, String> branchNames) {
       .join(', ');
   return names.isEmpty ? '--' : names;
 }
+
+/// The name of the role [staff] holds: their gym role (`staff_roles.name`),
+/// or the built-in role for their base role when `role_id` is empty. Falls
+/// back to the base role's label until the roles load.
+String staffRoleName(StaffMember staff, List<StaffRoleOption> roles) =>
+    resolveStaffRole(roles, roleId: staff.roleId, baseRole: staff.role)?.name ??
+    staffRoleLabel(staff.role);
 
 /// Branch id to name, from whatever branches have loaded (empty until then).
 Map<String, String> branchNamesOf(AsyncValue<List<Branch>> branches) =>
@@ -49,6 +57,8 @@ class StaffListScreen extends ConsumerWidget {
       ref.watch(branchesProvider),
     );
     final String? myId = ref.watch(staffDisplayProvider).value?.staffId;
+    final List<StaffRoleOption> roles =
+        ref.watch(staffRolesProvider).value ?? const <StaffRoleOption>[];
 
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
@@ -58,7 +68,10 @@ class StaffListScreen extends ConsumerWidget {
         label: const Text('Invite'),
       ),
       body: RefreshIndicator(
-        onRefresh: () => ref.refresh(staffListProvider.future),
+        onRefresh: () {
+          ref.invalidate(staffRolesProvider);
+          return ref.refresh(staffListProvider.future);
+        },
         child: AsyncValueView<List<StaffMember>>(
           value: staff,
           onRetry: () => ref.invalidate(staffListProvider),
@@ -91,6 +104,7 @@ class StaffListScreen extends ConsumerWidget {
               final StaffMember row = rows[index - 1];
               return StaffTile(
                 staff: row,
+                roleName: staffRoleName(row, roles),
                 branchLabel: staffBranchLabel(row, branchNames),
                 isSelf: row.id == myId,
                 onTap: () => Navigator.of(context).push<void>(
@@ -121,6 +135,7 @@ class StaffListScreen extends ConsumerWidget {
 class StaffTile extends StatelessWidget {
   const StaffTile({
     required this.staff,
+    required this.roleName,
     required this.branchLabel,
     required this.isSelf,
     required this.onTap,
@@ -128,6 +143,9 @@ class StaffTile extends StatelessWidget {
   });
 
   final StaffMember staff;
+
+  /// The gym role's name (see [staffRoleName]).
+  final String roleName;
   final String branchLabel;
   final bool isSelf;
   final VoidCallback onTap;
@@ -137,9 +155,7 @@ class StaffTile extends StatelessWidget {
     return ListTile(
       key: ValueKey<String>('staff-row-${staff.id}'),
       title: Text(staff.fullName),
-      subtitle: Text(
-        '${staffRoleLabel(staff.role)} · $branchLabel\n${staff.email}',
-      ),
+      subtitle: Text('$roleName · $branchLabel\n${staff.email}'),
       isThreeLine: true,
       trailing: isSelf
           ? const Text('You')

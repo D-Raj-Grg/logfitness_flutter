@@ -10,6 +10,7 @@ import 'package:logfitness_flutter/data/notifications/notification_template.dart
 import 'package:logfitness_flutter/data/notifications/notifications_repository.dart';
 import 'package:logfitness_flutter/data/staff/staff_member.dart';
 import 'package:logfitness_flutter/data/staff/staff_repository.dart';
+import 'package:logfitness_flutter/data/staff/staff_role.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/validation/staff_form.dart';
@@ -33,6 +34,26 @@ CurrentStaff _actor(
   branchIds: role == StaffRole.owner ? const <String>[] : branches,
 );
 
+StaffRoleOption _role(String id, StaffRole base, {bool system = true}) =>
+    StaffRoleOption(id: id, name: 'Role $id', baseRole: base, isSystem: system);
+
+final List<StaffRoleOption> _roles = <StaffRoleOption>[
+  _role('r-owner', StaffRole.owner),
+  _role('r-manager', StaffRole.manager),
+  _role('r-fd', StaffRole.frontDesk),
+  _role('r-trainer', StaffRole.trainer),
+  _role('r-senior-fd', StaffRole.frontDesk, system: false),
+  _role('r-area-manager', StaffRole.manager, system: false),
+];
+
+/// The built-in role id for [base], as the pickers would send it.
+String _roleIdFor(StaffRole base) => switch (base) {
+  StaffRole.owner => 'r-owner',
+  StaffRole.manager => 'r-manager',
+  StaffRole.frontDesk => 'r-fd',
+  StaffRole.trainer => 'r-trainer',
+};
+
 class _FakeStaffRepository implements StaffRepository {
   final List<Map<String, Object?>> inserts = <Map<String, Object?>>[];
   final List<Map<String, Object?>> statusWrites = <Map<String, Object?>>[];
@@ -49,6 +70,7 @@ class _FakeStaffRepository implements StaffRepository {
     required String email,
     String? phone,
     required StaffRole role,
+    required String roleId,
     required List<String> branchIds,
     required String invitedBy,
   }) async {
@@ -58,12 +80,21 @@ class _FakeStaffRepository implements StaffRepository {
       'email': email,
       'phone': phone,
       'role': role,
+      'roleId': roleId,
       'branchIds': branchIds,
       'invitedBy': invitedBy,
     });
     if (insertError != null) throw mapError(insertError!);
     return 'new-staff';
   }
+
+  /// Roles by id; a role not here "no longer exists".
+  Map<String, StaffRoleOption> roles = <String, StaffRoleOption>{
+    for (final StaffRoleOption r in _roles) r.id: r,
+  };
+
+  @override
+  Future<StaffRoleOption?> getStaffRole(String roleId) async => roles[roleId];
 
   @override
   Future<StaffStatusTarget?> readStatusTarget(String id) async => statusTarget;
@@ -80,11 +111,13 @@ class _FakeStaffRepository implements StaffRepository {
   @override
   Future<int> updateStaffAssignment(
     String id, {
+    required String roleId,
     required StaffRole role,
     required List<String> branchIds,
   }) async {
     assignmentWrites.add(<String, Object?>{
       'id': id,
+      'roleId': roleId,
       'role': role,
       'branchIds': branchIds,
     });
@@ -182,6 +215,7 @@ void main() {
     fullName: ' Asha Rai ',
     email: email,
     phone: '',
+    roleId: _roleIdFor(role),
     role: role,
     branchIds: branches,
   );
@@ -218,6 +252,7 @@ void main() {
         'email': 'asha@example.com',
         'phone': null,
         'role': StaffRole.frontDesk,
+        'roleId': 'r-fd',
         'branchIds': <String>[_branchA],
         'invitedBy': 'me',
       });
@@ -303,12 +338,14 @@ void main() {
         fullName: ' ',
         email: 'nope',
         phone: '',
+        roleId: null,
         role: StaffRole.trainer,
         branchIds: const <String>[_branchA, _branchB],
       );
       expect((outcome as StaffAdminFailed).fieldErrors, <String, String>{
         StaffField.fullName: 'Name is required',
         StaffField.email: 'Enter a valid email address',
+        StaffField.role: 'Pick a role',
         StaffField.branchIds: 'Assign exactly one branch',
       });
       expect(staff.inserts, isEmpty);
@@ -386,6 +423,7 @@ void main() {
       boot(_actor(StaffRole.manager));
       final StaffAdminOutcome outcome = await admin().updateStaffAssignment(
         'x',
+        roleId: _roleIdFor(StaffRole.manager),
         role: StaffRole.manager,
         branchIds: const <String>[_branchA],
       );
@@ -399,6 +437,7 @@ void main() {
       boot(_actor(StaffRole.owner));
       final StaffAdminOutcome outcome = await admin().updateStaffAssignment(
         'me',
+        roleId: _roleIdFor(StaffRole.owner),
         role: StaffRole.owner,
         branchIds: const <String>[],
       );
@@ -412,6 +451,7 @@ void main() {
       boot(_actor(StaffRole.manager));
       final StaffAdminOutcome outcome = await admin().updateStaffAssignment(
         'x',
+        roleId: _roleIdFor(StaffRole.trainer),
         role: StaffRole.trainer,
         branchIds: const <String>[_branchB],
       );
@@ -427,6 +467,7 @@ void main() {
       staff.role = StaffRole.manager;
       final StaffAdminOutcome outcome = await admin().updateStaffAssignment(
         'x',
+        roleId: _roleIdFor(StaffRole.trainer),
         role: StaffRole.trainer,
         branchIds: const <String>[_branchA],
       );
@@ -441,6 +482,7 @@ void main() {
       boot(_actor(StaffRole.owner));
       StaffAdminOutcome outcome = await admin().updateStaffAssignment(
         'x',
+        roleId: _roleIdFor(StaffRole.manager),
         role: StaffRole.manager,
         branchIds: const <String>[_branchA, _branchB],
       );
@@ -452,6 +494,7 @@ void main() {
       staff.rowsChanged = 0;
       outcome = await admin().updateStaffAssignment(
         'x',
+        roleId: _roleIdFor(StaffRole.trainer),
         role: StaffRole.trainer,
         branchIds: const <String>[_branchA],
       );
@@ -484,6 +527,7 @@ void main() {
         container.listen<bool>(staffAdminProvider, (_, _) {});
         final StaffAdminOutcome outcome = await admin().updateStaffAssignment(
           'x',
+          roleId: _roleIdFor(StaffRole.trainer),
           role: StaffRole.trainer,
           branchIds: const <String>[_branchA],
         );
@@ -493,6 +537,102 @@ void main() {
         );
       },
     );
+  });
+
+  group('gym roles (staff_roles, 2026-12-10)', () {
+    test('a manager cannot hand out a custom role built on manager', () async {
+      boot(_actor(StaffRole.manager));
+      // The form claims front desk; the role read back says manager.
+      StaffAdminOutcome outcome = await admin().inviteStaff(
+        fullName: 'Asha',
+        email: 'a@example.com',
+        phone: '',
+        roleId: 'r-area-manager',
+        role: StaffRole.frontDesk,
+        branchIds: const <String>[_branchA],
+      );
+      expect(
+        (outcome as StaffAdminFailed).fieldErrors[StaffField.role],
+        'That role has changed. Reload the page and pick again.',
+      );
+
+      outcome = await admin().inviteStaff(
+        fullName: 'Asha',
+        email: 'a@example.com',
+        phone: '',
+        roleId: 'r-area-manager',
+        role: StaffRole.manager,
+        branchIds: const <String>[_branchA],
+      );
+      expect(
+        (outcome as StaffAdminFailed).fieldErrors[StaffField.role],
+        'You cannot give someone that role.',
+      );
+      expect(staff.inserts, isEmpty);
+    });
+
+    test('a custom role is written as role_id with its base role', () async {
+      boot(_actor(StaffRole.manager));
+      final StaffAdminOutcome outcome = await admin().updateStaffAssignment(
+        'x',
+        roleId: 'r-senior-fd',
+        role: StaffRole.frontDesk,
+        branchIds: const <String>[_branchA],
+      );
+      expect(outcome, isA<StaffAdminSucceeded>());
+      expect(staff.assignmentWrites.single, <String, Object?>{
+        'id': 'x',
+        'roleId': 'r-senior-fd',
+        'role': StaffRole.frontDesk,
+        'branchIds': <String>[_branchA],
+      });
+    });
+
+    test('a role deleted meanwhile is refused before the write', () async {
+      boot(_actor(StaffRole.owner));
+      staff.roles.remove('r-senior-fd');
+      final StaffAdminOutcome outcome = await admin().updateStaffAssignment(
+        'x',
+        roleId: 'r-senior-fd',
+        role: StaffRole.frontDesk,
+        branchIds: const <String>[_branchA],
+      );
+      expect(
+        (outcome as StaffAdminFailed).fieldErrors[StaffField.role],
+        'That role no longer exists. Reload the page and pick again.',
+      );
+      expect(staff.assignmentWrites, isEmpty);
+    });
+
+    test('the staff.edit guard sentence is shown as written', () async {
+      // a_staff_guard_edit raises 42501 with a sentence for a person; RLS's
+      // own 42501 keeps the generic refusal.
+      final AppFailure guard = await _staffWriteFailure(
+        const PostgrestException(
+          message: 'You do not have permission to add staff.',
+          code: '42501',
+        ),
+      );
+      expect(guard.isRefusal, isTrue);
+      expect(guard.message, 'You do not have permission to add staff.');
+
+      final AppFailure rls = await _staffWriteFailure(
+        const PostgrestException(
+          message:
+              'new row violates row-level security policy for table "staff"',
+          code: '42501',
+        ),
+      );
+      expect(rls.message, mapError(rls.cause!).message);
+
+      final AppFailure self = await _staffWriteFailure(
+        const PostgrestException(
+          message: 'You cannot change your own role.',
+          code: '23514',
+        ),
+      );
+      expect(self.message, 'You cannot change your own role.');
+    });
   });
 
   test('assignableRoles is the console table', () {
@@ -511,6 +651,15 @@ void main() {
   });
 }
 
+Future<AppFailure> _staffWriteFailure(Object error) async {
+  try {
+    await guardStaffWrite<void>(() async => throw error);
+  } on AppFailure catch (failure) {
+    return failure;
+  }
+  throw StateError('guardStaffWrite did not throw');
+}
+
 class _ThrowingStaffRepository extends _FakeStaffRepository {
   _ThrowingStaffRepository(this.error);
 
@@ -519,6 +668,7 @@ class _ThrowingStaffRepository extends _FakeStaffRepository {
   @override
   Future<int> updateStaffAssignment(
     String id, {
+    required String roleId,
     required StaffRole role,
     required List<String> branchIds,
   }) async => throw mapError(error);

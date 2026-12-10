@@ -13,6 +13,7 @@ import 'package:logfitness_flutter/data/auth/current_staff.dart';
 import 'package:logfitness_flutter/data/branches/branch.dart';
 import 'package:logfitness_flutter/data/branches/branches_repository.dart';
 import 'package:logfitness_flutter/data/staff/staff_member.dart';
+import 'package:logfitness_flutter/data/staff/staff_role.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/validation/staff_form.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
@@ -46,7 +47,11 @@ class StaffAssignmentSheet extends ConsumerStatefulWidget {
 }
 
 class _StaffAssignmentSheetState extends ConsumerState<StaffAssignmentSheet> {
-  late StaffRole _role = widget.staff.role;
+  /// `null` until the roles load; then the role they hold now.
+  StaffRoleOption? _picked;
+
+  /// Branch rules follow the base role, whichever role sits on it.
+  StaffRole get _role => _picked?.baseRole ?? widget.staff.role;
   late List<String> _branches = List<String>.of(widget.staff.branchIds);
   Map<String, String> _fieldErrors = const <String, String>{};
   String? _error;
@@ -56,6 +61,7 @@ class _StaffAssignmentSheetState extends ConsumerState<StaffAssignmentSheet> {
         .read(staffAdminProvider.notifier)
         .updateStaffAssignment(
           widget.staff.id,
+          roleId: _picked?.id,
           role: _role,
           branchIds: _branches,
         );
@@ -76,9 +82,17 @@ class _StaffAssignmentSheetState extends ConsumerState<StaffAssignmentSheet> {
     final ThemeData theme = Theme.of(context);
     final bool busy = ref.watch(staffAdminProvider);
     final CurrentStaff? me = ref.watch(staffDisplayProvider).value;
-    final List<StaffRole> roles = me == null
-        ? const <StaffRole>[]
-        : assignableRoles(me.role);
+    final List<StaffRoleOption> allRoles =
+        ref.watch(staffRolesProvider).value ?? const <StaffRoleOption>[];
+    final List<StaffRoleOption> roles = assignableStaffRoles(
+      allRoles,
+      me?.role,
+    );
+    _picked ??= resolveStaffRole(
+      allRoles,
+      roleId: widget.staff.roleId,
+      baseRole: widget.staff.role,
+    );
     final AsyncValue<List<Branch>> branches = ref.watch(branchesProvider);
 
     return Padding(
@@ -118,11 +132,11 @@ class _StaffAssignmentSheetState extends ConsumerState<StaffAssignmentSheet> {
             const SizedBox(height: Brand.spaceMd),
             StaffRolePicker(
               roles: roles,
-              value: _role,
+              value: _picked,
               errorText: _fieldErrors[StaffField.role],
-              onChanged: (StaffRole role) => setState(() {
-                _role = role;
-                _branches = branchesAfterRoleChange(_branches, role);
+              onChanged: (StaffRoleOption role) => setState(() {
+                _picked = role;
+                _branches = branchesAfterRoleChange(_branches, role.baseRole);
               }),
             ),
             if (_role != StaffRole.owner) ...<Widget>[

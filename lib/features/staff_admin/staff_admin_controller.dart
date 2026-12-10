@@ -21,6 +21,7 @@ import 'package:logfitness_flutter/data/staff/staff_card.dart';
 import 'package:logfitness_flutter/data/staff/staff_cards_repository.dart';
 import 'package:logfitness_flutter/data/staff/staff_member.dart';
 import 'package:logfitness_flutter/data/staff/staff_repository.dart';
+import 'package:logfitness_flutter/data/staff/staff_role.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/validation/staff_form.dart';
@@ -60,6 +61,14 @@ class StaffAdminFailed extends StaffAdminOutcome {
 /// Everyone on the team, for the staff list.
 final staffListProvider = FutureProvider.autoDispose<List<StaffMember>>((ref) {
   return ref.watch(staffRepositoryProvider).listStaff();
+});
+
+/// The gym's roles (`staff_roles`), for the pickers and for naming each
+/// person's role.
+final staffRolesProvider = FutureProvider.autoDispose<List<StaffRoleOption>>((
+  ref,
+) {
+  return ref.watch(staffRepositoryProvider).listStaffRoles();
 });
 
 /// One colleague, for their record. `null` when there is no such row.
@@ -131,6 +140,7 @@ class StaffAdmin extends Notifier<bool> {
     required String fullName,
     required String email,
     required String phone,
+    required String? roleId,
     required StaffRole role,
     required List<String> branchIds,
   }) {
@@ -139,6 +149,7 @@ class StaffAdmin extends Notifier<bool> {
         fullName: fullName,
         email: email,
         phone: phone,
+        roleId: roleId,
         role: role,
         branchIds: branchIds,
       );
@@ -153,6 +164,13 @@ class StaffAdmin extends Notifier<bool> {
         });
       }
 
+      final StaffAdminFailed? stale = await _checkPickedRole(
+        actor,
+        input.roleId,
+        input.role,
+      );
+      if (stale != null) return stale;
+
       final String invitedId;
       try {
         invitedId = await ref
@@ -162,6 +180,7 @@ class StaffAdmin extends Notifier<bool> {
               fullName: input.fullName,
               email: input.email,
               phone: input.phone,
+              roleId: input.roleId,
               role: input.role,
               branchIds: input.branchIds,
               invitedBy: actor.staffId,
@@ -294,12 +313,30 @@ class StaffAdmin extends Notifier<bool> {
   }
 
   /// `updateStaffAssignment`: role and branches.
+  ///
+  /// [roleId] is the gym role picked and [role] its base role, as the
+  /// console's form sends both; the role is read back before the write and a
+  /// mismatch is refused.
   Future<StaffAdminOutcome> updateStaffAssignment(
     String staffId, {
+    required String? roleId,
     required StaffRole role,
     required List<String> branchIds,
   }) {
     return _run(staffId, (CurrentStaff actor) async {
+      // `updateStaffAssignmentSchema`.
+      if (roleId == null || roleId.isEmpty) {
+        return StaffAdminFailed.fields(const <String, String>{
+          StaffField.role: 'Pick a role',
+        });
+      }
+      final String? branchError = staffBranchCountError(role, branchIds);
+      if (branchError != null) {
+        return StaffAdminFailed.fields(<String, String>{
+          StaffField.branchIds: branchError,
+        });
+      }
+
       // The same ceiling inviteStaff applies.
       if (!assignableRoles(actor.role).contains(role)) {
         return StaffAdminFailed.fields(const <String, String>{
@@ -353,8 +390,16 @@ class StaffAdmin extends Notifier<bool> {
         );
       }
 
+      final StaffAdminFailed? stale = await _checkPickedRole(
+        actor,
+        roleId,
+        role,
+      );
+      if (stale != null) return stale;
+
       final int changed = await repository.updateStaffAssignment(
         staffId,
+        roleId: roleId,
         role: role,
         branchIds: branchIds,
       );
@@ -481,6 +526,30 @@ class StaffAdmin extends Notifier<bool> {
             : result.message,
       );
     });
+  }
+
+  /// The console's `resolvePickedRole`: the picked role, read back. Refuses
+  /// one that is gone, whose base role is not the one the form sent (a stale
+  /// screen), or that is above the actor's ceiling -- so a manager cannot hand
+  /// out a custom role built on manager or owner. `null` when it is fine.
+  Future<StaffAdminFailed?> _checkPickedRole(
+    CurrentStaff actor,
+    String roleId,
+    StaffRole claimedBase,
+  ) async {
+    final StaffRoleOption? picked = await ref
+        .read(staffRepositoryProvider)
+        .getStaffRole(roleId);
+    final String? error = picked == null
+        ? 'That role no longer exists. Reload the page and pick again.'
+        : picked.baseRole != claimedBase
+        ? 'That role has changed. Reload the page and pick again.'
+        : !assignableRoles(actor.role).contains(picked.baseRole)
+        ? 'You cannot give someone that role.'
+        : null;
+    if (error == null) return null;
+    ref.invalidate(staffRolesProvider);
+    return StaffAdminFailed.fields(<String, String>{StaffField.role: error});
   }
 
   /// Runs [action] as the signed-in staff member. Anything thrown becomes a

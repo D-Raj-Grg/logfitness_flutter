@@ -19,6 +19,7 @@ import 'package:logfitness_flutter/data/branches/branches_repository.dart';
 import 'package:logfitness_flutter/data/staff/staff_attendance.dart';
 import 'package:logfitness_flutter/data/staff/staff_card.dart';
 import 'package:logfitness_flutter/data/staff/staff_member.dart';
+import 'package:logfitness_flutter/data/staff/staff_role.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/validation/staff_form.dart';
@@ -124,7 +125,14 @@ class _StaffRecordState extends ConsumerState<StaffRecord> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(Brand.spaceMd),
         children: <Widget>[
-          StaffDetailsCard(staff: staff, branchLabel: branchLabel),
+          StaffDetailsCard(
+            staff: staff,
+            roleName: staffRoleName(
+              staff,
+              ref.watch(staffRolesProvider).value ?? const <StaffRoleOption>[],
+            ),
+            branchLabel: branchLabel,
+          ),
           if (showAttendance) ...<Widget>[
             const SizedBox(height: Brand.spaceSm),
             StaffLastClockInTile(
@@ -251,7 +259,10 @@ class StaffRecordHeader extends ConsumerWidget {
         const SizedBox(height: Brand.spaceXs),
         Text(
           <String>[
-            staffRoleLabel(staff.role),
+            staffRoleName(
+              staff,
+              ref.watch(staffRolesProvider).value ?? const <StaffRoleOption>[],
+            ),
             staff.email,
             if (staff.phone != null && staff.phone!.isNotEmpty) staff.phone!,
             branchLabel,
@@ -350,11 +361,13 @@ class StaffRecordHeader extends ConsumerWidget {
 class StaffDetailsCard extends StatelessWidget {
   const StaffDetailsCard({
     required this.staff,
+    required this.roleName,
     required this.branchLabel,
     super.key,
   });
 
   final StaffMember staff;
+  final String roleName;
   final String branchLabel;
 
   @override
@@ -368,7 +381,7 @@ class StaffDetailsCard extends StatelessWidget {
           children: <Widget>[
             Text('Details', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: Brand.spaceSm),
-            _Detail(label: 'Role', value: staffRoleLabel(staff.role)),
+            _Detail(label: 'Role', value: roleName),
             _Detail(label: 'Email', value: staff.email),
             _Detail(label: 'Phone', value: staff.phone),
             _Detail(label: 'Branches', value: branchLabel),

@@ -12,6 +12,7 @@ _StaffMember _$StaffMemberFromJson(Map<String, dynamic> json) => _StaffMember(
   email: json['email'] as String,
   phone: json['phone'] as String?,
   role: $enumDecode(_$StaffRoleEnumMap, json['role']),
+  roleId: json['role_id'] as String?,
   branchIds:
       (json['branch_ids'] as List<dynamic>?)
           ?.map((e) => e as String)
@@ -36,6 +37,7 @@ Map<String, dynamic> _$StaffMemberToJson(_StaffMember instance) =>
       'email': instance.email,
       'phone': ?instance.phone,
       'role': _$StaffRoleEnumMap[instance.role]!,
+      'role_id': ?instance.roleId,
       'branch_ids': instance.branchIds,
       'status': _$StaffStatusEnumMap[instance.status]!,
       'invited_at': ?instance.invitedAt?.toIso8601String(),

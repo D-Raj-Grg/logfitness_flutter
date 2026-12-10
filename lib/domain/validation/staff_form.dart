@@ -71,7 +71,9 @@ abstract final class StaffField {
   static const String fullName = 'fullName';
   static const String email = 'email';
   static const String phone = 'phone';
-  static const String role = 'role';
+
+  /// The role picker. `roleId`, as the console's form field.
+  static const String role = 'roleId';
   static const String branchIds = 'branchIds';
   static const String password = 'password';
   static const String confirm = 'confirm';
@@ -84,6 +86,7 @@ class InviteStaffInput {
     required this.fullName,
     required this.email,
     required this.phone,
+    required this.roleId,
     required this.role,
     required this.branchIds,
   });
@@ -95,6 +98,12 @@ class InviteStaffInput {
 
   /// Trimmed; `null` when blank.
   final String? phone;
+
+  /// The gym role picked (`staff_roles.id`).
+  final String roleId;
+
+  /// That role's base role, which the branch rules key on. The controller
+  /// reads the role back and refuses a mismatch.
   final StaffRole role;
   final List<String> branchIds;
 }
@@ -124,12 +133,26 @@ String? staffEmailError(String raw) {
   return null;
 }
 
+/// The two branch-count refinements shared by `inviteStaffSchema` and
+/// `updateStaffAssignmentSchema`, mirroring the `validate_staff_branches`
+/// trigger. `null` when the count fits [role].
+String? staffBranchCountError(StaffRole role, List<String> branchIds) {
+  if (role == StaffRole.manager && branchIds.isEmpty) {
+    return 'Assign at least one branch';
+  }
+  if (staffRoleHoldsOneBranch(role) && branchIds.length != 1) {
+    return 'Assign exactly one branch';
+  }
+  return null;
+}
+
 /// `inviteStaffSchema`, refinements included. The two branch-count rules
 /// mirror the `validate_staff_branches` trigger.
 StaffFormResult<InviteStaffInput> validateInviteStaff({
   required String fullName,
   required String email,
   required String phone,
+  required String? roleId,
   required StaffRole role,
   required List<String> branchIds,
 }) {
@@ -150,11 +173,12 @@ StaffFormResult<InviteStaffInput> validateInviteStaff({
     errors[StaffField.phone] = 'Phone number is too long';
   }
 
-  if (role == StaffRole.manager && branchIds.isEmpty) {
-    errors[StaffField.branchIds] = 'Assign at least one branch';
-  } else if (staffRoleHoldsOneBranch(role) && branchIds.length != 1) {
-    errors[StaffField.branchIds] = 'Assign exactly one branch';
+  if (roleId == null || roleId.isEmpty) {
+    errors[StaffField.role] = 'Pick a role';
   }
+
+  final String? branchError = staffBranchCountError(role, branchIds);
+  if (branchError != null) errors[StaffField.branchIds] = branchError;
 
   if (errors.isNotEmpty) {
     return StaffFormResult<InviteStaffInput>.invalid(errors);
@@ -164,6 +188,7 @@ StaffFormResult<InviteStaffInput> validateInviteStaff({
       fullName: name,
       email: email.trim().toLowerCase(),
       phone: trimmedPhone.isEmpty ? null : trimmedPhone,
+      roleId: roleId!,
       role: role,
       branchIds: List<String>.unmodifiable(branchIds),
     ),

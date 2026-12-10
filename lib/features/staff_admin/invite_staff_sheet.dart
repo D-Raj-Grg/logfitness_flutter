@@ -1,15 +1,18 @@
 // "Invite a colleague": the console's `components/staff/invite-staff-form.tsx`
 // as a bottom sheet. Copy is the console's, word for word.
 //
-// The role picker offers only `assignableRoles()` for the signed-in role, so a
-// manager is never shown Owner or Branch manager; the controller states the
-// same ceiling again and RLS ("owners and managers invite staff") enforces it.
+// The role picker offers the gym's roles (`staff_roles`, built-in and custom)
+// whose base role is within `assignableRoles()` for the signed-in role, so a
+// manager is never shown Owner, Branch manager or a custom role built on
+// either; the controller states the same ceiling again and RLS ("owners and
+// managers invite staff") plus `a_staff_guard_edit` enforce it.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/branches/branch.dart';
 import 'package:logfitness_flutter/data/branches/branches_repository.dart';
+import 'package:logfitness_flutter/data/staff/staff_role.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/validation/staff_form.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
@@ -40,7 +43,13 @@ class _InviteStaffSheetState extends ConsumerState<InviteStaffSheet> {
   final TextEditingController _name = TextEditingController();
   final TextEditingController _email = TextEditingController();
   final TextEditingController _phone = TextEditingController();
-  StaffRole _role = StaffRole.frontDesk;
+
+  /// `null` until the roles load; then the built-in Front desk role, as on
+  /// the console, until something else is picked.
+  StaffRoleOption? _picked;
+
+  /// Branch rules follow the base role, whichever role sits on it.
+  StaffRole get _role => _picked?.baseRole ?? StaffRole.frontDesk;
   List<String> _branches = <String>[];
   Map<String, String> _fieldErrors = const <String, String>{};
   String? _error;
@@ -60,6 +69,7 @@ class _InviteStaffSheetState extends ConsumerState<InviteStaffSheet> {
           fullName: _name.text,
           email: _email.text,
           phone: _phone.text,
+          roleId: _picked?.id,
           role: _role,
           branchIds: _branches,
         );
@@ -80,9 +90,16 @@ class _InviteStaffSheetState extends ConsumerState<InviteStaffSheet> {
     final ThemeData theme = Theme.of(context);
     final bool busy = ref.watch(staffAdminProvider);
     final StaffRole? myRole = ref.watch(staffRoleProvider);
-    final List<StaffRole> roles = myRole == null
-        ? const <StaffRole>[]
-        : assignableRoles(myRole);
+    final List<StaffRoleOption> roles = assignableStaffRoles(
+      ref.watch(staffRolesProvider).value ?? const <StaffRoleOption>[],
+      myRole,
+    );
+    if (_picked == null && roles.isNotEmpty) {
+      _picked = roles.firstWhere(
+        (StaffRoleOption r) => r.isSystem && r.baseRole == StaffRole.frontDesk,
+        orElse: () => roles.first,
+      );
+    }
     final AsyncValue<List<Branch>> branches = ref.watch(branchesProvider);
 
     return Padding(
@@ -151,11 +168,11 @@ class _InviteStaffSheetState extends ConsumerState<InviteStaffSheet> {
             const SizedBox(height: Brand.spaceSm),
             StaffRolePicker(
               roles: roles,
-              value: _role,
+              value: _picked,
               errorText: _fieldErrors[StaffField.role],
-              onChanged: (StaffRole role) => setState(() {
-                _role = role;
-                _branches = branchesAfterRoleChange(_branches, role);
+              onChanged: (StaffRoleOption role) => setState(() {
+                _picked = role;
+                _branches = branchesAfterRoleChange(_branches, role.baseRole);
               }),
             ),
             if (_role != StaffRole.owner) ...<Widget>[
@@ -186,7 +203,23 @@ class _InviteStaffSheetState extends ConsumerState<InviteStaffSheet> {
   }
 }
 
-/// The role dropdown shared by the invite and edit sheets.
+/// The roles [actorRole] may hand out: the console's `assignableRoles()`
+/// ceiling applied to each role's base role, so a manager is never offered a
+/// custom role built on manager or owner.
+List<StaffRoleOption> assignableStaffRoles(
+  List<StaffRoleOption> roles,
+  StaffRole? actorRole,
+) {
+  if (actorRole == null) return const <StaffRoleOption>[];
+  final List<StaffRole> ceiling = assignableRoles(actorRole);
+  return roles
+      .where((StaffRoleOption r) => ceiling.contains(r.baseRole))
+      .toList(growable: false);
+}
+
+/// The role dropdown shared by the invite and edit sheets: the console's
+/// `RoleSelect`. Built-in roles under "Default roles", then custom roles
+/// under "Custom roles", each annotated with the base role it sits on.
 class StaffRolePicker extends StatelessWidget {
   const StaffRolePicker({
     required this.roles,
@@ -196,34 +229,82 @@ class StaffRolePicker extends StatelessWidget {
     super.key,
   });
 
-  final List<StaffRole> roles;
-  final StaffRole value;
-  final ValueChanged<StaffRole> onChanged;
+  /// Already filtered by [assignableStaffRoles].
+  final List<StaffRoleOption> roles;
+  final StaffRoleOption? value;
+  final ValueChanged<StaffRoleOption> onChanged;
   final String? errorText;
 
   @override
   Widget build(BuildContext context) {
-    // A role the picker cannot offer (an edited row's current role, say) is
-    // still shown, so the field never renders blank.
-    final List<StaffRole> options = <StaffRole>[
-      ...roles,
-      if (!roles.contains(value)) value,
-    ];
-    return DropdownButtonFormField<StaffRole>(
+    final ThemeData theme = Theme.of(context);
+    final List<StaffRoleOption> builtIn = roles
+        .where((StaffRoleOption r) => r.isSystem)
+        .toList();
+    final List<StaffRoleOption> custom = roles
+        .where((StaffRoleOption r) => !r.isSystem)
+        .toList();
+
+    DropdownMenuItem<String> heading(String text) => DropdownMenuItem<String>(
+      enabled: false,
+      value: '__$text',
+      child: Text(
+        text,
+        style: theme.textTheme.labelMedium?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+
+    final bool known =
+        value != null && roles.any((StaffRoleOption r) => r.id == value!.id);
+    return KeyedSubtree(
       key: const ValueKey<String>('staff-role'),
-      initialValue: value,
-      decoration: InputDecoration(labelText: 'Role', errorText: errorText),
-      items: <DropdownMenuItem<StaffRole>>[
-        for (final StaffRole role in options)
-          DropdownMenuItem<StaffRole>(
-            value: role,
-            enabled: roles.contains(role),
-            child: Text(staffRoleLabel(role)),
-          ),
-      ],
-      onChanged: (StaffRole? role) {
-        if (role != null) onChanged(role);
-      },
+      // Keyed on the value: `initialValue` is read once, and the default
+      // pick arrives only after the roles load.
+      child: DropdownButtonFormField<String>(
+        key: ValueKey<String>('staff-role-${value?.id}'),
+        initialValue: known ? value!.id : null,
+        isExpanded: true,
+        hint: const Text('Pick a role'),
+        decoration: InputDecoration(labelText: 'Role', errorText: errorText),
+        selectedItemBuilder: (BuildContext context) => <Widget>[
+          for (final DropdownMenuItem<String> item
+              in <DropdownMenuItem<String>>[
+                heading('Default roles'),
+                for (final StaffRoleOption r in builtIn)
+                  DropdownMenuItem<String>(value: r.id, child: Text(r.name)),
+                if (custom.isNotEmpty) heading('Custom roles'),
+                for (final StaffRoleOption r in custom)
+                  DropdownMenuItem<String>(value: r.id, child: Text(r.name)),
+              ])
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: item.child,
+            ),
+        ],
+        items: <DropdownMenuItem<String>>[
+          heading('Default roles'),
+          for (final StaffRoleOption r in builtIn)
+            DropdownMenuItem<String>(
+              key: ValueKey<String>('staff-role-option-${r.id}'),
+              value: r.id,
+              child: Text(r.name),
+            ),
+          if (custom.isNotEmpty) heading('Custom roles'),
+          for (final StaffRoleOption r in custom)
+            DropdownMenuItem<String>(
+              key: ValueKey<String>('staff-role-option-${r.id}'),
+              value: r.id,
+              child: Text('${r.name} · ${staffRoleLabel(r.baseRole)}'),
+            ),
+        ],
+        onChanged: (String? id) {
+          for (final StaffRoleOption r in roles) {
+            if (r.id == id) onChanged(r);
+          }
+        },
+      ),
     );
   }
 }

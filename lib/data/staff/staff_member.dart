@@ -49,7 +49,15 @@ abstract class StaffMember with _$StaffMember {
     required String fullName,
     required String email,
     String? phone,
+
+    /// The base role. Kept equal to the picked role's `base_role` by the
+    /// database (`a_staff_sync_role`).
     required StaffRole role,
+
+    /// The gym role picked (`staff_roles.id`). `null` on a row that predates
+    /// roles or whose custom role was deleted: such a person sits on the
+    /// built-in role for [role] (see `resolveStaffRole`).
+    String? roleId,
 
     /// Empty for an owner: owners work at every branch.
     @Default(<String>[]) List<String> branchIds,

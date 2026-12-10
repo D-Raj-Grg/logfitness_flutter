@@ -15,7 +15,12 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$StaffMember {
 
- String get id; String get fullName; String get email; String? get phone; StaffRole get role;/// Empty for an owner: owners work at every branch.
+ String get id; String get fullName; String get email; String? get phone;/// The base role. Kept equal to the picked role's `base_role` by the
+/// database (`a_staff_sync_role`).
+ StaffRole get role;/// The gym role picked (`staff_roles.id`). `null` on a row that predates
+/// roles or whose custom role was deleted: such a person sits on the
+/// built-in role for [role] (see `resolveStaffRole`).
+ String? get roleId;/// Empty for an owner: owners work at every branch.
  List<String> get branchIds; StaffStatus get status;/// Not read by `listStaff`.
  DateTime? get invitedAt; DateTime? get acceptedAt;/// Not read by `listStaff`.
  DateTime? get createdAt;
@@ -31,16 +36,16 @@ $StaffMemberCopyWith<StaffMember> get copyWith => _$StaffMemberCopyWithImpl<Staf
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is StaffMember&&(identical(other.id, id) || other.id == id)&&(identical(other.fullName, fullName) || other.fullName == fullName)&&(identical(other.email, email) || other.email == email)&&(identical(other.phone, phone) || other.phone == phone)&&(identical(other.role, role) || other.role == role)&&const DeepCollectionEquality().equals(other.branchIds, branchIds)&&(identical(other.status, status) || other.status == status)&&(identical(other.invitedAt, invitedAt) || other.invitedAt == invitedAt)&&(identical(other.acceptedAt, acceptedAt) || other.acceptedAt == acceptedAt)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is StaffMember&&(identical(other.id, id) || other.id == id)&&(identical(other.fullName, fullName) || other.fullName == fullName)&&(identical(other.email, email) || other.email == email)&&(identical(other.phone, phone) || other.phone == phone)&&(identical(other.role, role) || other.role == role)&&(identical(other.roleId, roleId) || other.roleId == roleId)&&const DeepCollectionEquality().equals(other.branchIds, branchIds)&&(identical(other.status, status) || other.status == status)&&(identical(other.invitedAt, invitedAt) || other.invitedAt == invitedAt)&&(identical(other.acceptedAt, acceptedAt) || other.acceptedAt == acceptedAt)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,fullName,email,phone,role,const DeepCollectionEquality().hash(branchIds),status,invitedAt,acceptedAt,createdAt);
+int get hashCode => Object.hash(runtimeType,id,fullName,email,phone,role,roleId,const DeepCollectionEquality().hash(branchIds),status,invitedAt,acceptedAt,createdAt);
 
 @override
 String toString() {
-  return 'StaffMember(id: $id, fullName: $fullName, email: $email, phone: $phone, role: $role, branchIds: $branchIds, status: $status, invitedAt: $invitedAt, acceptedAt: $acceptedAt, createdAt: $createdAt)';
+  return 'StaffMember(id: $id, fullName: $fullName, email: $email, phone: $phone, role: $role, roleId: $roleId, branchIds: $branchIds, status: $status, invitedAt: $invitedAt, acceptedAt: $acceptedAt, createdAt: $createdAt)';
 }
 
 
@@ -51,7 +56,7 @@ abstract mixin class $StaffMemberCopyWith<$Res>  {
   factory $StaffMemberCopyWith(StaffMember value, $Res Function(StaffMember) _then) = _$StaffMemberCopyWithImpl;
 @useResult
 $Res call({
- String id, String fullName, String email, String? phone, StaffRole role, List<String> branchIds, StaffStatus status, DateTime? invitedAt, DateTime? acceptedAt, DateTime? createdAt
+ String id, String fullName, String email, String? phone, StaffRole role, String? roleId, List<String> branchIds, StaffStatus status, DateTime? invitedAt, DateTime? acceptedAt, DateTime? createdAt
 });
 
 
@@ -68,14 +73,15 @@ class _$StaffMemberCopyWithImpl<$Res>
 
 /// Create a copy of StaffMember
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? fullName = null,Object? email = null,Object? phone = freezed,Object? role = null,Object? branchIds = null,Object? status = null,Object? invitedAt = freezed,Object? acceptedAt = freezed,Object? createdAt = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? fullName = null,Object? email = null,Object? phone = freezed,Object? role = null,Object? roleId = freezed,Object? branchIds = null,Object? status = null,Object? invitedAt = freezed,Object? acceptedAt = freezed,Object? createdAt = freezed,}) {
   return _then(_self.copyWith(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,fullName: null == fullName ? _self.fullName : fullName // ignore: cast_nullable_to_non_nullable
 as String,email: null == email ? _self.email : email // ignore: cast_nullable_to_non_nullable
 as String,phone: freezed == phone ? _self.phone : phone // ignore: cast_nullable_to_non_nullable
 as String?,role: null == role ? _self.role : role // ignore: cast_nullable_to_non_nullable
-as StaffRole,branchIds: null == branchIds ? _self.branchIds : branchIds // ignore: cast_nullable_to_non_nullable
+as StaffRole,roleId: freezed == roleId ? _self.roleId : roleId // ignore: cast_nullable_to_non_nullable
+as String?,branchIds: null == branchIds ? _self.branchIds : branchIds // ignore: cast_nullable_to_non_nullable
 as List<String>,status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
 as StaffStatus,invitedAt: freezed == invitedAt ? _self.invitedAt : invitedAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,acceptedAt: freezed == acceptedAt ? _self.acceptedAt : acceptedAt // ignore: cast_nullable_to_non_nullable
@@ -165,10 +171,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String fullName,  String email,  String? phone,  StaffRole role,  List<String> branchIds,  StaffStatus status,  DateTime? invitedAt,  DateTime? acceptedAt,  DateTime? createdAt)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String fullName,  String email,  String? phone,  StaffRole role,  String? roleId,  List<String> branchIds,  StaffStatus status,  DateTime? invitedAt,  DateTime? acceptedAt,  DateTime? createdAt)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _StaffMember() when $default != null:
-return $default(_that.id,_that.fullName,_that.email,_that.phone,_that.role,_that.branchIds,_that.status,_that.invitedAt,_that.acceptedAt,_that.createdAt);case _:
+return $default(_that.id,_that.fullName,_that.email,_that.phone,_that.role,_that.roleId,_that.branchIds,_that.status,_that.invitedAt,_that.acceptedAt,_that.createdAt);case _:
   return orElse();
 
 }
@@ -186,10 +192,10 @@ return $default(_that.id,_that.fullName,_that.email,_that.phone,_that.role,_that
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String fullName,  String email,  String? phone,  StaffRole role,  List<String> branchIds,  StaffStatus status,  DateTime? invitedAt,  DateTime? acceptedAt,  DateTime? createdAt)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String fullName,  String email,  String? phone,  StaffRole role,  String? roleId,  List<String> branchIds,  StaffStatus status,  DateTime? invitedAt,  DateTime? acceptedAt,  DateTime? createdAt)  $default,) {final _that = this;
 switch (_that) {
 case _StaffMember():
-return $default(_that.id,_that.fullName,_that.email,_that.phone,_that.role,_that.branchIds,_that.status,_that.invitedAt,_that.acceptedAt,_that.createdAt);case _:
+return $default(_that.id,_that.fullName,_that.email,_that.phone,_that.role,_that.roleId,_that.branchIds,_that.status,_that.invitedAt,_that.acceptedAt,_that.createdAt);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -206,10 +212,10 @@ return $default(_that.id,_that.fullName,_that.email,_that.phone,_that.role,_that
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String fullName,  String email,  String? phone,  StaffRole role,  List<String> branchIds,  StaffStatus status,  DateTime? invitedAt,  DateTime? acceptedAt,  DateTime? createdAt)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String fullName,  String email,  String? phone,  StaffRole role,  String? roleId,  List<String> branchIds,  StaffStatus status,  DateTime? invitedAt,  DateTime? acceptedAt,  DateTime? createdAt)?  $default,) {final _that = this;
 switch (_that) {
 case _StaffMember() when $default != null:
-return $default(_that.id,_that.fullName,_that.email,_that.phone,_that.role,_that.branchIds,_that.status,_that.invitedAt,_that.acceptedAt,_that.createdAt);case _:
+return $default(_that.id,_that.fullName,_that.email,_that.phone,_that.role,_that.roleId,_that.branchIds,_that.status,_that.invitedAt,_that.acceptedAt,_that.createdAt);case _:
   return null;
 
 }
@@ -221,14 +227,20 @@ return $default(_that.id,_that.fullName,_that.email,_that.phone,_that.role,_that
 
 @JsonSerializable(fieldRename: FieldRename.snake)
 class _StaffMember implements StaffMember {
-  const _StaffMember({required this.id, required this.fullName, required this.email, this.phone, required this.role, final  List<String> branchIds = const <String>[], required this.status, this.invitedAt, this.acceptedAt, this.createdAt}): _branchIds = branchIds;
+  const _StaffMember({required this.id, required this.fullName, required this.email, this.phone, required this.role, this.roleId, final  List<String> branchIds = const <String>[], required this.status, this.invitedAt, this.acceptedAt, this.createdAt}): _branchIds = branchIds;
   factory _StaffMember.fromJson(Map<String, dynamic> json) => _$StaffMemberFromJson(json);
 
 @override final  String id;
 @override final  String fullName;
 @override final  String email;
 @override final  String? phone;
+/// The base role. Kept equal to the picked role's `base_role` by the
+/// database (`a_staff_sync_role`).
 @override final  StaffRole role;
+/// The gym role picked (`staff_roles.id`). `null` on a row that predates
+/// roles or whose custom role was deleted: such a person sits on the
+/// built-in role for [role] (see `resolveStaffRole`).
+@override final  String? roleId;
 /// Empty for an owner: owners work at every branch.
  final  List<String> _branchIds;
 /// Empty for an owner: owners work at every branch.
@@ -258,16 +270,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _StaffMember&&(identical(other.id, id) || other.id == id)&&(identical(other.fullName, fullName) || other.fullName == fullName)&&(identical(other.email, email) || other.email == email)&&(identical(other.phone, phone) || other.phone == phone)&&(identical(other.role, role) || other.role == role)&&const DeepCollectionEquality().equals(other._branchIds, _branchIds)&&(identical(other.status, status) || other.status == status)&&(identical(other.invitedAt, invitedAt) || other.invitedAt == invitedAt)&&(identical(other.acceptedAt, acceptedAt) || other.acceptedAt == acceptedAt)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _StaffMember&&(identical(other.id, id) || other.id == id)&&(identical(other.fullName, fullName) || other.fullName == fullName)&&(identical(other.email, email) || other.email == email)&&(identical(other.phone, phone) || other.phone == phone)&&(identical(other.role, role) || other.role == role)&&(identical(other.roleId, roleId) || other.roleId == roleId)&&const DeepCollectionEquality().equals(other._branchIds, _branchIds)&&(identical(other.status, status) || other.status == status)&&(identical(other.invitedAt, invitedAt) || other.invitedAt == invitedAt)&&(identical(other.acceptedAt, acceptedAt) || other.acceptedAt == acceptedAt)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,id,fullName,email,phone,role,const DeepCollectionEquality().hash(_branchIds),status,invitedAt,acceptedAt,createdAt);
+int get hashCode => Object.hash(runtimeType,id,fullName,email,phone,role,roleId,const DeepCollectionEquality().hash(_branchIds),status,invitedAt,acceptedAt,createdAt);
 
 @override
 String toString() {
-  return 'StaffMember(id: $id, fullName: $fullName, email: $email, phone: $phone, role: $role, branchIds: $branchIds, status: $status, invitedAt: $invitedAt, acceptedAt: $acceptedAt, createdAt: $createdAt)';
+  return 'StaffMember(id: $id, fullName: $fullName, email: $email, phone: $phone, role: $role, roleId: $roleId, branchIds: $branchIds, status: $status, invitedAt: $invitedAt, acceptedAt: $acceptedAt, createdAt: $createdAt)';
 }
 
 
@@ -278,7 +290,7 @@ abstract mixin class _$StaffMemberCopyWith<$Res> implements $StaffMemberCopyWith
   factory _$StaffMemberCopyWith(_StaffMember value, $Res Function(_StaffMember) _then) = __$StaffMemberCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String fullName, String email, String? phone, StaffRole role, List<String> branchIds, StaffStatus status, DateTime? invitedAt, DateTime? acceptedAt, DateTime? createdAt
+ String id, String fullName, String email, String? phone, StaffRole role, String? roleId, List<String> branchIds, StaffStatus status, DateTime? invitedAt, DateTime? acceptedAt, DateTime? createdAt
 });
 
 
@@ -295,14 +307,15 @@ class __$StaffMemberCopyWithImpl<$Res>
 
 /// Create a copy of StaffMember
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? fullName = null,Object? email = null,Object? phone = freezed,Object? role = null,Object? branchIds = null,Object? status = null,Object? invitedAt = freezed,Object? acceptedAt = freezed,Object? createdAt = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? fullName = null,Object? email = null,Object? phone = freezed,Object? role = null,Object? roleId = freezed,Object? branchIds = null,Object? status = null,Object? invitedAt = freezed,Object? acceptedAt = freezed,Object? createdAt = freezed,}) {
   return _then(_StaffMember(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,fullName: null == fullName ? _self.fullName : fullName // ignore: cast_nullable_to_non_nullable
 as String,email: null == email ? _self.email : email // ignore: cast_nullable_to_non_nullable
 as String,phone: freezed == phone ? _self.phone : phone // ignore: cast_nullable_to_non_nullable
 as String?,role: null == role ? _self.role : role // ignore: cast_nullable_to_non_nullable
-as StaffRole,branchIds: null == branchIds ? _self._branchIds : branchIds // ignore: cast_nullable_to_non_nullable
+as StaffRole,roleId: freezed == roleId ? _self.roleId : roleId // ignore: cast_nullable_to_non_nullable
+as String?,branchIds: null == branchIds ? _self._branchIds : branchIds // ignore: cast_nullable_to_non_nullable
 as List<String>,status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
 as StaffStatus,invitedAt: freezed == invitedAt ? _self.invitedAt : invitedAt // ignore: cast_nullable_to_non_nullable
 as DateTime?,acceptedAt: freezed == acceptedAt ? _self.acceptedAt : acceptedAt // ignore: cast_nullable_to_non_nullable

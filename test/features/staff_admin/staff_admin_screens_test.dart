@@ -15,6 +15,7 @@ import 'package:logfitness_flutter/data/staff/staff_card.dart';
 import 'package:logfitness_flutter/data/staff/staff_cards_repository.dart';
 import 'package:logfitness_flutter/data/staff/staff_member.dart';
 import 'package:logfitness_flutter/data/staff/staff_repository.dart';
+import 'package:logfitness_flutter/data/staff/staff_role.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/staff/staff_identity.dart';
@@ -69,6 +70,47 @@ class _FakeStaffRepository implements StaffRepository {
 
   @override
   Future<List<StaffMember>> listStaff() async => rows;
+
+  /// The built-in four, as `seed_system_staff_roles` names them, plus two
+  /// custom roles.
+  @override
+  Future<List<StaffRoleOption>> listStaffRoles() async =>
+      sortStaffRoles(const <StaffRoleOption>[
+        StaffRoleOption(
+          id: 'r-owner',
+          name: 'Owner',
+          baseRole: StaffRole.owner,
+          isSystem: true,
+        ),
+        StaffRoleOption(
+          id: 'r-manager',
+          name: 'Branch manager',
+          baseRole: StaffRole.manager,
+          isSystem: true,
+        ),
+        StaffRoleOption(
+          id: 'r-fd',
+          name: 'Front desk',
+          baseRole: StaffRole.frontDesk,
+          isSystem: true,
+        ),
+        StaffRoleOption(
+          id: 'r-trainer',
+          name: 'Trainer',
+          baseRole: StaffRole.trainer,
+          isSystem: true,
+        ),
+        StaffRoleOption(
+          id: 'r-senior',
+          name: 'Senior desk',
+          baseRole: StaffRole.frontDesk,
+        ),
+        StaffRoleOption(
+          id: 'r-area',
+          name: 'Area manager',
+          baseRole: StaffRole.manager,
+        ),
+      ]);
 
   @override
   Future<StaffMember?> getStaff(String id) async {
@@ -179,7 +221,14 @@ void main() {
       rows: <StaffMember>[
         _staff('me', role: StaffRole.owner, branches: const <String>[]),
         _staff('fd', status: StaffStatus.invited),
+        _staff('senior').copyWith(roleId: 'r-senior'),
       ],
+    );
+
+    // The gym role's name, not just the base role.
+    expect(
+      find.text('Senior desk · Baneshwor\nsenior@example.com'),
+      findsOneWidget,
     );
 
     expect(find.text('Owner · All branches\nme@example.com'), findsOneWidget);
@@ -249,7 +298,12 @@ void main() {
 
     expect(find.text('Owner'), findsNothing);
     expect(find.text('Branch manager'), findsNothing);
+    // A custom role built on manager is above a manager's ceiling too.
+    expect(find.textContaining('Area manager'), findsNothing);
     expect(find.text('Trainer'), findsWidgets);
+    expect(find.text('Senior desk · Front desk'), findsOneWidget);
+    expect(find.text('Default roles'), findsOneWidget);
+    expect(find.text('Custom roles'), findsOneWidget);
     expect(find.text('Pick the one branch they work at.'), findsOneWidget);
   });
 

@@ -733,6 +733,21 @@ Work is on branch `feat/v2`.
       yet. Use the web console." The password is never kept, logged or echoed.
       **The function is not deployed yet** (saas branch `feat/staff-password-reset`), so
       until it is, every reset shows that sentence.
+- [x] **Staff admin follows per-gym roles (saas `feat/staff-permissions`, live 2026-12-10).**
+      The invite and edit role pickers offer the gym's `staff_roles` (built-in under
+      "Default roles", custom under "Custom roles" with their base role), filtered by
+      `assignableRoles()` on each role's base role, and write `role_id` with its base
+      `role`; the picked role is read back first (the console's `resolvePickedRole`:
+      gone / changed / above the ceiling are refused next to the field). The staff list
+      and record show the role's name (a row with no `role_id` sits on the built-in role
+      for its base role). `guardStaffWrite` keeps the staff guard triggers' `42501`
+      sentences ("You do not have permission to add staff.") as written; RLS's own
+      `42501` keeps the generic refusal. Still gated on `manageStaff`, not
+      `get_my_permissions()`.
+- [ ] Switch the whole app from role capabilities to `get_my_permissions()` (staff.view /
+      staff.edit / roles.manage and the rest of the catalogue). Separate task.
+- [ ] Users & Roles: create, edit and delete gym roles and their permissions
+      (`save_staff_role`, `staff_role_permissions`). Separate task; the console has it.
 
 ## Open questions
 

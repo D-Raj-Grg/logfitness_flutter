@@ -5,7 +5,8 @@
 // may revoke a replaced card and clears the matching unassigned scans in the
 // same transaction. The RPCs also enforce who may card whom -- an owner
 // anyone, a manager only front desk and trainers at their own branches -- and
-// refuse a person who is not active.
+// refuse a person who is not active. Their `42501` sentences ("You cannot
+// give that person a card") reach the screen as written (`guardStaffWrite`).
 //
 // The enrolment inbox is not here: the sheet reuses the member side's
 // `unassignedCardScansProvider`. The console's
@@ -19,6 +20,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:logfitness_flutter/data/repository_guard.dart';
 import 'package:logfitness_flutter/data/staff/staff_card.dart';
+import 'package:logfitness_flutter/data/staff/staff_repository.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 
 part 'staff_cards_repository.g.dart';
@@ -49,7 +51,7 @@ class StaffCardsRepository {
     required String cardUid,
     bool replace = false,
   }) {
-    return guardFailures(() async {
+    return guardStaffWrite(() async {
       final dynamic row = await _client.rpc<dynamic>(
         'assign_staff_card',
         params: <String, dynamic>{
@@ -70,7 +72,7 @@ class StaffCardsRepository {
     required String staffId,
     required String reason,
   }) {
-    return guardFailures(() async {
+    return guardStaffWrite(() async {
       await _client.rpc<dynamic>(
         'revoke_staff_card',
         params: <String, dynamic>{'p_staff_id': staffId, 'p_reason': reason},

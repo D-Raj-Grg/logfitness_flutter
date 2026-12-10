@@ -29,6 +29,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:logfitness_flutter/data/repository_guard.dart';
 import 'package:logfitness_flutter/data/staff/staff_member.dart';
+import 'package:logfitness_flutter/data/staff/staff_role.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
@@ -51,7 +52,8 @@ class StaffRepository {
       final PostgrestList rows = await _client
           .from(_table)
           .select(
-            'id, full_name, email, phone, role, branch_ids, status, accepted_at',
+            'id, full_name, email, phone, role, role_id, branch_ids, status, '
+            'accepted_at',
           )
           .order('role')
           .order('full_name');
@@ -70,7 +72,7 @@ class StaffRepository {
       final Map<String, dynamic>? row = await _client
           .from(_table)
           .select(
-            'id, full_name, email, phone, role, branch_ids, status, '
+            'id, full_name, email, phone, role, role_id, branch_ids, status, '
             'invited_at, accepted_at, created_at',
           )
           .eq('id', id)
@@ -90,10 +92,11 @@ class StaffRepository {
     required String email,
     String? phone,
     required StaffRole role,
+    required String roleId,
     required List<String> branchIds,
     required String invitedBy,
   }) {
-    return guardFailures(() async {
+    return guardStaffWrite(() async {
       final Map<String, dynamic> row = await _client
           .from(_table)
           .insert(<String, dynamic>{
@@ -101,8 +104,11 @@ class StaffRepository {
             'full_name': fullName,
             'email': email,
             'phone': phone,
+            // Both, so every trigger sees the derived base role on the same
+            // write, as the console does.
+            'role_id': roleId,
             'role': role.toDb(),
-            'branch_ids': branchIds,
+            'branch_ids': role == StaffRole.owner ? <String>[] : branchIds,
             'status': StaffStatus.invited.toDb(),
             'invited_by': invitedBy,
           })
@@ -146,13 +152,38 @@ class StaffRepository {
     });
   }
 
+  /// The gym's roles, built-in first in rank order, then custom by name.
+  /// Every staff role may read them ("staff read their gym's roles").
+  Future<List<StaffRoleOption>> listStaffRoles() {
+    return guardFailures(() async {
+      final PostgrestList rows = await _client
+          .from('staff_roles')
+          .select('id, name, description, color, base_role, is_system')
+          .order('name');
+      return sortStaffRoles(rows.map(StaffRoleOption.fromJson));
+    });
+  }
+
+  /// One role, read back before it is written onto someone (the console's
+  /// `resolvePickedRole`). `null` when it no longer exists.
+  Future<StaffRoleOption?> getStaffRole(String roleId) {
+    return guardFailures(() async {
+      final Map<String, dynamic>? row = await _client
+          .from('staff_roles')
+          .select('id, name, description, color, base_role, is_system')
+          .eq('id', roleId)
+          .maybeSingle();
+      return row == null ? null : StaffRoleOption.fromJson(row);
+    });
+  }
+
   /// Sets `status`. Returns how many rows changed.
   ///
   /// `.select('id')` is chained so a row RLS filters out comes back as zero
   /// rather than as a silent success. The console instead adds a redundant
   /// `org_id` filter; this app does not filter by org in Dart (CLAUDE.md).
   Future<int> setStaffStatus(String id, StaffStatus status) {
-    return guardFailures(() async {
+    return guardStaffWrite(() async {
       final PostgrestList rows = await _client
           .from(_table)
           .update(<String, dynamic>{'status': status.toDb()})
@@ -162,18 +193,21 @@ class StaffRepository {
     });
   }
 
-  /// Sets `role` and `branch_ids`; an owner's branches are always empty.
+  /// Sets `role_id` with its base `role`, and `branch_ids`; an owner's
+  /// branches are always empty.
   /// Returns how many rows changed -- zero is a refusal RLS filtered out,
   /// never a success.
   Future<int> updateStaffAssignment(
     String id, {
+    required String roleId,
     required StaffRole role,
     required List<String> branchIds,
   }) {
-    return guardFailures(() async {
+    return guardStaffWrite(() async {
       final PostgrestList rows = await _client
           .from(_table)
           .update(<String, dynamic>{
+            'role_id': roleId,
             'role': role.toDb(),
             'branch_ids': role == StaffRole.owner ? <String>[] : branchIds,
           })
@@ -203,6 +237,41 @@ class StaffRepository {
     } catch (error, stackTrace) {
       Error.throwWithStackTrace(mapStaffPasswordResetError(error), stackTrace);
     }
+  }
+}
+
+/// [guardFailures] for a write to `staff` (or a staff-card RPC), keeping the
+/// database's own sentence on a refusal.
+///
+/// `mapError` turns every `42501` into one generic refusal, because RLS's own
+/// text ("new row violates row-level security policy") is Postgres-internal.
+/// The staff guard triggers raise `insufficient_privilege` with sentences
+/// written for a person -- "You do not have permission to add staff.",
+/// "You do not have permission to edit staff." -- and those are shown as
+/// written, still as a refusal. RLS's and the grant system's own messages keep
+/// the generic sentence.
+Future<T> guardStaffWrite<T>(Future<T> Function() body) async {
+  try {
+    return await body();
+  } on PostgrestException catch (error, stackTrace) {
+    final String message = error.message;
+    if (error.code == '42501' &&
+        message.isNotEmpty &&
+        !message.contains('row-level security') &&
+        !message.startsWith('permission denied')) {
+      Error.throwWithStackTrace(
+        AppFailure(
+          FailureKind.refused,
+          message,
+          cause: error,
+          code: error.code,
+        ),
+        stackTrace,
+      );
+    }
+    Error.throwWithStackTrace(mapError(error, stackTrace), stackTrace);
+  } catch (error, stackTrace) {
+    Error.throwWithStackTrace(mapError(error, stackTrace), stackTrace);
   }
 }
 
