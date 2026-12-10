@@ -22,7 +22,6 @@ import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 /// The console's `checkOut` refusals and answers, word for word.
 const String kCheckOutOffMessage = 'Check-out is turned off for this gym.';
 const String kAlreadyCheckedOutMessage = 'They were already checked out.';
-const String kCheckedOutMessage = 'Checked out.';
 
 /// Who is inside right now, for the branches this session is looking at.
 ///
