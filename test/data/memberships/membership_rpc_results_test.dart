@@ -64,6 +64,26 @@ void main() {
     // `org_today(org_id)`, sent as a `date`. Never the device's today.
     expect(result.frozenOn, DateTime.utc(2026, 9, 12));
     expect(result.frozenOn.isUtc, isTrue);
+    // The shape from before a freeze carried a resume date.
+    expect(result.frozenUntil, isNull);
+    expect(result.days, isNull);
+  });
+
+  test('FreezeMembershipResult maps the booked resume date and its length', () {
+    final FreezeMembershipResult result = FreezeMembershipResult.fromJson(
+      <String, dynamic>{
+        'membership_id': '11111111-1111-4111-8111-111111111111',
+        'frozen_on': '2026-12-02',
+        'frozen_until': '2026-12-09',
+        'days': 7,
+      },
+    );
+
+    expect(result.frozenOn, DateTime.utc(2026, 12, 2));
+    expect(result.frozenUntil, DateTime.utc(2026, 12, 9));
+    expect(result.frozenUntil!.isUtc, isTrue);
+    // `frozen_until - frozen_on`, computed in Postgres.
+    expect(result.days, 7);
   });
 
   group('UnfreezeMembershipResult', () {

@@ -1,6 +1,8 @@
 // Mirrors `public.memberships`. See
 // `logfitness_saas/supabase/migrations/20260905120300_memberships.sql`, plus
-// `20260906120100_membership_signup_fee.sql` (`signup_fee_paisa`).
+// `20260906120100_membership_signup_fee.sql` (`signup_fee_paisa`), and the
+// freeze columns `frozen_until` / `freeze_days`
+// (`20261202100000_freeze_until.sql`, `20261209140000_freeze_edge_cases.sql`).
 //
 // Verified column-for-column against the live schema on 2026-09-09.
 import 'package:freezed_annotation/freezed_annotation.dart';
@@ -44,7 +46,19 @@ abstract class Membership with _$Membership {
     // app.
     required MembershipStatus status,
     @NullablePlainDateConverter() DateTime? frozenOn,
+    // The day a booked freeze ends and the nightly sweep unfreezes it
+    // (`20261202100000_freeze_until.sql`). Null when not frozen, and for a
+    // freeze made before that migration, which is open-ended and ends only
+    // when staff unfreeze it.
+    @NullablePlainDateConverter() DateTime? frozenUntil,
     required int frozenDays,
+    // Free freeze days copied from the plan when this membership was sold and
+    // fixed after (`20261209140000_freeze_edge_cases.sql`): 0 means this
+    // membership cannot be frozen, and one freeze is at most 7 days whatever
+    // this says. Defaulted rather than required so a row decoded from before
+    // the column existed, or a fixture that predates it, reads as "cannot
+    // freeze" -- the safe answer.
+    @Default(0) int freezeDays,
     DateTime? cancelledAt,
     String? cancelReason,
     String? previousMembershipId,

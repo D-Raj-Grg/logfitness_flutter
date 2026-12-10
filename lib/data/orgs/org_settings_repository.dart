@@ -30,7 +30,8 @@ class OrgSettingsRepository {
     });
   }
 
-  /// Writes both keys. Two RPC calls, each an atomic merge of one key.
+  /// Writes all three keys. One RPC call each, every one an atomic merge of
+  /// its own key.
   Future<void> savePreferences(OrgPreferences values) {
     return guardFailures(() async {
       await _client.rpc<dynamic>(
@@ -45,6 +46,15 @@ class OrgSettingsRepository {
         params: <String, dynamic>{
           '_key': 'notification_locale',
           '_value': values.notificationLocale,
+        },
+      );
+      // The owner's freeze switch. `set_org_setting` takes a boolean for it
+      // and refuses anything else (`20261209120000_freeze_seven_days.sql`).
+      await _client.rpc<dynamic>(
+        'set_org_setting',
+        params: <String, dynamic>{
+          '_key': 'freeze_enabled',
+          '_value': values.freezeEnabled,
         },
       );
     });

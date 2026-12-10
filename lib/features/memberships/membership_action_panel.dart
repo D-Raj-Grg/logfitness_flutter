@@ -52,6 +52,8 @@ import 'package:logfitness_flutter/features/common/reason_dialog.dart';
 import 'package:logfitness_flutter/features/documents/document_actions_sheet.dart';
 import 'package:logfitness_flutter/features/documents/document_service.dart';
 import 'package:logfitness_flutter/features/memberships/adjust_price_dialog.dart';
+import 'package:logfitness_flutter/features/memberships/freeze_line.dart';
+import 'package:logfitness_flutter/features/memberships/freeze_sheet.dart';
 import 'package:logfitness_flutter/features/memberships/membership_action_labels.dart';
 import 'package:logfitness_flutter/features/memberships/membership_actions_controller.dart';
 import 'package:logfitness_flutter/features/memberships/refund_payment_screen.dart';
@@ -92,6 +94,10 @@ class MembershipActionPanel extends ConsumerWidget {
     this.payments = const <PaymentWithCollector>[],
     this.invoices = const <Invoice>[],
     this.onChanged,
+    this.freezeAvailable = 0,
+    this.freezeEnabled = true,
+    this.freezeUsed,
+    this.today,
     super.key,
   });
 
@@ -105,6 +111,28 @@ class MembershipActionPanel extends ConsumerWidget {
   /// and what has been collected, and the panel does not fetch.
   final List<Invoice> invoices;
   final VoidCallback? onChanged;
+
+  /// Days the current membership may be frozen for right now, from
+  /// `member_overview.freeze_available` (`membership_freeze_allowance`): 0 when
+  /// the gym has switched freezing off, the plan carries no freeze days, the
+  /// membership has been frozen once already, or it is not `active`. One
+  /// definition shared with the RPC, so a Freeze this does not offer is one
+  /// the RPC would refuse anyway. Defaults to 0 -- nothing is offered until
+  /// the host says so.
+  final int freezeAvailable;
+
+  /// The owner's Settings switch (`orgs.settings.freeze_enabled`, on unless
+  /// switched off), for the Freeze line's wording only. [freezeAvailable]
+  /// already folds it in.
+  final bool freezeEnabled;
+
+  /// The freeze this membership already used, if any, for the "Used: ..." line.
+  final FreezeUsed? freezeUsed;
+
+  /// The gym's today, for the freeze preview. Null means
+  /// `todayInOrgTimezone()`; a test passes one so it does not depend on the
+  /// clock it happens to run on.
+  final DateTime? today;
 
   /// Only a real payment can be corrected. A refund or a reversal is already
   /// a correction, and correcting one of those is a second original entry's
@@ -174,16 +202,35 @@ class MembershipActionPanel extends ConsumerWidget {
         currentInvoice.discountPaisa < currentInvoice.subtotalPaisa;
 
     final List<Widget> membershipActions = <Widget>[
-      if (canFreeze && status == MembershipStatus.active)
+      // What a running freeze says about itself, above the one action that
+      // ends it: how long it was booked for, how much is left, and when it
+      // resumes -- the console's "Days left" and "Resumes" rows.
+      if (canFreeze && status == MembershipStatus.frozen)
+        FrozenStatusTile(membership: current!, today: today),
+      // The Freeze line is shown on every time-plan membership that could
+      // still be frozen, and the tile is only live when the server would
+      // allow it. When it is not, the subtitle is the console's reason
+      // ("Turned off", "Not on this plan", "Used: ...") rather than a button
+      // that vanishes without a word. A session pack has no freeze at all, so
+      // nothing is drawn for it, as on the console.
+      if (canFreeze &&
+          current != null &&
+          current.planType == PlanType.time &&
+          (status == MembershipStatus.active ||
+              status == MembershipStatus.upcoming))
         _ActionTile(
           actionKey: freezeActionKey,
           icon: Icons.pause_circle_outline,
           title: 'Freeze membership',
-          subtitle:
-              'The end date stops moving until it is unfrozen. The days '
-              'paused are added back on at the end.',
-          enabled: !busy,
-          onTap: () => _freeze(context, ref, current!),
+          subtitle: freezeLine(
+            orgEnabled: freezeEnabled,
+            m: current,
+            available: freezeAvailable,
+            used: freezeUsed,
+          ),
+          enabled:
+              !busy && status == MembershipStatus.active && freezeAvailable > 0,
+          onTap: () => _freeze(context, ref, current),
         ),
       if (canFreeze && status == MembershipStatus.frozen)
         _ActionTile(
@@ -349,20 +396,16 @@ class MembershipActionPanel extends ConsumerWidget {
     WidgetRef ref,
     Membership current,
   ) async {
-    // `freeze_membership` takes a note, not a date range: it stamps the start
-    // from `org_today` and measures the elapsed days at unfreeze. There is no
-    // end date to ask for, so the form does not invent one.
-    final String? notes = await showReasonDialog(
-      context,
-      title: 'Freeze this membership?',
-      body:
-          'The end date stops moving from today until it is unfrozen, and '
-          'the days paused are added back on at the end. Nothing is charged '
-          'and nothing is refunded.',
-      fieldLabel: 'Note',
-      hint: 'Travelling, injury, medical leave…',
-      confirmLabel: 'Freeze',
-      required: false,
+    // Captured once, so the date the sheet previews is the date that is
+    // booked even if the sheet is left open across midnight.
+    final DateTime gymToday = today ?? todayInOrgTimezone();
+    final String? notes = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (BuildContext sheetContext) =>
+          FreezeSheet(membership: current, today: gymToday),
     );
     if (notes == null || !context.mounted) {
       return;
@@ -373,12 +416,18 @@ class MembershipActionPanel extends ConsumerWidget {
       ref,
       () => ref
           .read(membershipActionsProvider.notifier)
-          .freeze(current.id, notes: notes.isEmpty ? null : notes),
-      // `frozenOn` is the gym's own today, stamped by the function. Read back
-      // rather than assumed, because this phone's date is not it.
-      (FreezeMembershipResult value) =>
-          'Frozen from ${formatPlainDate(value.frozenOn)}. '
-          'The clock stops until it is unfrozen.',
+          .freeze(current, notes: notes, today: gymToday),
+      // The length and the resume date are read back from the RPC rather than
+      // assumed: the function checked them against the gym's own calendar.
+      (FreezeMembershipResult value) {
+        final int? days = value.days;
+        final DateTime? until = value.frozenUntil;
+        if (days == null || until == null) {
+          return 'Frozen from ${formatPlainDate(value.frozenOn)}.';
+        }
+        return 'Membership frozen for ${dayCount(days)}. It unfreezes on '
+            'its own on ${formatPlainDate(until)}.';
+      },
     );
   }
 
@@ -387,10 +436,15 @@ class MembershipActionPanel extends ConsumerWidget {
     WidgetRef ref,
     Membership current,
   ) async {
+    final DateTime? booked = current.frozenUntil;
     final bool confirmed = await _confirm(
       context,
       title: 'Unfreeze this membership?',
       body:
+          // A booked freeze would end by itself; say so, so the desk knows
+          // what unfreezing early is cutting short.
+          '${booked == null ? '' : 'It is booked to unfreeze on its own on '
+                    '${formatPlainDate(booked)}. '}'
           'The membership becomes active again from today, and the end date '
           'moves out by however long the freeze lasted. The exact number of '
           'days is worked out by the gym’s own calendar, not this phone.',

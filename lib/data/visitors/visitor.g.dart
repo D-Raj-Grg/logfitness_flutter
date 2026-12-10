@@ -17,6 +17,10 @@ _Visitor _$VisitorFromJson(Map<String, dynamic> json) => _Visitor(
   note: json['note'] as String?,
   interestedPlanId: json['interested_plan_id'] as String?,
   status: $enumDecode(_$VisitorStatusEnumMap, json['status']),
+  source: json['source'] as String? ?? kVisitorSourceDesk,
+  arrivedAt: json['arrived_at'] == null
+      ? null
+      : DateTime.parse(json['arrived_at'] as String),
   convertedMemberId: json['converted_member_id'] as String?,
   convertedAt: json['converted_at'] == null
       ? null
@@ -37,6 +41,8 @@ Map<String, dynamic> _$VisitorToJson(_Visitor instance) => <String, dynamic>{
   'note': ?instance.note,
   'interested_plan_id': ?instance.interestedPlanId,
   'status': _$VisitorStatusEnumMap[instance.status]!,
+  'source': instance.source,
+  'arrived_at': ?instance.arrivedAt?.toIso8601String(),
   'converted_member_id': ?instance.convertedMemberId,
   'converted_at': ?instance.convertedAt?.toIso8601String(),
   'created_by': ?instance.createdBy,

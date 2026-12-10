@@ -5,6 +5,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/visitors/visitor.dart';
+import 'package:logfitness_flutter/data/visitors/visitor_booking.dart';
 import 'package:logfitness_flutter/data/visitors/visitors_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
@@ -110,6 +111,20 @@ class FakeVisitorsRepository implements VisitorsRepository {
       throw writeError!;
     }
   }
+
+  // App bookings have their own tests (visitor_app_bookings_test.dart); these
+  // keep this fake whole.
+  @override
+  Future<int> countNewAppBookings([List<String>? branchIds]) async => 0;
+
+  @override
+  Future<void> markVisitorArrived(String visitorId) async {}
+
+  @override
+  Future<Map<String, AppBookingHint>> listAppBookingHints(
+    List<Visitor> rows,
+  ) async =>
+      const <String, AppBookingHint>{};
 }
 
 void main() {

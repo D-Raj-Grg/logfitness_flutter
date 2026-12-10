@@ -1,8 +1,9 @@
 // Settings -> Preferences (owner only).
 //
 // Port of the web console's `org-preferences-form.tsx`: the class
-// cancellation window and the language of automatic messages. Gated by
-// `StaffCapability.manageOrgProfile`; the RPC enforces owner-only on its own.
+// cancellation window, the language of automatic messages, and whether
+// memberships can be frozen. Gated by `StaffCapability.manageOrgProfile`; the
+// RPC enforces owner-only on its own.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -47,6 +48,7 @@ class _PreferencesForm extends ConsumerStatefulWidget {
 class _PreferencesFormState extends ConsumerState<_PreferencesForm> {
   late final TextEditingController _window;
   late String _locale;
+  late bool _freezeEnabled;
   Map<PreferencesField, String> _errors = <PreferencesField, String>{};
 
   @override
@@ -56,6 +58,7 @@ class _PreferencesFormState extends ConsumerState<_PreferencesForm> {
       text: widget.initial.cancellationWindowMinutes.toString(),
     );
     _locale = widget.initial.notificationLocale;
+    _freezeEnabled = widget.initial.freezeEnabled;
   }
 
   @override
@@ -68,6 +71,7 @@ class _PreferencesFormState extends ConsumerState<_PreferencesForm> {
     final PreferencesValidation result = validatePreferences(
       cancellationWindow: _window.text,
       notificationLocale: _locale,
+      freezeEnabled: _freezeEnabled,
     );
     setState(() => _errors = result.errors);
     if (!result.isValid) return;
@@ -138,6 +142,25 @@ class _PreferencesFormState extends ConsumerState<_PreferencesForm> {
             onChanged: saving
                 ? null
                 : (String? v) => setState(() => _locale = v ?? _locale),
+          ),
+          const SizedBox(height: Brand.spaceLg),
+          const Divider(),
+          const SizedBox(height: Brand.spaceSm),
+          Text('Memberships', style: theme.textTheme.titleSmall),
+          SwitchListTile(
+            key: const ValueKey<String>('preferences-freeze-enabled'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Allow freezing memberships'),
+            // The console's wording, word for word.
+            subtitle: const Text(
+              'A freeze pauses a membership for 7 days and adds those days to '
+              'its end date. Turn this off to remove the Freeze button. '
+              'Freezes already running still end on their resume date.',
+            ),
+            value: _freezeEnabled,
+            onChanged: saving
+                ? null
+                : (bool v) => setState(() => _freezeEnabled = v),
           ),
         ],
       ),
