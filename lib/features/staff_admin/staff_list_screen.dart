@@ -22,6 +22,8 @@ import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/staff/staff_identity.dart';
 import 'package:logfitness_flutter/features/staff_admin/invite_staff_sheet.dart';
+import 'package:logfitness_flutter/features/staff_admin/role_editor_screen.dart';
+import 'package:logfitness_flutter/features/staff_admin/roles_tab.dart';
 import 'package:logfitness_flutter/features/staff_admin/staff_admin_controller.dart';
 import 'package:logfitness_flutter/features/staff_admin/staff_detail_screen.dart';
 
@@ -48,8 +50,60 @@ Map<String, String> branchNamesOf(AsyncValue<List<Branch>> branches) =>
         branch.id: branch.name,
     };
 
+/// Account -> Staff: the console's Users & Roles, as two tabs. Anyone who may
+/// see the team (`staff.view`) sees both; `staff.edit` unlocks the staff
+/// controls and `roles.manage` (owners) the role editor. Like the console it
+/// opens on Roles for whoever can edit them, and on Staff for everyone else.
 class StaffListScreen extends ConsumerWidget {
   const StaffListScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bool canManageRoles = ref
+        .watch(staffCapabilitiesProvider)
+        .contains(StaffCapability.manageRoles);
+    return DefaultTabController(
+      length: 2,
+      initialIndex: canManageRoles ? 0 : 1,
+      child: Column(
+        children: <Widget>[
+          const TabBar(
+            tabs: <Widget>[
+              Tab(key: ValueKey<String>('staff-tab-roles'), text: 'Roles'),
+              Tab(key: ValueKey<String>('staff-tab-staff'), text: 'Staff'),
+            ],
+          ),
+          Expanded(
+            child: TabBarView(
+              children: <Widget>[
+                Scaffold(
+                  floatingActionButton: canManageRoles
+                      ? FloatingActionButton.extended(
+                          key: const ValueKey<String>('role-add'),
+                          onPressed: () => Navigator.of(context).push<void>(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const RoleEditorScreen(),
+                            ),
+                          ),
+                          icon: const Icon(Icons.add),
+                          label: const Text('Add role'),
+                        )
+                      : null,
+                  body: const RolesTab(),
+                ),
+                const StaffListTab(),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The Staff tab: the list, Invite, and a tap into a colleague's record.
+class StaffListTab extends ConsumerWidget {
+  const StaffListTab({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

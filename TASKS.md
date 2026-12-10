@@ -833,8 +833,19 @@ Work is on branch `feat/v2`.
       every "open member" link (`members.view`). The `staff-password-reset` 403 for a
       role without `staff.edit` is shown as written. Tests not written yet (owner:
       testing comes later).
-- [ ] Users & Roles: create, edit and delete gym roles and their permissions
-      (`save_staff_role`, `staff_role_permissions`). Separate task; the console has it.
+- [x] **Task 3.6 — Users & Roles editor.** Account -> Staff is now the console's Users &
+      Roles as two tabs, Roles and Staff (opens on Roles for `roles.manage`, else Staff).
+      Roles lists "Default roles" and "Custom roles" (colour, Default badge, "Based on …
+      · N permissions", description, active head count); tapping opens
+      `role_editor_screen.dart` (console copy: name, description, base role fixed once
+      it exists and never Owner for a new role, colour, permissions grouped by
+      `permissions.grp` with "Select all"/"Clear", capped by `allowed_roles` ("Not
+      available to …") and the owner-pinned keys ("Owners always keep this")), read-only
+      without `roles.manage`. Save is `save_staff_role`; delete is the console's
+      read-first delete with its confirmation (holders move to the built-in role). Same
+      sentences; a duplicate name is "A role with that name already exists.", other
+      refusals are the database's own. `StaffRolesRepository` mirrors the console page's
+      reads (catalogue, roles, role permissions, staff counts). Tests not written yet.
 - [x] **2.1 Freeze: 7-day cap, plan perk, on/off switch, resume date.** A freeze
       is booked for `min(7, the plan's free freeze days)` from the gym's today
       (`todayInOrgTimezone()`, never the device date) and sent as

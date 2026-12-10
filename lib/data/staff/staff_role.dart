@@ -6,8 +6,9 @@
 // (`a_staff_sync_role`), so the base role is still what RLS, the branch rules
 // and `assignableRoles()` key on. The name is what people see.
 //
-// Editing roles and their permissions is a separate screen (Users & Roles)
-// and not part of this app yet; here roles are only read and picked.
+// Editing roles and their permissions is the Roles tab (Users & Roles,
+// `team_role.dart` / `staff_roles_repository.dart`); here roles are only read
+// and picked.
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
