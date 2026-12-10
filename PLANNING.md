@@ -152,8 +152,12 @@ from the outbox. It is mirrored as `AnnouncementState` in
 
 `notification_provider` is mirrored in Dart as `NotificationProviderKind`: the
 Postgres enum and the `notification_providers` table share a name and Dart
-cannot. `fromDb` throws on an unknown value **by design**, so adding a value to
-any of these four upstream needs a client release before anything can emit it.
+cannot. `fromDb` throws on an unknown value **by design** for `notification_channel`
+and `notification_status`, so adding a value to either upstream needs a client
+release before anything can emit it. `notification_event` and `notification_provider`
+are the one exception, below: they decode an unknown value to `unknown` instead of
+throwing, so a new value there needs a client release only before the app can *name*
+it, not before the delivery log can show it.
 
 **The exception to "fail loudly" (owner-approved 2026-12-10).** `NotificationEvent`
 and `NotificationProviderKind` — and only those two — carry an `unknown` member
@@ -164,8 +168,10 @@ message: production wrote `pin_reset`, `app_invite*` and `device_sim` rows befor
 any build knew them, and the strict decoder turned each into "Something went
 wrong" for the whole log. The log row reads **"Other"**. `unknown` is read-only:
 `toDb()` throws `StateError` (it is never sent to the server), and every picker,
-filter and template/rule list uses `NotificationEvent.selectable`, which leaves
-it out. Every other enum keeps failing loudly. Adding a real value is still the
+filter and template list uses `NotificationEvent.selectable`, which leaves it
+out. A *rule* for an unknown event is not hidden: as in the console, it is listed
+under an "Other" heading with its own toggle. Every other enum keeps failing
+loudly. Adding a real value is still the
 right response; `unknown` only stops the log dying in the meantime.
 
 **RPC surface — call these, do not reimplement:**

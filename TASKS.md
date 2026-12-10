@@ -658,8 +658,9 @@ Work is on branch `feat/v2`.
       enums gain a read-only `unknown`, and every notification model field
       decodes an unrecognised value to it (`@JsonKey(unknownEnumValue: …)`), so
       the delivery log renders the row as "Other" instead of "Something went
-      wrong". `unknown.toDb()` throws; the filter sheet, template list and rule
-      list leave it out. Production already held 126 `device_sim`, 69
+      wrong". `unknown.toDb()` throws; the filter sheet and template list leave it
+      out, and a reminder rule for an unknown event is listed under "Other" with
+      its toggle, as in the console. Production already held 126 `device_sim`, 69
       `app_invite`, 1 `app_invite_android` and 1 `pin_reset` rows, so the log
       was unreadable for any owner whose gym had sent one. The three invite
       wordings join `kEditableTemplateEvents`, as in the console. PLANNING.md
