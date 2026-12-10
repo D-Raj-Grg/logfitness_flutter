@@ -190,7 +190,7 @@ void main() {
       await _pump(tester, invites: invites);
 
       expect(
-        find.textContaining('App: 120 signed in · 14 invited · 30 not invited'),
+        find.textContaining('Active: 120 on app · 14 invited · 30 not invited'),
         findsOneWidget,
       );
       // "Invited" still means not signed in yet, for a screen reader too.
@@ -248,7 +248,7 @@ void main() {
       expect(find.text('On app'), findsNWidgets(2));
       expect(find.text('Invited'), findsNothing);
       expect(
-        find.textContaining('131 signed in · 3 invited · '),
+        find.textContaining('131 on app · 3 invited · '),
         findsOneWidget,
       );
     });

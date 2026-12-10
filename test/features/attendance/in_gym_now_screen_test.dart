@@ -338,7 +338,7 @@ void main() {
       expect(find.text('1 came today'), findsOneWidget);
       expect(find.text('Anjali Shrestha'), findsOneWidget);
       expect(find.text('06:30'), findsOneWidget);
-      expect(find.text('Card · Device · Main door'), findsOneWidget);
+      expect(find.text('Card · Main door'), findsOneWidget);
       expect(find.text('Membership expired'), findsOneWidget);
     });
   });

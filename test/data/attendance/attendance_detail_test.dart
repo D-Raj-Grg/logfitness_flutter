@@ -101,7 +101,7 @@ void main() {
     expect(visit.method, AttendanceMethod.card);
     expect(visit.deviceId, '88888888-8888-8888-8888-888888888888');
     expect(visit.deviceName, 'Front door');
-    expect(visit.checkedInByLabel, 'Device · Front door');
+    expect(visit.checkedInByLabel, 'Front door');
   });
 
   test('a row with neither a person nor a device shows a placeholder', () {

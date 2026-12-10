@@ -77,6 +77,14 @@ String formatPlainDate(DateTime value) {
       .format(DateTime(utc.year, utc.month, utc.day));
 }
 
+/// [formatPlainDate] without the year, for a row where the year goes without
+/// saying.
+String formatPlainDayMonth(DateTime value) {
+  final utc = value.isUtc ? value : value.toUtc();
+  return DateFormat('dd MMM', 'en_US')
+      .format(DateTime(utc.year, utc.month, utc.day));
+}
+
 /// The org's today, as a date-only value pinned to UTC midnight.
 ///
 /// The Dart mirror of the console's `todayInTimezone()`. A phone set to another

@@ -346,9 +346,12 @@ class _ArrearsTile extends ConsumerWidget {
       key: ValueKey<String>('arrears-${row.memberId}'),
       onTap: () => _showActions(context, ref),
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: Brand.spaceMd,
-          vertical: kListRowVerticalPadding,
+        padding: const EdgeInsets.fromLTRB(
+          Brand.spaceMd,
+          kListRowVerticalPadding,
+          // The chevron's glyph already sits inside its own box.
+          Brand.spaceSm,
+          kListRowVerticalPadding,
         ),
         child: Row(
           children: <Widget>[
@@ -392,6 +395,8 @@ class _ArrearsTile extends ConsumerWidget {
                 fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
               ),
             ),
+            const SizedBox(width: Brand.spaceXs),
+            Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
           ],
         ),
       ),

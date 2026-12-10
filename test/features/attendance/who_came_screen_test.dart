@@ -179,7 +179,7 @@ void main() {
     expect(find.text('10:44'), findsOneWidget);
     expect(find.text('Front desk · Sita Gurung'), findsOneWidget);
     // A card tap has no person behind it, so it names the reader.
-    expect(find.text('Card · Device · Main door'), findsOneWidget);
+    expect(find.text('Card · Main door'), findsOneWidget);
   });
 
   testWidgets('the count is the true total, not the rows on screen', (

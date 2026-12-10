@@ -19,6 +19,7 @@ import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/visitors/visitor.dart';
 import 'package:logfitness_flutter/data/visitors/visitor_booking.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
+import 'package:logfitness_flutter/domain/format/day_range.dart';
 import 'package:logfitness_flutter/features/common/list_kit.dart';
 import 'package:logfitness_flutter/features/visitors/widgets/visitor_app_badge.dart';
 import 'package:logfitness_flutter/features/visitors/widgets/visitor_labels.dart';
@@ -77,8 +78,9 @@ class VisitorTile extends StatelessWidget {
   /// Opens the member a booking's number matches, by member id.
   final ValueChanged<String>? onOpenMember;
 
-  /// The gym's today, for "Wants to visit" against "Wanted to visit". Defaults
-  /// to the org's own today; a test passes one.
+  /// The gym's today, for "Today" / "Yesterday" and for "Wants to visit"
+  /// against "Wanted to visit". Defaults to the org's own today; a test passes
+  /// one.
   final DateTime? today;
 
   @override
@@ -141,9 +143,10 @@ class VisitorTile extends StatelessWidget {
                       if (!pending) ...<Widget>[
                         const SizedBox(width: Brand.spaceSm),
                         Text(
-                          // `visited_on` is a calendar day, so it is formatted
-                          // without a timezone shift -- see plain_date.dart.
-                          formatPlainDate(visitor.visitedOn),
+                          _visitedLabel(
+                            visitor.visitedOn,
+                            today ?? todayInOrgTimezone(),
+                          ),
                           style: muted,
                           maxLines: 1,
                         ),
@@ -279,6 +282,15 @@ class VisitorTile extends StatelessWidget {
     );
   }
 }
+
+/// "Today", "Yesterday", else the date. `visited_on` is a calendar day, so it
+/// is compared and formatted without a timezone shift -- see plain_date.dart.
+String _visitedLabel(DateTime visitedOn, DateTime today) =>
+    switch (daysBetween(visitedOn, today)) {
+      0 => 'Today',
+      1 => 'Yesterday',
+      _ => formatPlainDate(visitedOn),
+    };
 
 /// "Wants to visit 12 Dec 2026" -- the day a booking is for, labelled so it
 /// cannot be read as a day the person came. A day already gone reads "Wanted

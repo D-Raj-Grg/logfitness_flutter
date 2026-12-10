@@ -49,6 +49,9 @@ class CheckInFailed extends CheckInOutcome {
 /// handful of hits in one round trip, which is what
 /// `searchMembersForCheckIn` is for.
 class CheckInSearch extends Notifier<AsyncValue<List<MemberOverview>>> {
+  /// Counts questions, so an answer to anything but the latest is dropped.
+  int _latest = 0;
+
   @override
   AsyncValue<List<MemberOverview>> build() =>
       const AsyncValue<List<MemberOverview>>.data(<MemberOverview>[]);
@@ -56,19 +59,25 @@ class CheckInSearch extends Notifier<AsyncValue<List<MemberOverview>>> {
   Future<void> search(String term) async {
     final trimmed = term.trim();
     if (trimmed.isEmpty) {
-      state = const AsyncValue<List<MemberOverview>>.data(<MemberOverview>[]);
+      clear();
       return;
     }
 
+    final int request = ++_latest;
     state = const AsyncValue<List<MemberOverview>>.loading();
-    state = await AsyncValue.guard(
+    final answer = await AsyncValue.guard(
       () =>
           ref.read(membersRepositoryProvider).searchMembersForCheckIn(trimmed),
     );
+    if (request == _latest) {
+      state = answer;
+    }
   }
 
-  void clear() =>
-      state = const AsyncValue<List<MemberOverview>>.data(<MemberOverview>[]);
+  void clear() {
+    _latest++;
+    state = const AsyncValue<List<MemberOverview>>.data(<MemberOverview>[]);
+  }
 }
 
 final checkInSearchProvider =

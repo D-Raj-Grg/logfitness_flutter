@@ -65,6 +65,10 @@ class DayRangeBar extends StatelessWidget {
 
   final List<DayRangeChip> chips;
 
+  /// The narrowest strip, at text scale 1, that takes the two buttons side by
+  /// side.
+  static const double _sideBySideWidth = 300;
+
   /// `showDatePicker` wants local dates; the values here are UTC-midnight
   /// days. Same year, month and day either way.
   static DateTime _local(DateTime day) =>
@@ -107,54 +111,60 @@ class DayRangeBar extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
           ),
           const SizedBox(height: Brand.spaceSm),
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: OutlinedButton.icon(
-                  key: ValueKey<String>('$keyPrefix-from'),
-                  icon: const Icon(Icons.calendar_today_outlined, size: 18),
-                  label: Text(
-                    'From ${formatPlainDate(from)}',
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onPressed: () async {
-                    final DateTime? picked = await _pick(
-                      context,
-                      initial: from,
-                      first: DateTime(today.year - 3),
-                      // The console caps From at To...
-                      last: to,
-                    );
-                    if (picked != null) {
-                      onFromPicked(picked);
-                    }
-                  },
-                ),
-              ),
-              const SizedBox(width: Brand.spaceSm),
-              Expanded(
-                child: OutlinedButton.icon(
-                  key: ValueKey<String>('$keyPrefix-to'),
-                  icon: const Icon(Icons.calendar_today_outlined, size: 18),
-                  label: Text(
-                    'To ${formatPlainDate(to)}',
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onPressed: () async {
-                    final DateTime? picked = await _pick(
-                      context,
-                      initial: to,
-                      // ...and floors To at From.
-                      first: from,
-                      last: today,
-                    );
-                    if (picked != null) {
-                      onToPicked(picked);
-                    }
-                  },
-                ),
-              ),
-            ],
+          LayoutBuilder(
+            builder: (BuildContext context, BoxConstraints box) {
+              final Widget fromButton = _DayButton(
+                key: ValueKey<String>('$keyPrefix-from'),
+                label: 'From',
+                day: from,
+                onPressed: () async {
+                  final DateTime? picked = await _pick(
+                    context,
+                    initial: from,
+                    first: DateTime(today.year - 3),
+                    // The console caps From at To...
+                    last: to,
+                  );
+                  if (picked != null) {
+                    onFromPicked(picked);
+                  }
+                },
+              );
+              final Widget toButton = _DayButton(
+                key: ValueKey<String>('$keyPrefix-to'),
+                label: 'To',
+                day: to,
+                onPressed: () async {
+                  final DateTime? picked = await _pick(
+                    context,
+                    initial: to,
+                    // ...and floors To at From.
+                    first: from,
+                    last: today,
+                  );
+                  if (picked != null) {
+                    onToPicked(picked);
+                  }
+                },
+              );
+              // Side by side only where each half can hold a whole date at
+              // the current text size.
+              if (box.maxWidth <
+                  MediaQuery.textScalerOf(context).scale(_sideBySideWidth)) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: Brand.spaceSm,
+                  children: <Widget>[fromButton, toButton],
+                );
+              }
+              return Row(
+                spacing: Brand.spaceSm,
+                children: <Widget>[
+                  Expanded(child: fromButton),
+                  Expanded(child: toButton),
+                ],
+              );
+            },
           ),
           const SizedBox(height: Brand.spaceSm),
           Wrap(
@@ -168,6 +178,50 @@ class DayRangeBar extends StatelessWidget {
                   onSelected: (_) => chip.onSelected(),
                 ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "From" or "To" over its date, so the date is never the part that is cut.
+class _DayButton extends StatelessWidget {
+  const _DayButton({
+    required this.label,
+    required this.day,
+    required this.onPressed,
+    super.key,
+  });
+
+  final String label;
+  final DateTime day;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return OutlinedButton(
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(
+          horizontal: Brand.spaceSm + Brand.spaceXs,
+          vertical: Brand.spaceXs + 2,
+        ),
+      ),
+      onPressed: onPressed,
+      child: Row(
+        children: <Widget>[
+          const Icon(Icons.calendar_today_outlined, size: 18),
+          const SizedBox(width: Brand.spaceSm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(label, style: theme.textTheme.labelSmall),
+                Text(formatPlainDate(day)),
+              ],
+            ),
           ),
         ],
       ),

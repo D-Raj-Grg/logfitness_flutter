@@ -3,10 +3,14 @@
 //
 // `Override` is not exported by flutter_riverpod 3.1.0, so override lists stay
 // untyped literals (TASKS.md, Discovered, 2026-09-05).
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/attendance/attendance_repository.dart';
 import 'package:logfitness_flutter/data/attendance/attendance_rpc_results.dart';
+import 'package:logfitness_flutter/data/members/member_overview.dart';
+import 'package:logfitness_flutter/data/members/members_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/attendance/check_in_controller.dart';
@@ -49,7 +53,83 @@ class _FakeAttendanceRepository implements AttendanceRepository {
       throw UnimplementedError('${invocation.memberName} is not faked');
 }
 
+class _HeldSearchRepository implements MembersRepository {
+  final Map<String, Completer<List<MemberOverview>>> asked =
+      <String, Completer<List<MemberOverview>>>{};
+
+  @override
+  Future<List<MemberOverview>> searchMembersForCheckIn(
+    String term, {
+    int limit = 20,
+  }) =>
+      (asked[term] = Completer<List<MemberOverview>>()).future;
+
+  @override
+  Never noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName} is not faked');
+}
+
+MemberOverview _member(String id) => MemberOverview(
+  id: id,
+  orgId: 'org-1',
+  homeBranchId: 'branch-1',
+  homeBranchName: 'Main',
+  memberCode: id,
+  fullName: id,
+  phone: '9800000000',
+  status: MemberStatus.active,
+  joinedOn: DateTime.utc(2026),
+  duePaisa: 0,
+  hasMembershipHistory: true,
+);
+
 void main() {
+  group('search', () {
+    late _HeldSearchRepository members;
+    late ProviderContainer searches;
+
+    setUp(() {
+      members = _HeldSearchRepository();
+      searches = ProviderContainer(
+        overrides: [membersRepositoryProvider.overrideWithValue(members)],
+      );
+      searches.listen(checkInSearchProvider, (_, _) {});
+    });
+
+    tearDown(() => searches.dispose());
+
+    test('a late answer to an earlier term is dropped', () async {
+      final CheckInSearch search = searches.read(
+        checkInSearchProvider.notifier,
+      );
+      final Future<void> first = search.search('98');
+      final Future<void> second = search.search('980');
+
+      members.asked['980']!.complete(<MemberOverview>[_member('later')]);
+      await second;
+      members.asked['98']!.complete(<MemberOverview>[_member('earlier')]);
+      await first;
+
+      expect(
+        searches.read(checkInSearchProvider).value!.single.id,
+        'later',
+      );
+    });
+
+    test('an answer that lands after the box was cleared is dropped', () async {
+      final CheckInSearch search = searches.read(
+        checkInSearchProvider.notifier,
+      );
+      final Future<void> asked = search.search('98');
+      search.clear();
+
+      members.asked['98']!.complete(<MemberOverview>[_member('earlier')]);
+      await asked;
+
+      expect(searches.read(checkInSearchProvider).value, isEmpty);
+    });
+  });
+
   late _FakeAttendanceRepository repository;
   late ProviderContainer container;
 

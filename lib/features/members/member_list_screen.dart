@@ -495,10 +495,11 @@ class _FilterButton extends ConsumerWidget {
   }
 }
 
-/// "App: 12 signed in · 3 invited · 40 not invited", the console's
-/// `AppAdoptionLine` shortened to a phone's width. "Invited" is invited and not
-/// signed in yet, and the semantics label says so. Absent until it loads, and
-/// absent if it fails: a courtesy line, not the list.
+/// "Active: 12 on app · 3 invited · 40 not invited", the console's
+/// `AppAdoptionLine` shortened to a phone's width. It counts active members
+/// only, and says so: the list's own count sits under it. "Invited" is invited
+/// and not signed in yet, and the semantics label says so. Absent until it
+/// loads, and absent if it fails: a courtesy line, not the list.
 class _AppAdoptionLine extends ConsumerWidget {
   const _AppAdoptionLine();
 
@@ -528,9 +529,9 @@ class _AppAdoptionLine extends ConsumerWidget {
         TextSpan(
           style: muted,
           children: <InlineSpan>[
-            const TextSpan(text: 'App: '),
+            const TextSpan(text: 'Active: '),
             TextSpan(text: '${adoption.signedIn}', style: strong),
-            const TextSpan(text: ' signed in · '),
+            const TextSpan(text: ' on app · '),
             TextSpan(text: '${adoption.invitedWaiting}', style: strong),
             const TextSpan(text: ' invited · '),
             TextSpan(text: '${adoption.notInvited}', style: strong),
@@ -590,7 +591,7 @@ class MemberTile extends StatelessWidget {
 
   final MemberOverview member;
 
-  /// The org's today, for "last visit". Defaults to `todayInOrgTimezone()`;
+  /// The org's today, for "last visit" and the end date. Defaults to `todayInOrgTimezone()`;
   /// passed only by a test that needs a fixed day.
   final DateTime? today;
 
@@ -618,49 +619,43 @@ class MemberTile extends StatelessWidget {
       color: scheme.onSurfaceVariant,
     );
 
-    final LastVisit visit = lastVisitLabel(
-      member.lastVisitOn,
-      today ?? todayInOrgTimezone(),
-    );
+    final DateTime now = today ?? todayInOrgTimezone();
+    final LastVisit visit = lastVisitLabel(member.lastVisitOn, now);
     final bool showAppChip =
         appState != null && (appState!.isOnApp || appState!.isInvited);
 
-    // The plan name gives way first; the date answers "do they need to renew",
-    // so it is only cut once the name has nothing left to give. The badge is
-    // never cut.
-    final Widget plan = Row(
-      mainAxisSize: MainAxisSize.min,
+    // The badge moves to a line of its own before the plan's name is cut; the
+    // name is cut only when it and the date alone are wider than the row. The
+    // date answers "do they need to renew", so it goes last of all.
+    final Widget plan = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: Brand.spaceSm,
       children: <Widget>[
-        Flexible(
-          child: LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints box) => Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                Flexible(
-                  child: Text(
-                    _planName(member),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: muted,
-                  ),
+        LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints box) => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Flexible(
+                child: Text(
+                  _planName(member),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: muted,
                 ),
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: box.maxWidth),
-                  child: Text(
-                    _planTail(member),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: muted,
-                  ),
+              ),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: box.maxWidth),
+                child: Text(
+                  _planTail(member, now),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: muted,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
-        if (showAppChip) ...<Widget>[
-          const SizedBox(width: Brand.spaceSm),
-          _AppChip(state: appState!),
-        ],
+        if (showAppChip) _AppChip(state: appState!),
       ],
     );
 
@@ -792,12 +787,14 @@ class MemberTile extends StatelessWidget {
     );
   }
 
-  /// The part that may be truncated: the plan's own name.
+  /// The part that may be truncated: the plan's own name. The view carries no
+  /// current plan for a lapsed member, so history tells that from "never".
   static String _planName(MemberOverview member) =>
-      member.currentPlanName ?? 'No plan';
+      member.currentPlanName ??
+      (member.hasMembershipHistory ? 'Plan ended' : 'No plan');
 
   /// The part that must survive: when it ends, or what is left of it.
-  static String _planTail(MemberOverview member) {
+  static String _planTail(MemberOverview member, DateTime today) {
     if (member.currentPlanName == null) {
       return '';
     }
@@ -805,7 +802,15 @@ class MemberTile extends StatelessWidget {
     if (ends != null) {
       // A `date` column: formatted with no timezone shift, because a calendar
       // day moved by an offset is simply the wrong day (see plain_date.dart).
-      return ' · ends ${formatPlainDate(ends)}';
+      // The year goes without saying for this year and the next 11 months.
+      final bool near =
+          ends.year == today.year ||
+          (ends.isAfter(today) &&
+              !ends.isAfter(
+                DateTime.utc(today.year, today.month + 11, today.day),
+              ));
+      return ' · ends '
+          '${near ? formatPlainDayMonth(ends) : formatPlainDate(ends)}';
     }
     final int? sessions = member.sessionsRemaining;
     if (sessions != null) {

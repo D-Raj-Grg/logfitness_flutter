@@ -81,6 +81,5 @@ abstract class AttendanceDetail with _$AttendanceDetail {
 
   /// Who let them in: the staff member, else the reader that took the tap,
   /// else a placeholder -- never a guess.
-  String get checkedInByLabel =>
-      checkedInByName ?? (deviceName == null ? '—' : 'Device · $deviceName');
+  String get checkedInByLabel => checkedInByName ?? deviceName ?? '—';
 }

@@ -70,6 +70,7 @@ class CheckInScreen extends ConsumerStatefulWidget {
 class CheckInScreenState extends ConsumerState<CheckInScreen> {
   final TextEditingController _search = TextEditingController();
   CheckInResult? _lastResult;
+  final ValueNotifier<bool> _fabExtended = ValueNotifier<bool>(true);
 
   /// The last answer to the search box, kept on screen while the next one is
   /// on its way.
@@ -131,6 +132,7 @@ class CheckInScreenState extends ConsumerState<CheckInScreen> {
     _active.close();
     _lifecycle.dispose();
     _search.dispose();
+    _fabExtended.dispose();
     super.dispose();
   }
 
@@ -184,18 +186,19 @@ class CheckInScreenState extends ConsumerState<CheckInScreen> {
     }
 
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: CollapsingFab(
         // Unique hero tag: the staff shell keeps every destination mounted, so
         // two default-tagged FABs land in one route subtree and Flutter
         // asserts. Not a test artefact — it throws in the running app too.
         heroTag: 'check-in-scan-fab',
+        icon: Icons.qr_code_scanner,
+        label: 'Scan',
+        extended: _fabExtended,
         // The reason to reach for the phone at all. Search stays the fallback
         // for a member whose screen is dead or who never opened the app.
         onPressed: () => Navigator.of(context).push<void>(
           MaterialPageRoute<void>(builder: (_) => const ScanCheckInScreen()),
         ),
-        icon: const Icon(Icons.qr_code_scanner),
-        label: const Text('Scan'),
       ),
       body: Column(
         children: <Widget>[
@@ -215,10 +218,12 @@ class CheckInScreenState extends ConsumerState<CheckInScreen> {
             // was covering. Taps outside the field now dismiss it.
             onTapOutside: (_) => FocusScope.of(context).unfocus(),
             onChanged: (String value) {
+              _fabExtended.value = true;
               setState(() {});
               ref.read(checkInSearchProvider.notifier).search(value);
             },
             onClear: () {
+              _fabExtended.value = true;
               ref.read(checkInSearchProvider.notifier).clear();
               setState(() => _lastResult = null);
             },
@@ -240,63 +245,66 @@ class CheckInScreenState extends ConsumerState<CheckInScreen> {
                   ),
           ),
           Expanded(
-            child: searching
-                ? RefetchLine(
-                    active: stale != null,
-                    child: AsyncListView<List<MemberOverview>>(
-                      value: stale == null
-                          ? results
-                          : AsyncData<List<MemberOverview>>(stale),
-                      isEmpty: (List<MemberOverview> rows) => rows.isEmpty,
-                      emptyMessage: 'Nobody matches that.',
-                      emptyIcon: Icons.search_off,
-                      skeleton: const SkeletonRows(count: 4, leading: 44),
-                      data: (List<MemberOverview> rows) => ListView.separated(
-                        // Scrolling the results is the other way the desk says
-                        // it is done typing.
-                        keyboardDismissBehavior:
-                            ScrollViewKeyboardDismissBehavior.onDrag,
-                        padding: const EdgeInsets.fromLTRB(
-                          Brand.spaceMd,
-                          Brand.spaceSm,
-                          Brand.spaceMd,
-                          // Clear of the Scan button.
-                          kListFabClearance,
+            child: FabScrollListener(
+              extended: _fabExtended,
+              child: searching
+                  ? RefetchLine(
+                      active: stale != null,
+                      child: AsyncListView<List<MemberOverview>>(
+                        value: stale == null
+                            ? results
+                            : AsyncData<List<MemberOverview>>(stale),
+                        isEmpty: (List<MemberOverview> rows) => rows.isEmpty,
+                        emptyMessage: 'Nobody matches that.',
+                        emptyIcon: Icons.search_off,
+                        skeleton: const SkeletonRows(count: 4, leading: 44),
+                        data: (List<MemberOverview> rows) => ListView.separated(
+                          // Scrolling the results is the other way the desk says
+                          // it is done typing.
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: const EdgeInsets.fromLTRB(
+                            Brand.spaceMd,
+                            Brand.spaceSm,
+                            Brand.spaceMd,
+                            // Clear of the Scan button.
+                            kListFabClearance,
+                          ),
+                          itemCount: rows.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: Brand.spaceSm),
+                          itemBuilder: (BuildContext context, int index) {
+                            final MemberOverview member = rows[index];
+                            return _MemberCard(
+                              member: member,
+                              // Not on a card that may be about to be replaced.
+                              busy: busy || stale != null,
+                              large: rows.length == 1,
+                              onCheckIn: () => _checkIn(member),
+                            );
+                          },
                         ),
-                        itemCount: rows.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(height: Brand.spaceSm),
-                        itemBuilder: (BuildContext context, int index) {
-                          final MemberOverview member = rows[index];
-                          return _MemberCard(
-                            member: member,
-                            // Not on a card that may be about to be replaced.
-                            busy: busy || stale != null,
-                            large: rows.length == 1,
-                            onCheckIn: () => _checkIn(member),
-                          );
-                        },
                       ),
+                    )
+                  : TodayCheckIns(
+                      filter: today,
+                      showBranch: scope.effectiveBranchIds?.length != 1,
+                      trackCheckOut: trackCheckOut,
+                      onRefresh: () async {
+                        _refresh();
+                        try {
+                          await Future.wait<void>(<Future<void>>[
+                            if (today != null)
+                              ref.read(attendanceLogProvider(today).future),
+                            ref.read(inGymNowProvider.future),
+                          ]);
+                        } catch (_) {
+                          // Each section shows its own failure, with its own
+                          // retry; a pull has nothing more to add.
+                        }
+                      },
                     ),
-                  )
-                : TodayCheckIns(
-                    filter: today,
-                    showBranch: scope.effectiveBranchIds?.length != 1,
-                    trackCheckOut: trackCheckOut,
-                    onRefresh: () async {
-                      _refresh();
-                      try {
-                        await Future.wait<void>(<Future<void>>[
-                          if (today != null)
-                            ref.read(attendanceLogProvider(today).future),
-                          ref.read(inGymNowProvider.future),
-                        ]);
-                      } catch (_) {
-                        // Each section shows its own failure, with its own
-                        // retry; a pull has nothing more to add.
-                      }
-                    },
-                  ),
+            ),
           ),
         ],
       ),
