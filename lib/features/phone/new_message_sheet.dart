@@ -14,7 +14,8 @@
 // The console's description line says the message "goes out from the gym SIM,
 // or the gateway if the SIM is offline". That stopped being true on 2026-12-10
 // (`20261210010000_sms_single_route.sql`: one route per gym, no fallback), so
-// this says only what is always true.
+// this says only what is true under every route -- queued first, then sent --
+// and promises no time: a SIM-route message waits for the SIM.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -171,7 +172,7 @@ class _NewMessageSheetState extends ConsumerState<NewMessageSheet> {
             Text('New message', style: theme.textTheme.titleLarge),
             const SizedBox(height: Brand.spaceXs),
             Text(
-              'It goes out within a minute.',
+              'It is queued first, then sent.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

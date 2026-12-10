@@ -6,7 +6,7 @@
 //
 // Everyone who can open Phone reads the list; only the owner changes it
 // (`managePhoneOptOuts`, UX only -- `phone_set_opt_out` raises 42501 for anyone
-// else and the sentence is shown as written). Reminders and receipts still go
+// else and `phoneFailure` keeps the sentence as written). Reminders and receipts still go
 // to an opted-out number; only announcements and offers stop.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -181,7 +181,10 @@ class _OptOutsTabState extends ConsumerState<OptOutsTab> {
               for (final SmsOptOut row in list)
                 _OptOutRow(
                   row: row,
-                  onRemove: isOwner && !busy ? () => _remove(row.msisdn) : null,
+                  // Only the owner has the button; while a write is running it
+                  // stays, greyed, so the rows do not change height.
+                  onRemove: isOwner ? () => _remove(row.msisdn) : null,
+                  enabled: !busy,
                 ),
           ],
         ),
@@ -191,9 +194,16 @@ class _OptOutsTabState extends ConsumerState<OptOutsTab> {
 }
 
 class _OptOutRow extends StatelessWidget {
-  const _OptOutRow({required this.row, required this.onRemove});
+  const _OptOutRow({
+    required this.row,
+    required this.onRemove,
+    required this.enabled,
+  });
 
   final SmsOptOut row;
+
+  /// False while a write is running.
+  final bool enabled;
 
   /// Null for a reader who may not change the list.
   final VoidCallback? onRemove;
@@ -212,7 +222,7 @@ class _OptOutRow extends StatelessWidget {
           ? null
           : TextButton(
               key: optOutRemoveKey(row.msisdn),
-              onPressed: onRemove,
+              onPressed: enabled ? onRemove : null,
               child: Semantics(
                 label:
                     'Remove ${formatMsisdn(row.msisdn)} from the opt-out list',

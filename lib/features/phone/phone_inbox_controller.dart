@@ -28,6 +28,12 @@ const int kPhoneCallsPageSize = 50;
 
 /// What the conversation list is searched for -- a name or part of a number.
 /// Empty is no search.
+///
+/// Auto-disposed, so it lives exactly as long as something watches it. The
+/// inbox screen watches it for its whole life (see `PhoneInboxScreen.build`),
+/// not just while the Messages tab is selected: the search box belongs to the
+/// screen and survives a switch to Calls, so the search it holds must too, or
+/// the box says "anjali" over a list that is no longer filtered.
 @riverpod
 class PhoneSearch extends _$PhoneSearch {
   @override
@@ -191,6 +197,11 @@ class PhoneCalls extends _$PhoneCalls {
           page: pagesLoaded,
           hasMore: page.rows.length < page.total,
           freshIds: <String>{...?latest?.freshIds, ..._unseen(page.rows)},
+          // A page fetch may be in flight; its guard and its failure are not
+          // this refresh's to reset, or a second fetch of the same page could
+          // start and append its rows twice.
+          loadingMore: latest?.loadingMore ?? false,
+          appendFailure: latest?.appendFailure,
         ),
       );
       return null;

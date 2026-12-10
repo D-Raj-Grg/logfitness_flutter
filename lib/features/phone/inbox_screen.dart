@@ -8,7 +8,8 @@
 // console.
 //
 // OWNER AND MANAGER. The destination is offered on `usePhone`, which is UX; the
-// RPCs refuse anyone else with 42501 and `FailureView` shows that sentence.
+// RPCs refuse anyone else with 42501 and `FailureView` shows the database's own
+// sentence (`phoneFailure` keeps it).
 //
 // WHEN IT READS
 //
@@ -90,8 +91,19 @@ class _PhoneInboxScreenState extends ConsumerState<PhoneInboxScreen> {
   @override
   Widget build(BuildContext context) {
     final bool active = isStaffDestinationActive(ref, kPhoneDestinationId);
-    _visited = _visited || active;
-    if (!_visited) return const SizedBox.shrink();
+    if (!_visited) {
+      if (!active) return const SizedBox.shrink();
+      _visited = true;
+      // The box starts from what is applied, so the two cannot begin apart.
+      _search.text = ref.read(phoneSearchProvider);
+    }
+
+    // Held for the screen's whole life, not the Messages tab's: the tab is
+    // unmounted whenever Calls or Opt-outs is selected, and the search box (in
+    // `_search`, here) is not. Without this the provider is disposed with the
+    // tab, resets to empty, and the box keeps showing a search the list no
+    // longer applies.
+    ref.watch(phoneSearchProvider);
 
     // Watched only while on screen: anywhere else nothing holds the count, and
     // the menu's badge reads it afresh when the menu opens.
@@ -249,16 +261,21 @@ class _MessagesTab extends ConsumerWidget {
             decoration: InputDecoration(
               hintText: 'Name or number',
               prefixIcon: const Icon(Icons.search),
-              suffixIcon: term.isEmpty && search.text.isEmpty
-                  ? null
-                  : IconButton(
-                      icon: const Icon(Icons.clear),
-                      tooltip: 'Clear search',
-                      onPressed: () {
-                        search.clear();
-                        ref.read(phoneSearchProvider.notifier).set('');
-                      },
-                    ),
+              // Follows what is typed, not only what was submitted.
+              suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                valueListenable: search,
+                builder: (BuildContext _, TextEditingValue typed, Widget? _) =>
+                    term.isEmpty && typed.text.isEmpty
+                    ? const SizedBox.shrink()
+                    : IconButton(
+                        icon: const Icon(Icons.clear),
+                        tooltip: 'Clear search',
+                        onPressed: () {
+                          search.clear();
+                          ref.read(phoneSearchProvider.notifier).set('');
+                        },
+                      ),
+              ),
             ),
           ),
         ),

@@ -40,7 +40,7 @@ final class PhoneActionsProvider extends $NotifierProvider<PhoneActions, bool> {
   }
 }
 
-String _$phoneActionsHash() => r'98360781e9b2c18abd0b3e61d5f6f3d25f2f6a09';
+String _$phoneActionsHash() => r'c2ca9cf94226b01f0febf997ed8d7692934b9c9f';
 
 abstract class _$PhoneActions extends $Notifier<bool> {
   bool build();

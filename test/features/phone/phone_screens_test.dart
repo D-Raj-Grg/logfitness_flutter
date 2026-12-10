@@ -182,6 +182,49 @@ void main() {
       await _unmount(tester);
     });
 
+    testWidgets('the search the box shows is the search the list applies, '
+        'after a trip to another tab', (tester) async {
+      final phone = FakePhoneRepository(
+        conversations: [
+          conversation(_sita, memberName: 'Sita Rai'),
+          conversation('9841000000', memberName: 'Hari Gurung'),
+        ],
+      );
+      final container = await _pump(tester, phone);
+      await _showPhone(tester, container);
+      expect(find.text('Hari Gurung'), findsOneWidget);
+
+      await tester.enterText(find.byKey(phoneSearchKey), 'sita');
+      await tester.pump();
+      // The clear button follows what is typed, before anything is submitted.
+      expect(find.byTooltip('Clear search'), findsOneWidget);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(find.text('Sita Rai'), findsOneWidget);
+      expect(find.text('Hari Gurung'), findsNothing);
+
+      await _openTab(tester, PhoneTab.calls);
+      await _openTab(tester, PhoneTab.messages);
+
+      expect(
+        tester.widget<TextField>(find.byKey(phoneSearchKey)).controller!.text,
+        'sita',
+      );
+      expect(find.text('Sita Rai'), findsOneWidget);
+      expect(
+        find.text('Hari Gurung'),
+        findsNothing,
+        reason: 'the box says sita, so the list must be filtered to sita',
+      );
+      expect(phone.log.last, 'phoneConversations(sita)');
+
+      // And clearing still works from here.
+      await tester.tap(find.byTooltip('Clear search'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hari Gurung'), findsOneWidget);
+      await _unmount(tester);
+    });
+
     testWidgets('each tab carries what is waiting in it', (tester) async {
       final phone = FakePhoneRepository(
         counts: const PhoneUnreadCounts(sms: 3, calls: 1),
@@ -210,13 +253,18 @@ void main() {
       tester,
     ) async {
       final phone = FakePhoneRepository()
-        ..failNext['phoneConversations'] = PostgrestException(
-          message: 'permission denied',
+        ..failNext['phoneConversations'] = const PostgrestException(
+          message: 'Only the owner or a manager can use the phone',
           code: '42501',
         );
       final container = await _pump(tester, phone);
       await _showPhone(tester, container);
 
+      // The database's own sentence, not the generic refusal line.
+      expect(
+        find.text('Only the owner or a manager can use the phone'),
+        findsOneWidget,
+      );
       expect(find.text('Try again'), findsOneWidget);
 
       await tester.tap(find.text('Try again'));
@@ -505,8 +553,8 @@ void main() {
           FakePhoneRepository(
               conversations: [conversation(_sita, memberName: 'Sita Rai')],
             )
-            ..failNext['phoneSend'] = PostgrestException(
-              message: 'permission denied',
+            ..failNext['phoneSend'] = const PostgrestException(
+              message: 'Only the owner or a manager can use the phone',
               code: '42501',
             );
       final container = await _pump(tester, phone);
@@ -523,7 +571,13 @@ void main() {
         tester.widget<TextField>(find.byKey(replyFieldKey)).controller!.text,
         'See you at 6',
       );
-      expect(find.byType(SnackBar), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(SnackBar),
+          matching: find.text('Only the owner or a manager can use the phone'),
+        ),
+        findsOneWidget,
+      );
       await _unmount(tester);
     });
   });

@@ -13,11 +13,13 @@
 // Opt-out is the owner's, and the capability that offers the button
 // (`managePhoneOptOuts`) is UX only; `phone_set_opt_out` raises 42501, "Only the
 // owner can change who gets offers", and that sentence is the failure's
-// message, shown as written.
+// message, shown as written: `phoneFailure` keeps it where `mapError` alone
+// would flatten any 42501 to one generic line.
 import 'dart:async';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'package:logfitness_flutter/data/phone/phone_failure.dart';
 import 'package:logfitness_flutter/data/phone/phone_models.dart';
 import 'package:logfitness_flutter/data/phone/phone_repository.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
@@ -78,14 +80,7 @@ class PhoneActions extends _$PhoneActions {
     required String body,
   }) {
     final PhoneSendValidation checked = validatePhoneSend(to: to, body: body);
-    if (!checked.isValid) {
-      return Future<PhoneActionResult>.value(
-        PhoneActionInvalid(
-          toError: checked.toError,
-          bodyError: checked.bodyError,
-        ),
-      );
-    }
+    if (!checked.isValid) return _invalid(checked);
     return _send(checked.to!, checked.body!, kPhoneQueuedNewMessage);
   }
 
@@ -98,15 +93,19 @@ class PhoneActions extends _$PhoneActions {
       to: msisdn,
       body: body,
     );
-    if (!checked.isValid) {
-      return Future<PhoneActionResult>.value(
-        PhoneActionInvalid(
-          toError: checked.toError,
-          bodyError: checked.bodyError,
-        ),
-      );
-    }
+    if (!checked.isValid) return _invalid(checked);
     return _send(checked.to!, checked.body!, kPhoneQueuedReply);
+  }
+
+  /// Nothing to send: the console's sentences for what was wrong, and no
+  /// round trip.
+  Future<PhoneActionResult> _invalid(PhoneSendValidation checked) {
+    return Future<PhoneActionResult>.value(
+      PhoneActionInvalid(
+        toError: checked.toError,
+        bodyError: checked.bodyError,
+      ),
+    );
   }
 
   /// Stops offers to a typed number.
@@ -180,8 +179,11 @@ class PhoneActions extends _$PhoneActions {
       return await action();
     } catch (error, stackTrace) {
       // Never a silent catch. `phone_send` and `phone_set_opt_out` raise whole
-      // sentences, and `mapError` passes them through as written.
-      return PhoneActionFailed(mapError(error, stackTrace));
+      // sentences, and `phoneFailure` keeps them as written -- including a
+      // 42501, which `mapError` alone would flatten to a generic line. The
+      // repository has already mapped what it threw; this covers anything else
+      // an action throws.
+      return PhoneActionFailed(phoneFailure(error, stackTrace));
     } finally {
       state = false;
     }

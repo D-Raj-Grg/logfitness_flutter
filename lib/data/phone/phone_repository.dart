@@ -23,6 +23,9 @@
 // Reading and replying is owner and manager: every RPC starts with
 // `phone_staff_org()`, which raises 42501 for anyone else, and the call log and
 // opt-outs are read under the same RLS rule. `phone_set_opt_out` is owner only.
+// The RPCs run under `guardPhoneRpc`, which keeps the database's own refusal
+// sentence; the two table reads run under `guardFailures`, whose generic
+// refusal line is the right one for a row-level policy.
 // Nothing here filters by `org_id`; RLS is the tenant boundary.
 //
 // A repository is the only thing that touches `supabase` (PLANNING.md §6).
@@ -30,6 +33,7 @@
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:logfitness_flutter/data/phone/phone_failure.dart';
 import 'package:logfitness_flutter/data/phone/phone_models.dart';
 import 'package:logfitness_flutter/data/repository_guard.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
@@ -53,7 +57,7 @@ class PhoneRepository {
     String? search,
     int limit = 50,
   }) {
-    return guardFailures(() async {
+    return guardPhoneRpc(() async {
       final dynamic result = await _client.rpc<dynamic>(
         'phone_conversations',
         params: phoneConversationsParams(search: search, limit: limit),
@@ -66,7 +70,7 @@ class PhoneRepository {
 
   /// Every SMS to and from [msisdn], oldest first, and who the number is.
   Future<PhoneThread> phoneThread(String msisdn, {int limit = 100}) {
-    return guardFailures(() async {
+    return guardPhoneRpc(() async {
       final dynamic result = await _client.rpc<dynamic>(
         'phone_thread',
         params: <String, dynamic>{'p_msisdn': msisdn, 'p_limit': limit},
@@ -78,7 +82,7 @@ class PhoneRepository {
   /// Marks every unread inbound message from [msisdn] read. Returns how many
   /// changed.
   Future<int> phoneMarkRead(String msisdn) {
-    return guardFailures(() async {
+    return guardPhoneRpc(() async {
       final dynamic changed = await _client.rpc<dynamic>(
         'phone_mark_read',
         params: <String, dynamic>{'p_msisdn': msisdn},
@@ -89,7 +93,7 @@ class PhoneRepository {
 
   /// Marks every unseen call seen. Returns how many changed.
   Future<int> phoneMarkCallsSeen() {
-    return guardFailures(() async {
+    return guardPhoneRpc(() async {
       final dynamic changed = await _client.rpc<dynamic>(
         'phone_mark_calls_seen',
       );
@@ -99,7 +103,7 @@ class PhoneRepository {
 
   /// Unread SMS and unseen calls, for the menu badge and the tab counts.
   Future<PhoneUnreadCounts> phoneUnreadCounts() {
-    return guardFailures(() async {
+    return guardPhoneRpc(() async {
       final dynamic result = await _client.rpc<dynamic>('phone_unread_counts');
       return PhoneUnreadCounts.fromJson(result);
     });
@@ -113,7 +117,7 @@ class PhoneRepository {
   /// is at most 1000 characters"); they reach the screen as written. It also
   /// marks the thread read -- replying counts as reading.
   Future<PhoneSendResult> phoneSend(String to, String body) {
-    return guardFailures(() async {
+    return guardPhoneRpc(() async {
       final dynamic result = await _client.rpc<dynamic>(
         'phone_send',
         params: <String, dynamic>{'p_to': to, 'p_body': body},
@@ -204,9 +208,9 @@ class PhoneRepository {
 
   /// Stops ([out] true) or restarts ([out] false) offers to [msisdn].
   /// Owner only: anyone else gets 42501, "Only the owner can change who gets
-  /// offers", and it is rendered as written.
+  /// offers", and [phoneFailure] keeps that sentence as written.
   Future<void> phoneSetOptOut(String msisdn, {required bool out}) {
-    return guardFailures(() async {
+    return guardPhoneRpc(() async {
       await _client.rpc<dynamic>(
         'phone_set_opt_out',
         params: <String, dynamic>{'p_msisdn': msisdn, 'p_out': out},

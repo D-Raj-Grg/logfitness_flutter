@@ -10,15 +10,33 @@ part of 'phone_inbox_controller.dart';
 // ignore_for_file: type=lint, type=warning
 /// What the conversation list is searched for -- a name or part of a number.
 /// Empty is no search.
+///
+/// Auto-disposed, so it lives exactly as long as something watches it. The
+/// inbox screen watches it for its whole life (see `PhoneInboxScreen.build`),
+/// not just while the Messages tab is selected: the search box belongs to the
+/// screen and survives a switch to Calls, so the search it holds must too, or
+/// the box says "anjali" over a list that is no longer filtered.
 
 @ProviderFor(PhoneSearch)
 final phoneSearchProvider = PhoneSearchProvider._();
 
 /// What the conversation list is searched for -- a name or part of a number.
 /// Empty is no search.
+///
+/// Auto-disposed, so it lives exactly as long as something watches it. The
+/// inbox screen watches it for its whole life (see `PhoneInboxScreen.build`),
+/// not just while the Messages tab is selected: the search box belongs to the
+/// screen and survives a switch to Calls, so the search it holds must too, or
+/// the box says "anjali" over a list that is no longer filtered.
 final class PhoneSearchProvider extends $NotifierProvider<PhoneSearch, String> {
   /// What the conversation list is searched for -- a name or part of a number.
   /// Empty is no search.
+  ///
+  /// Auto-disposed, so it lives exactly as long as something watches it. The
+  /// inbox screen watches it for its whole life (see `PhoneInboxScreen.build`),
+  /// not just while the Messages tab is selected: the search box belongs to the
+  /// screen and survives a switch to Calls, so the search it holds must too, or
+  /// the box says "anjali" over a list that is no longer filtered.
   PhoneSearchProvider._()
     : super(
         from: null,
@@ -50,6 +68,12 @@ String _$phoneSearchHash() => r'ae934e81c19d05fb0370768757b6e8b3978d7f16';
 
 /// What the conversation list is searched for -- a name or part of a number.
 /// Empty is no search.
+///
+/// Auto-disposed, so it lives exactly as long as something watches it. The
+/// inbox screen watches it for its whole life (see `PhoneInboxScreen.build`),
+/// not just while the Messages tab is selected: the search box belongs to the
+/// screen and survives a switch to Calls, so the search it holds must too, or
+/// the box says "anjali" over a list that is no longer filtered.
 
 abstract class _$PhoneSearch extends $Notifier<String> {
   String build();
@@ -148,7 +172,7 @@ final class PhoneCallsProvider
   PhoneCalls create() => PhoneCalls();
 }
 
-String _$phoneCallsHash() => r'e97b710cb2107ed308144e6670f261b16bb59168';
+String _$phoneCallsHash() => r'9c0b6fcb92f2a9248d8e53c7939e1610c74fc022';
 
 abstract class _$PhoneCalls extends $AsyncNotifier<PhoneCallsState> {
   FutureOr<PhoneCallsState> build();

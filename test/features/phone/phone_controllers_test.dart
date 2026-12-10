@@ -17,6 +17,7 @@ import 'package:logfitness_flutter/features/phone/phone_inbox_controller.dart';
 import 'package:logfitness_flutter/features/phone/phone_thread_controller.dart';
 import 'package:logfitness_flutter/features/phone/phone_unread_controller.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import 'phone_fakes.dart';
 
@@ -512,25 +513,55 @@ void main() {
       expect(repository.count('phoneUnreadCounts'), 2);
     });
 
-    test("the database's own refusal reaches the caller as written", () async {
-      final FakePhoneRepository repository = FakePhoneRepository();
-      repository.failNext['phoneSend'] = const AppFailure(
-        FailureKind.refused,
-        'Only the owner or a manager can use the phone',
-        code: '42501',
-      );
-      final ProviderContainer container = _container(repository);
+    test(
+      "a 42501 from phone_send keeps the database's sentence, as a refusal",
+      () async {
+        final FakePhoneRepository repository = FakePhoneRepository();
+        // What the server raises; the fake maps it as the repository does.
+        repository.failNext['phoneSend'] = const PostgrestException(
+          message: 'Only the owner or a manager can use the phone',
+          code: '42501',
+        );
+        final ProviderContainer container = _container(repository);
 
-      final PhoneActionResult result = await container
-          .read(phoneActionsProvider.notifier)
-          .sendNew(to: '9812345678', body: 'Hi');
+        final PhoneActionResult result = await container
+            .read(phoneActionsProvider.notifier)
+            .sendNew(to: '9812345678', body: 'Hi');
 
-      expect(result, isA<PhoneActionFailed>());
-      final AppFailure failure = (result as PhoneActionFailed).failure;
-      expect(failure.isRefusal, isTrue);
-      expect(failure.message, 'Only the owner or a manager can use the phone');
-      expect(container.read(phoneActionsProvider), isFalse);
-    });
+        expect(result, isA<PhoneActionFailed>());
+        final AppFailure failure = (result as PhoneActionFailed).failure;
+        expect(failure.isRefusal, isTrue);
+        expect(failure.code, '42501');
+        expect(
+          failure.message,
+          'Only the owner or a manager can use the phone',
+        );
+        expect(failure.cause, isA<PostgrestException>());
+        expect(container.read(phoneActionsProvider), isFalse);
+      },
+    );
+
+    test(
+      'a raw exception thrown inside an action is mapped the same way',
+      () async {
+        // Not every throw goes through the repository (a controller step may
+        // throw on its own), so `_run` maps too, with the same function.
+        final ProviderContainer container = ProviderContainer(
+          retry: (int count, Object error) => null,
+          overrides: [phoneRepositoryProvider.overrideWithValue(_ThrowsRaw())],
+        );
+        addTearDown(container.dispose);
+
+        final PhoneActionResult result = await container
+            .read(phoneActionsProvider.notifier)
+            .sendNew(to: '9812345678', body: 'Hi');
+
+        expect(
+          (result as PhoneActionFailed).failure.message,
+          'Only the owner or a manager can use the phone',
+        );
+      },
+    );
 
     test(
       'adding an opt-out validates the number, then writes and re-reads the list',
@@ -591,9 +622,8 @@ void main() {
       final FakePhoneRepository repository = FakePhoneRepository(
         optOuts: <SmsOptOut>[optOut('9800000001')],
       );
-      repository.failNext['phoneSetOptOut'] = const AppFailure(
-        FailureKind.refused,
-        'Only the owner can change who gets offers',
+      repository.failNext['phoneSetOptOut'] = const PostgrestException(
+        message: 'Only the owner can change who gets offers',
         code: '42501',
       );
       final ProviderContainer container = _container(repository);
@@ -602,10 +632,20 @@ void main() {
           .read(phoneActionsProvider.notifier)
           .removeOptOut('9800000001');
 
-      expect(
-        (result as PhoneActionFailed).failure.message,
-        'Only the owner can change who gets offers',
-      );
+      final AppFailure failure = (result as PhoneActionFailed).failure;
+      expect(failure.message, 'Only the owner can change who gets offers');
+      expect(failure.isRefusal, isTrue);
     });
   });
+}
+
+/// A repository whose `phoneSend` throws the raw exception the server sent,
+/// with no repository guard in between.
+class _ThrowsRaw extends FakePhoneRepository {
+  @override
+  Future<PhoneSendResult> phoneSend(String to, String body) =>
+      throw const PostgrestException(
+        message: 'Only the owner or a manager can use the phone',
+        code: '42501',
+      );
 }

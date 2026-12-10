@@ -3,9 +3,11 @@
 //
 // No mocktail (project-context.md): every member the tests do not configure
 // throws, so an unexpected network read surfaces at once instead of hanging.
+import 'package:logfitness_flutter/data/phone/phone_failure.dart';
 import 'package:logfitness_flutter/data/phone/phone_models.dart';
 import 'package:logfitness_flutter/data/phone/phone_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 
 PhoneConversation conversation(
   String msisdn, {
@@ -135,7 +137,21 @@ class FakePhoneRepository implements PhoneRepository {
       .where((String entry) => entry == name || entry.startsWith('$name('))
       .length;
 
-  Object? _failure(String name) => failNext.remove(name);
+  /// What the real repository would have thrown for [name]: whatever was queued
+  /// in [failNext], mapped the way `PhoneRepository` maps it -- the RPCs through
+  /// `phoneFailure` (a 42501 keeps the database's sentence), the two table reads
+  /// through `mapError` (a 42501 becomes the generic refusal). That the real
+  /// repository does exactly this is pinned by `phone_repository_test.dart`.
+  Object? _failure(String name) {
+    final Object? raw = failNext.remove(name);
+    if (raw == null) return null;
+    return _tableReads.contains(name) ? mapError(raw) : phoneFailure(raw);
+  }
+
+  static const Set<String> _tableReads = <String>{
+    'listSimCalls',
+    'listSmsOptOuts',
+  };
 
   @override
   Future<List<PhoneConversation>> phoneConversations({
