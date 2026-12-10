@@ -78,7 +78,7 @@ const double _toolbarHeight = 72;
 const double _barButtonInset = Brand.spaceXs;
 
 /// The destinations offered as buttons on the right of the app bar, in order.
-const List<String> _appBarActionIds = <String>['requests', 'check-in'];
+const List<String> _appBarActionIds = <String>['requests'];
 
 /// Between the "+" button's 48 px tap target and its 40 px circle.
 const double _addCircleInset = 4;
@@ -145,16 +145,11 @@ class StaffShell extends ConsumerWidget {
     final bool showBar = primary.length >= 2 && primary.contains(selected);
 
     // The app bar's buttons: only what this role is offered, and not the
-    // screen already on display. The Check-in one is a shortcut to checking
-    // someone in, so a role that may only read the history does not get it.
+    // screen already on display.
     final actions = <StaffDestination>[
       for (final String id in _appBarActionIds)
         for (final StaffDestination d in visible)
-          if (d.id == id &&
-              d != selected &&
-              (id != 'check-in' ||
-                  capabilities.contains(StaffCapability.checkIn)))
-            d,
+          if (d.id == id && d != selected) d,
     ];
 
     // A count on a destination the bar is not showing is invisible unless the

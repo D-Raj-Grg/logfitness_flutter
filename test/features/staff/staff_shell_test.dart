@@ -1186,11 +1186,12 @@ void main() {
 
     await _pumpShell(tester, StaffRole.frontDesk);
     expect(find.byTooltip('Requests'), findsOneWidget);
-    await tester.tap(find.byTooltip('Check-in'));
-    await tester.pumpAndSettle();
-    expect(_activeDestination(tester), 'check-in');
+    // Check-in is reached from the menu only.
     expect(find.byKey(staffAppBarActionKey('check-in')), findsNothing);
-    expect(find.byKey(staffAppBarActionKey('requests')), findsOneWidget);
+    await tester.tap(find.byKey(staffAppBarActionKey('requests')));
+    await tester.pumpAndSettle();
+    expect(_activeDestination(tester), 'requests');
+    expect(find.byKey(staffAppBarActionKey('requests')), findsNothing);
   });
 
   test('every staff role reaches at least one destination', () {
