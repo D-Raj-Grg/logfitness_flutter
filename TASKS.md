@@ -670,6 +670,21 @@ Work is on branch `feat/v2`.
       was unreadable for any owner whose gym had sent one. The three invite
       wordings join `kEditableTemplateEvents`, as in the console. PLANNING.md
       §3/§5 record the exception to "unknown fails loudly".
+- [x] **2.0 Side menu (drawer) navigation.** A top-left menu button opens a Material 3
+      `NavigationDrawer` (`staff_drawer.dart`) listing every destination the role is offered,
+      grouped Front desk / Reports and messages / Account, with the gym name, signed-in staff
+      name and role, and the branch switcher in its header and Sign out pinned at the bottom.
+      Choosing an item closes the menu, then shows that screen. The bottom bar keeps the first
+      four visible destinations (same tabs as before; Check-in is menu-only by ordering) and
+      the "More" sheet and `alwaysOverflow` are gone; the bar is not drawn on a menu-only
+      screen because `NavigationBar` cannot show "nothing selected". `StaffDestination.badge`
+      (`int? Function(WidgetRef)`) puts a count on the destination's icon in the menu and the
+      bar. `activeStaffDestinationProvider` / `isStaffDestinationActive`
+      (`active_staff_destination.dart`) say which destination is on screen, for polling screens
+      to gate their 45 s timers on. Branch switcher and Sign out moved out of the app bar.
+      Pre-existing, not fixed here: at 320 px wide the Members empty/error state
+      (`async_value_view.dart`, `failure_view.dart` columns) overflows its body below about
+      700 px tall.
 - [x] **Task 6.1 — Drop the member side of Gym Tross completely** (member-app TASKS
       "Gym Tross cleanup"). Deleted `lib/features/member/**`, the `/member` route,
       `current_member`, the member QR mint, and the member class-booking data layer;
