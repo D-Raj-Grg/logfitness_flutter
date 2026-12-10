@@ -28,9 +28,8 @@
 // keeps the last set it had for the same person rather than widening back to
 // the role map on a flaky connection.
 //
-// The state only changes when the set does: the shell's active destination
-// resets whenever the capability set is a new object, so a resume that reads
-// the same keys must not look like a change.
+// The state only changes when the set does, so a resume that reads the same
+// keys rebuilds nothing.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';

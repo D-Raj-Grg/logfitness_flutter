@@ -31,12 +31,28 @@ import 'package:logfitness_flutter/features/staff/staff_destinations.dart';
 /// The id (`StaffDestination.id`) of the destination on screen.
 ///
 /// Starts on the first destination the signed-in role is offered -- what the
-/// shell opens on -- and starts over when the role changes, so a different
-/// person signing in on the same phone does not inherit the last screen.
-/// `''` while there is no staff role, when there is nothing on screen.
+/// shell opens on. A change of role or permissions keeps the current one while
+/// it is still offered; otherwise it goes back to the first. Signing out
+/// leaves `''` (nothing on screen), and a different person signing in gets a
+/// new provider scope altogether (`account_scope.dart`), so neither inherits
+/// the last screen.
 class ActiveStaffDestination extends Notifier<String> {
+  /// The last id this notifier showed. A field, because `stateOrNull` is null
+  /// during a rebuild while the notifier itself is kept.
+  String _current = '';
+
   @override
-  String build() => _firstOffered();
+  String build() {
+    final List<StaffDestination> offered = _offered(
+      ref.watch(staffRoleProvider),
+      ref.watch(staffCapabilitiesProvider),
+      ref.watch(staffDestinationsProvider),
+    );
+    if (offered.any((StaffDestination d) => d.id == _current)) {
+      return _current;
+    }
+    return _current = offered.isEmpty ? '' : offered.first.id;
+  }
 
   /// Makes [id] the destination on screen.
   ///
@@ -50,17 +66,8 @@ class ActiveStaffDestination extends Notifier<String> {
       ref.read(staffDestinationsProvider),
     );
     if (offered.any((StaffDestination d) => d.id == id)) {
-      state = id;
+      state = _current = id;
     }
-  }
-
-  String _firstOffered() {
-    final List<StaffDestination> offered = _offered(
-      ref.watch(staffRoleProvider),
-      ref.watch(staffCapabilitiesProvider),
-      ref.watch(staffDestinationsProvider),
-    );
-    return offered.isEmpty ? '' : offered.first.id;
   }
 }
 

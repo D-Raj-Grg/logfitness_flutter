@@ -23,6 +23,20 @@ class _Role extends Notifier<StaffRole?> {
 
 final _role = NotifierProvider<_Role, StaffRole?>(_Role.new);
 
+class _Capabilities extends Notifier<Set<StaffCapability>> {
+  @override
+  Set<StaffCapability> build() => <StaffCapability>{
+    StaffCapability.lookUpMember,
+    StaffCapability.walkInSignup,
+  };
+
+  void set(Set<StaffCapability> next) => state = next;
+}
+
+final _capabilities = NotifierProvider<_Capabilities, Set<StaffCapability>>(
+  _Capabilities.new,
+);
+
 ProviderContainer _container() {
   final container = ProviderContainer(
     overrides: [staffRoleProvider.overrideWith((ref) => ref.watch(_role))],
@@ -70,6 +84,35 @@ void main() {
       expect(container.read(activeStaffDestinationProvider), 'visitors');
     });
 
+    test('a change of permissions keeps the screen while still offered', () {
+      final container = ProviderContainer(
+        overrides: [
+          staffRoleProvider.overrideWith((ref) => ref.watch(_role)),
+          staffCapabilitiesProvider.overrideWith(
+            (ref) => ref.watch(_capabilities),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(activeStaffDestinationProvider, (_, _) {});
+      container
+          .read(activeStaffDestinationProvider.notifier)
+          .select('visitors');
+
+      container.read(_capabilities.notifier).set(<StaffCapability>{
+        StaffCapability.lookUpMember,
+        StaffCapability.walkInSignup,
+        StaffCapability.checkIn,
+      });
+      expect(container.read(activeStaffDestinationProvider), 'visitors');
+
+      // No longer offered: back to the first that is.
+      container.read(_capabilities.notifier).set(<StaffCapability>{
+        StaffCapability.lookUpMember,
+      });
+      expect(container.read(activeStaffDestinationProvider), 'members');
+    });
+
     test('starts over when the role changes', () {
       final container = _container();
       container.listen(activeStaffDestinationProvider, (_, _) {});
@@ -78,8 +121,9 @@ void main() {
           .select('settings');
       expect(container.read(activeStaffDestinationProvider), 'settings');
 
-      // Someone else signs in on the same phone.
+      // Signed out, then someone with another role signs in.
       container.read(_role.notifier).set(null);
+      expect(container.read(activeStaffDestinationProvider), '');
       container.read(_role.notifier).set(StaffRole.frontDesk);
 
       expect(container.read(activeStaffDestinationProvider), 'members');
