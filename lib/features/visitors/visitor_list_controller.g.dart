@@ -56,7 +56,7 @@ final class VisitorFilterProvider
   }
 }
 
-String _$visitorFilterHash() => r'cabf53712a7260873cedb00f09112f0dd115e3c1';
+String _$visitorFilterHash() => r'cc81ed2a5c6c8f69c1904855ebf3780bf9bd7a36';
 
 /// The filter the log is currently showing.
 ///
@@ -106,7 +106,7 @@ final class VisitorListProvider
   VisitorList create() => VisitorList();
 }
 
-String _$visitorListHash() => r'0aa0833e1934812fe93d6ae24564a8df83138c37';
+String _$visitorListHash() => r'9e9ef5eaaee2b355197609dc9aa4b656113b9101';
 
 abstract class _$VisitorList extends $AsyncNotifier<VisitorListState> {
   FutureOr<VisitorListState> build();
@@ -198,7 +198,7 @@ String _$visitorPollIntervalHash() =>
 /// that writes a visitor invalidates it (`VisitorActions`), because arriving,
 /// following up and marking not-joining all take a booking out of `new`.
 ///
-/// Shown on the "From app" chip of the log today. The side menu's per-
+/// Shown on the "From app" entry of the log's filter menu. The side menu's per-
 /// destination badge hook reads this same provider when it lands.
 
 @ProviderFor(newAppBookingsCount)
@@ -213,7 +213,7 @@ final newAppBookingsCountProvider = NewAppBookingsCountProvider._();
 /// that writes a visitor invalidates it (`VisitorActions`), because arriving,
 /// following up and marking not-joining all take a booking out of `new`.
 ///
-/// Shown on the "From app" chip of the log today. The side menu's per-
+/// Shown on the "From app" entry of the log's filter menu. The side menu's per-
 /// destination badge hook reads this same provider when it lands.
 
 final class NewAppBookingsCountProvider
@@ -228,7 +228,7 @@ final class NewAppBookingsCountProvider
   /// that writes a visitor invalidates it (`VisitorActions`), because arriving,
   /// following up and marking not-joining all take a booking out of `new`.
   ///
-  /// Shown on the "From app" chip of the log today. The side menu's per-
+  /// Shown on the "From app" entry of the log's filter menu. The side menu's per-
   /// destination badge hook reads this same provider when it lands.
   NewAppBookingsCountProvider._()
     : super(
