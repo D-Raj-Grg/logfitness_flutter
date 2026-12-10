@@ -205,6 +205,12 @@ send_announcement_test               cancel_announcement
 assign_member_card(p_member_id, p_card_uid, p_replace default false)
 revoke_member_card(p_member_id, p_reason)
 
+next_free_card_no()
+link_card_stock_uid(p_card_no, p_card_uid)
+assign_card_stock_to_member(p_member_id, p_card_no, p_card_uid default null,
+                            p_replace default false)
+set_card_stock_status(p_card_no, p_status, p_reason default null)
+
 adjust_membership_discount(p_membership_id, p_discount_paisa, p_discount_reason,
                            p_reason, p_discount_note default null)
 app_invite_preview(p_member_id, p_format, p_custom_body default null,
@@ -252,6 +258,16 @@ The door itself is `rfid_check_in`, which is SECURITY DEFINER, granted to
 `service_role` only, and called by the `rfid-check` edge function on behalf of
 a reader. It is **never callable from a client** -- this app included -- and is
 listed here only so nobody goes looking.
+
+The four printed-card-stock RPCs (`next_free_card_no`, `link_card_stock_uid`,
+`assign_card_stock_to_member`, `set_card_stock_status`) are the Cards
+destination's calls (`TASKS.md`, "2.0 parity programme", Task 3.1); the reads
+are the `card_stock_overview` and `member_card_holders` views, and the staff
+role is checked in the database, not here (`manageCards` only hides the
+destination). A refusal -- "Card 0004 is in someone's hand; revoke it first",
+"That chip is card 0007" -- is the database's own sentence and is shown as
+written. Numbering a run of cards and the designer stay on the web console:
+they end in a print-shop PDF.
 
 `adjust_membership_discount` is the console's "Adjust price" (`20260920120200`),
 added to this app by 2.0 parity Task 6.2. It is security invoker and refuses

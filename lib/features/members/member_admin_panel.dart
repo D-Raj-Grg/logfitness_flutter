@@ -15,6 +15,7 @@ import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/members/member.dart';
 import 'package:logfitness_flutter/data/members/member_card.dart';
 import 'package:logfitness_flutter/data/members/member_cards_repository.dart';
+import 'package:logfitness_flutter/domain/format/card_no.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/reason_dialog.dart';
@@ -30,9 +31,13 @@ import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 /// inside something that scrolls — nesting a scrollable inside another one is
 /// the alternative and it is worse.
 class MemberAdminPanel extends ConsumerWidget {
-  const MemberAdminPanel({required this.member, super.key});
+  const MemberAdminPanel({required this.member, this.cardNo, super.key});
 
   final Member member;
+
+  /// The number printed on the card they hold ("NO. 0004"), when it is a
+  /// printed one. Null for an older chip with no number, and while unread.
+  final int? cardNo;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -141,7 +146,8 @@ class MemberAdminPanel extends ConsumerWidget {
 
     final String subtitle = switch (card) {
       AsyncData(value: final MemberCard c) =>
-        'Card ${c.cardUid} · since ${formatDate(c.assignedAt)}',
+        '${cardNo == null ? '' : '${cardLabel(cardNo!)} · '}'
+            'Card ${c.cardUid} · since ${formatDate(c.assignedAt)}',
       AsyncData() => 'No card. Tap to assign one.',
       AsyncError() => 'Could not load the card. Tap to retry.',
       _ => 'Loading…',

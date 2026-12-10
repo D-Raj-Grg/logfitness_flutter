@@ -25,6 +25,7 @@ import 'package:logfitness_flutter/data/staff/staff_role.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/validation/staff_form.dart';
+import 'package:logfitness_flutter/features/cards/card_list_controllers.dart';
 import 'package:logfitness_flutter/features/members/member_admin_controller.dart';
 import 'package:logfitness_flutter/features/staff/staff_identity.dart';
 
@@ -453,6 +454,8 @@ class StaffAdmin extends Notifier<bool> {
         ..invalidate(staffCardsProvider(staffId))
         // The RPC clears the matching unassigned scans.
         ..invalidate(unassignedCardScansProvider);
+      // A staff card can be a printed one, which the Stock tab shows as held.
+      refreshCardLists(ref);
       return const StaffAdminSucceeded(
         'Card assigned. Tapping it at the door now clocks them in or out.',
       );
@@ -481,6 +484,7 @@ class StaffAdmin extends Notifier<bool> {
           .read(staffCardsRepositoryProvider)
           .revokeStaffCard(staffId: staffId, reason: trimmed);
       ref.invalidate(staffCardsProvider(staffId));
+      refreshCardLists(ref);
       return const StaffAdminSucceeded(
         'Card revoked. The reader refuses it from now on.',
       );

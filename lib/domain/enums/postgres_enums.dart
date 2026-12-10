@@ -52,9 +52,9 @@ enum MemberStatus {
   final String wire;
 
   static MemberStatus fromDb(String value) => MemberStatus.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('MemberStatus', value),
-      );
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('MemberStatus', value),
+  );
 
   String toDb() => wire;
 }
@@ -73,9 +73,9 @@ enum MemberGender {
   final String wire;
 
   static MemberGender fromDb(String value) => MemberGender.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('MemberGender', value),
-      );
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('MemberGender', value),
+  );
 
   String toDb() => wire;
 }
@@ -92,9 +92,9 @@ enum PlanType {
   final String wire;
 
   static PlanType fromDb(String value) => PlanType.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('PlanType', value),
-      );
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('PlanType', value),
+  );
 
   String toDb() => wire;
 }
@@ -167,11 +167,10 @@ enum PaymentMethod {
 
   final String wire;
 
-  static PaymentMethod fromDb(String value) =>
-      PaymentMethod.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('PaymentMethod', value),
-      );
+  static PaymentMethod fromDb(String value) => PaymentMethod.values.firstWhere(
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('PaymentMethod', value),
+  );
 
   String toDb() => wire;
 }
@@ -229,9 +228,9 @@ enum PaymentKind {
   final String wire;
 
   static PaymentKind fromDb(String value) => PaymentKind.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('PaymentKind', value),
-      );
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('PaymentKind', value),
+  );
 
   String toDb() => wire;
 }
@@ -251,11 +250,10 @@ enum InvoiceStatus {
 
   final String wire;
 
-  static InvoiceStatus fromDb(String value) =>
-      InvoiceStatus.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('InvoiceStatus', value),
-      );
+  static InvoiceStatus fromDb(String value) => InvoiceStatus.values.firstWhere(
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('InvoiceStatus', value),
+  );
 
   String toDb() => wire;
 }
@@ -276,9 +274,9 @@ enum StaffRole {
   final String wire;
 
   static StaffRole fromDb(String value) => StaffRole.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('StaffRole', value),
-      );
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('StaffRole', value),
+  );
 
   String toDb() => wire;
 }
@@ -299,9 +297,9 @@ enum VisitorKind {
   final String wire;
 
   static VisitorKind fromDb(String value) => VisitorKind.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('VisitorKind', value),
-      );
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('VisitorKind', value),
+  );
 
   String toDb() => wire;
 }
@@ -326,9 +324,9 @@ enum VisitorStatus {
   final String wire;
 
   static VisitorStatus fromDb(String value) => VisitorStatus.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('VisitorStatus', value),
-      );
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('VisitorStatus', value),
+  );
 
   String toDb() => wire;
 }
@@ -350,9 +348,9 @@ enum BranchStatus {
   final String wire;
 
   static BranchStatus fromDb(String value) => BranchStatus.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('BranchStatus', value),
-      );
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('BranchStatus', value),
+  );
 
   String toDb() => wire;
 }
@@ -659,6 +657,34 @@ enum AnnouncementStatus {
       AnnouncementStatus.values.firstWhere(
         (e) => e.wire == value,
         orElse: () => throw UnknownEnumValue('AnnouncementStatus', value),
+      );
+
+  String toDb() => wire;
+}
+
+/// Mirrors `public.card_stock_status`.
+///
+/// Only the three states a printed card can be *put into*. "Assigned" is never
+/// stored: whether a card is in somebody's hand is derived from the live
+/// `member_cards` / `staff_cards` row for its chip, so taking a card back
+/// frees the stock with no second write to forget. The list's "Assigned"
+/// badge is `CardStockEffectiveStatus`, which is not this enum.
+enum CardStockStatus {
+  @JsonValue('free')
+  free('free'),
+  @JsonValue('lost')
+  lost('lost'),
+  @JsonValue('retired')
+  retired('retired');
+
+  const CardStockStatus(this.wire);
+
+  final String wire;
+
+  static CardStockStatus fromDb(String value) =>
+      CardStockStatus.values.firstWhere(
+        (e) => e.wire == value,
+        orElse: () => throw UnknownEnumValue('CardStockStatus', value),
       );
 
   String toDb() => wire;
