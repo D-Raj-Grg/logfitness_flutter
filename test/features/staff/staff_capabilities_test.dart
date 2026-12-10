@@ -108,9 +108,10 @@ void main() {
       expect(frontDesk, isNot(contains(StaffCapability.refundPayment)));
     });
 
-    test('trainer: own classes only, and nothing off the front desk row', () {
+    test('trainer: the visitor log and the attendance log, no till', () {
       expect(capabilitiesFor(StaffRole.trainer), <StaffCapability>{
-        StaffCapability.manageOwnClasses,
+        StaffCapability.walkInSignup,
+        StaffCapability.viewCheckIns,
       });
     });
 

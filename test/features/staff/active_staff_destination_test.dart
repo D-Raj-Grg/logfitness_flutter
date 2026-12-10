@@ -39,7 +39,7 @@ void main() {
       expect(container.read(activeStaffDestinationProvider), 'members');
 
       container.read(_role.notifier).set(StaffRole.trainer);
-      expect(container.read(activeStaffDestinationProvider), 'classes');
+      expect(container.read(activeStaffDestinationProvider), 'visitors');
     });
 
     test('is empty when there is no staff role', () {
@@ -67,7 +67,7 @@ void main() {
       active.select('collection'); // the cash drawer: not a trainer's
       active.select('no-such-destination');
 
-      expect(container.read(activeStaffDestinationProvider), 'classes');
+      expect(container.read(activeStaffDestinationProvider), 'visitors');
     });
 
     test('starts over when the role changes', () {

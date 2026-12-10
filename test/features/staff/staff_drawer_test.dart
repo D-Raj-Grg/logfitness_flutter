@@ -38,11 +38,14 @@ final _pending = NotifierProvider<_Pending, int?>(_Pending.new);
 /// watches a provider.
 int? _pendingBadge(WidgetRef ref) => ref.watch(_pending);
 
+Widget _blank() => const SizedBox.shrink();
+
 const StaffDestination _members = StaffDestination(
   id: 'members',
   label: 'Members',
   icon: Icons.people_outline,
   selectedIcon: Icons.people,
+  builder: _blank,
 );
 
 const StaffDestination _requests = StaffDestination(
@@ -50,6 +53,7 @@ const StaffDestination _requests = StaffDestination(
   label: 'Requests',
   icon: Icons.inbox_outlined,
   selectedIcon: Icons.inbox,
+  builder: _blank,
   group: StaffDestinationGroup.insight,
   badge: _pendingBadge,
 );
@@ -59,6 +63,7 @@ const StaffDestination _settings = StaffDestination(
   label: 'Settings',
   icon: Icons.settings_outlined,
   selectedIcon: Icons.settings,
+  builder: _blank,
   group: StaffDestinationGroup.account,
 );
 
@@ -369,6 +374,7 @@ void main() {
           label: 'Screen $i',
           icon: Icons.circle_outlined,
           selectedIcon: Icons.circle,
+          builder: _blank,
         ),
       _settings,
     ];
@@ -433,6 +439,7 @@ void main() {
             label: 'Membership renewals awaiting approval',
             icon: Icons.circle_outlined,
             selectedIcon: Icons.circle,
+            builder: _blank,
           ),
           _requests,
           _settings,

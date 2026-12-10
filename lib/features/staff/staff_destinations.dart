@@ -22,6 +22,7 @@ import 'package:logfitness_flutter/features/requests/requests_controller.dart';
 import 'package:logfitness_flutter/features/requests/requests_screen.dart';
 import 'package:logfitness_flutter/features/staff/staff_badge_refresh.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
+import 'package:logfitness_flutter/features/staff/staff_no_screens_screen.dart';
 import 'package:logfitness_flutter/features/staff_admin/staff_list_screen.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_log_screen.dart';
 
@@ -45,7 +46,7 @@ class StaffDestination {
     required this.selectedIcon,
     this.requires,
     this.requiresAny,
-    this.builder,
+    required this.builder,
     this.badge,
     this.group = StaffDestinationGroup.daily,
   });
@@ -73,11 +74,9 @@ class StaffDestination {
   /// `messages_screen.dart`.
   final Set<StaffCapability>? requiresAny;
 
-  /// The screen behind this destination. `null` until the sub-project that
-  /// owns it lands (TASKS.md, "Staff parity programme"), at which point the
-  /// shell renders [StaffPlaceholderScreen] instead — so adding a
-  /// destination stays a single entry here whether or not its screen exists.
-  final Widget Function()? builder;
+  /// The screen behind this destination. Required: a destination is not listed
+  /// until its screen exists.
+  final Widget Function() builder;
 
   /// A count to show on this destination's icon -- pending requests, say --
   /// in the side menu and, for a destination on it, the bottom bar. `null`
@@ -147,16 +146,6 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     selectedIcon: Icons.payments,
     requires: StaffCapability.viewTodaysCollection,
     builder: _collectionScreen,
-  ),
-  // Trainers have no other destination — PLANNING.md §4 gives them classes
-  // and nothing else — so this entry is what keeps their shell from being
-  // empty. It is not in the brief's initial list; it is in §4.
-  StaffDestination(
-    id: 'classes',
-    label: 'Classes',
-    icon: Icons.event_outlined,
-    selectedIcon: Icons.event,
-    requires: StaffCapability.manageOwnClasses,
   ),
   // Arrears is the only report built, and it is the one a counter acts on
   // rather than reads, so it is what Reports opens on. Phase 6's ranged
@@ -348,16 +337,39 @@ final staffDestinationsProvider = Provider<List<StaffDestination>>(
   (ref) => staffDestinations,
 );
 
-/// The destinations [capabilities] is offered, in declaration order.
+/// Stands first when a role is offered nothing but the ungated destinations
+/// (Settings): the account works, there is just no screen for it here.
+const StaffDestination noScreensDestination = StaffDestination(
+  id: 'no-screens',
+  label: 'Welcome',
+  icon: Icons.waving_hand_outlined,
+  selectedIcon: Icons.waving_hand,
+  builder: _noScreensScreen,
+);
+
+Widget _noScreensScreen() => const StaffNoScreensScreen();
+
+/// The destinations [capabilities] is offered, in declaration order, led by
+/// [noScreensDestination] when none of the gated ones is among them.
 ///
 /// [from] is the list to filter -- [staffDestinations] unless a caller read it
 /// from [staffDestinationsProvider].
 List<StaffDestination> destinationsFor(
   Set<StaffCapability> capabilities, {
   List<StaffDestination> from = staffDestinations,
-}) => from
-    .where((destination) => destination.isVisibleTo(capabilities))
-    .toList(growable: false);
+}) {
+  final List<StaffDestination> offered = from
+      .where((destination) => destination.isVisibleTo(capabilities))
+      .toList(growable: false);
+  final bool nothingGated =
+      from.any(_isGated) && !offered.any(_isGated);
+  return nothingGated
+      ? <StaffDestination>[noScreensDestination, ...offered]
+      : offered;
+}
+
+bool _isGated(StaffDestination destination) =>
+    destination.requires != null || destination.requiresAny != null;
 
 /// The destinations that get a slot in the bottom bar: the first
 /// [maxPrimaryDestinations] of [visible], in declaration order.

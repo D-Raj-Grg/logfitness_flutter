@@ -90,11 +90,6 @@ enum StaffCapability {
   /// standing there when a member asks for a card, or hands one back.
   manageCards,
 
-  // --- trainer (PLANNING.md §4, `trainer` row) ----------------------------
-  /// Own classes and sessions, and attendance for them. Trainer-only by §4;
-  /// managers and owners administer the timetable on the web console.
-  manageOwnClasses,
-
   // --- manager (PLANNING.md §4, `manager` row) ----------------------------
   /// Editing a member record, archiving, restoring.
   manageMembers,
@@ -450,9 +445,15 @@ const Map<StaffRole, Set<StaffCapability>>
 _capabilitiesByRole = <StaffRole, Set<StaffCapability>>{
   StaffRole.frontDesk: _frontDesk,
 
-  // "Own classes and sessions, attendance for them." Deliberately disjoint
-  // from the front desk set: a trainer is not a cashier.
-  StaffRole.trainer: <StaffCapability>{StaffCapability.manageOwnClasses},
+  // A trainer is not a cashier. Classes are not built in this app, so what is
+  // left is what the console and the database already give the built-in
+  // Trainer role: the visitor log (`visitors.view`; every staff role may
+  // insert and update `visitors` at their branches) and the attendance log
+  // (`checkin.view`; every staff role may read `attendance`).
+  StaffRole.trainer: <StaffCapability>{
+    StaffCapability.walkInSignup,
+    StaffCapability.viewCheckIns,
+  },
 
   StaffRole.manager: _manager,
 
@@ -529,10 +530,6 @@ _permissionsByCapability = <StaffCapability, Set<PermissionKey>>{
   StaffCapability.lookUpMember: <PermissionKey>{PermissionKey.membersView},
   // `markMemberLeft` / `reactivateMember`.
   StaffCapability.recordDeparture: <PermissionKey>{PermissionKey.membersEdit},
-  // The trainer's own sessions (`/trainer-sessions`).
-  StaffCapability.manageOwnClasses: <PermissionKey>{
-    PermissionKey.trainerSessionsView,
-  },
   // Archive / restore (`archiveMember`, `restoreMember`).
   StaffCapability.manageMembers: <PermissionKey>{PermissionKey.membersEdit},
   StaffCapability.freezeMembership: <PermissionKey>{

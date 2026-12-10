@@ -19,8 +19,8 @@
 // an item closing the sidebar and opening that screen. The bar stays for the
 // four counter screens, so the daily work is still one tap at thumb reach;
 // everything else, and those four too, is in the menu. It degrades correctly
-// by role without any per-role layout: a trainer sees two destinations, a
-// manager sees seven.
+// by role without any per-role layout: a trainer sees three destinations, a
+// manager sees them nearly all.
 //
 // When the screen on display is not one of the bar's four (Settings, say, or
 // Check-in), the bar is not drawn. `NavigationBar` has no "nothing selected"
@@ -62,7 +62,6 @@ import 'package:logfitness_flutter/features/staff/staff_destinations.dart';
 import 'package:logfitness_flutter/features/staff/staff_permissions.dart';
 import 'package:logfitness_flutter/features/staff/staff_drawer.dart';
 import 'package:logfitness_flutter/features/staff/staff_identity.dart';
-import 'package:logfitness_flutter/features/staff/staff_placeholder_screen.dart';
 
 const Key staffNavigationBarKey = Key('staff-navigation-bar');
 const Key staffAddButtonKey = Key('staff-add-button');
@@ -232,9 +231,7 @@ class StaffShell extends ConsumerWidget {
                   // the intent at the call site.
                   HeroMode(
                     enabled: i == index,
-                    child:
-                        destination.builder?.call() ??
-                        StaffPlaceholderScreen(destination: destination),
+                    child: destination.builder(),
                   ),
               ],
             ),

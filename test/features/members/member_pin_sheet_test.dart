@@ -369,7 +369,7 @@ void main() {
     await _pump(
       tester,
       pins: _FakePinRepository(),
-      capabilities: const <StaffCapability>{StaffCapability.manageOwnClasses},
+      capabilities: const <StaffCapability>{StaffCapability.viewCheckIns},
     );
 
     expect(find.byKey(const ValueKey<String>('member-pin-tile')), findsNothing);

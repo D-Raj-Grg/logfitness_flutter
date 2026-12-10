@@ -139,7 +139,7 @@ final _count = NotifierProvider<_Count, int?>(_Count.new);
 int? _countBadge(WidgetRef ref) => ref.watch(_count);
 
 /// A destination for the badge tests. No `requires`, so every role is offered
-/// it; no `builder`, so it renders the placeholder screen.
+/// it, over an empty screen.
 StaffDestination _destination(
   String id, {
   int? Function(WidgetRef ref)? badge,
@@ -149,9 +149,12 @@ StaffDestination _destination(
   label: id,
   icon: Icons.circle_outlined,
   selectedIcon: Icons.circle,
+  builder: _blank,
   group: group,
   badge: badge,
 );
+
+Widget _blank() => const SizedBox.shrink();
 
 /// Six destinations, so the bar is the first four and `requests` and
 /// `settings` are menu-only. [badged] names the ones that carry [_countBadge].
@@ -339,12 +342,16 @@ void main() {
     });
   });
 
-  testWidgets('trainer is offered classes only -- not the cash drawer', (
+  testWidgets('trainer is offered visitors and check-in, not the till', (
     tester,
   ) async {
     await _pumpShell(tester, StaffRole.trainer);
 
-    expect(await _offeredDestinations(tester), <String>{'classes', 'settings'});
+    expect(await _offeredDestinations(tester), <String>{
+      'visitors',
+      'check-in',
+      'settings',
+    });
     // Nothing from the other roles' sections either: no Reports and messages
     // heading for a trainer, who has neither.
     final menu = find.byKey(staffDrawerKey);
@@ -434,7 +441,7 @@ void main() {
           'collection',
           'reports',
         },
-        StaffRole.trainer: <String>{'classes', 'settings'},
+        StaffRole.trainer: <String>{'visitors', 'check-in', 'settings'},
       };
 
       for (final role in StaffRole.values) {
@@ -445,10 +452,13 @@ void main() {
           expectedBar[role],
           reason: '${role.wire} has the wrong bar',
         );
-        // Check-in never takes a slot: it was moved out of the bar because the
-        // counter's phone is not the door, and it must not become the landing
-        // screen either. It was `alwaysOverflow`; now it is only declared late.
-        expect(find.byKey(staffDestinationKey('check-in')), findsNothing);
+        // Check-in takes no slot from the desk and up: the counter's phone is
+        // not the door. A trainer has so few screens that it fits, and it is
+        // still not their landing screen.
+        expect(
+          find.byKey(staffDestinationKey('check-in')),
+          role == StaffRole.trainer ? findsOneWidget : findsNothing,
+        );
         // Nor does Cards, which is menu-only for the same reason: it is
         // declared after the first four every role is offered.
         expect(find.byKey(staffDestinationKey('cards')), findsNothing);
@@ -490,10 +500,10 @@ void main() {
       await _pumpShell(tester, role);
 
       // Members for everyone who has it; a trainer has no member access at
-      // all, so their first destination is Classes. What matters for both is
+      // all, so their first destination is Visitors. What matters for both is
       // that the shell never opens on check-in -- that is what put an owner
       // in front of a keypad they never asked for.
-      final expected = role == StaffRole.trainer ? 'Classes' : 'Members';
+      final expected = role == StaffRole.trainer ? 'Visitors' : 'Members';
       expect(
         find.widgetWithText(AppBar, expected),
         findsOneWidget,
@@ -807,10 +817,10 @@ void main() {
     expect(find.widgetWithText(AppBar, 'Collection'), findsOneWidget);
   });
 
-  testWidgets('a trainer starts on classes', (tester) async {
+  testWidgets('a trainer starts on visitors', (tester) async {
     await _pumpShell(tester, StaffRole.trainer);
 
-    expect(_activeDestination(tester), 'classes');
+    expect(_activeDestination(tester), 'visitors');
   });
 
   testWidgets('a bar tap still switches screen', (tester) async {
@@ -1197,7 +1207,7 @@ void main() {
   test('every staff role reaches at least one destination', () {
     // The shell's own invariant, rather than any one role's: a role whose
     // capabilities match no destination renders an empty bar, which is how
-    // the trainer row would have shipped before Classes was declared.
+    // the trainer row once would have shipped.
     for (final role in StaffRole.values) {
       expect(
         destinationsFor(capabilitiesFor(role)),
@@ -1205,6 +1215,13 @@ void main() {
         reason: '${role.wire} would get an empty navigation bar',
       );
     }
+  });
+
+  test('a role with no screens gets the friendly one, and Settings', () {
+    expect(
+      destinationsFor(const <StaffCapability>{}).map((d) => d.id),
+      <String>['no-screens', 'settings'],
+    );
   });
 
   // 320 px is the narrowest phone the app is meant to fit. The height is not
