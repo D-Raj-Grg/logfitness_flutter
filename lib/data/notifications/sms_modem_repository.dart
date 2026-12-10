@@ -325,6 +325,15 @@ class SmsModemRepository {
             DeviceCommandStatus.queued.name,
             DeviceCommandStatus.picked.name,
           ])
+          // The server expires lazily, so an offline device keeps old rows.
+          // An hour is far past that, and forgiving of a wrong phone clock.
+          .gte(
+            'created_at',
+            DateTime.now()
+                .toUtc()
+                .subtract(const Duration(hours: 1))
+                .toIso8601String(),
+          )
           .order('created_at', ascending: false)
           .limit(1)
           .maybeSingle();

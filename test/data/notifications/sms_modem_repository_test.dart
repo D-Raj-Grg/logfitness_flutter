@@ -180,6 +180,7 @@ void main() {
     expect(url.queryParameters['status'], contains('picked'));
     expect(url.queryParameters['order'], startsWith('created_at.desc'));
     expect(url.queryParameters['limit'], '1');
+    expect(url.queryParameters['created_at'], startsWith('gte.'));
   });
 
   test('a refusal keeps the database\'s sentence', () async {

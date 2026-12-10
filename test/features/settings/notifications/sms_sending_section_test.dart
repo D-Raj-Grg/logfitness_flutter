@@ -39,10 +39,12 @@ class _FakeModems implements SmsModemRepository {
   DeviceCommand? pending;
   Completer<void>? pendingGate;
   bool loseReply = false;
+  bool failPendingRead = false;
 
   @override
   Future<DeviceCommand?> readPendingTestSms(String deviceId) async {
     await pendingGate?.future;
+    if (failPendingRead) throw Exception('offline');
     return pending;
   }
 
@@ -485,6 +487,26 @@ void main() {
 
     expect(find.text('Test SMS · Waiting for the device'), findsOneWidget);
     expect(await _canSendTest(tester), isFalse);
+  });
+
+  testWidgets('no test SMS while it cannot be told one is waiting', (
+    WidgetTester tester,
+  ) async {
+    final _FakeModems modems = await _pump(
+      tester,
+      fake: _FakeModems()..failPendingRead = true,
+    );
+    await tester.tap(_key('sms-actions-d-1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Send test SMS'));
+    await tester.pumpAndSettle();
+    await tester.enterText(_key('sms-test-to'), '9812345678');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Send test'));
+    await tester.pumpAndSettle();
+
+    expect(modems.queued, isEmpty);
+    expect(find.textContaining('nothing was sent'), findsOneWidget);
   });
 
   testWidgets('a waiting test SMS leaves the other actions on', (

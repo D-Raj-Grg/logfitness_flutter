@@ -104,6 +104,32 @@ class _SmsModemCardState extends ConsumerState<SmsModemCard> {
       _busy = true;
       _command = null;
     });
+    if (kind == DeviceCommandKind.testSms) {
+      // One may be waiting that this screen does not know of: a lost reply, or
+      // a failed read on open. Not knowing, nothing is sent.
+      DeviceCommand? waiting;
+      try {
+        waiting = await ref
+            .read(smsModemRepositoryProvider)
+            .readPendingTestSms(widget.device.id);
+      } catch (_) {
+        smsToast(
+          messenger,
+          'Could not check for a waiting test SMS, so nothing was sent.',
+        );
+        if (mounted) setState(() => _busy = false);
+        return;
+      }
+      if (waiting != null) {
+        smsToast(
+          messenger,
+          'A test SMS is still waiting, so another was not sent.',
+        );
+        if (mounted) _follow(waiting);
+        return;
+      }
+      if (!mounted) return;
+    }
     final DeviceCommand queued;
     try {
       queued = await ref
