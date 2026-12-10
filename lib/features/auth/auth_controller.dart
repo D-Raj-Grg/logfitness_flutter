@@ -171,17 +171,19 @@ class AuthController extends _$AuthController {
   Future<void> signIn({required String email, required String password}) async {
     ref.read(signInNoticeProvider.notifier).clear();
     state = const AsyncValue.loading();
-    state = await AsyncValue.guard(() async {
+    final result = await AsyncValue.guard<LinkOutcome?>(() async {
       await ref
           .read(authRepositoryProvider)
           .signIn(email: email, password: password);
       return null;
     });
+    // A different person signing in replaces the whole provider scope
+    // (`account_scope.dart`), this controller with it.
+    if (ref.mounted) state = result;
   }
 
-  /// Signs out and clears every provider that cached data scoped to the
-  /// signed-out session, so nothing from the previous account survives into
-  /// the next sign-in.
+  /// Signs out and re-resolves who is signed in. What the account's screens
+  /// cached is dropped by `AccountScope` when a different person signs in.
   Future<void> signOut() async {
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(() async {

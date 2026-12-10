@@ -23,8 +23,11 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:logfitness_flutter/data/branches/branches_repository.dart';
+import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
 import 'package:logfitness_flutter/features/phone/phone_unread_controller.dart';
 import 'package:logfitness_flutter/features/requests/requests_controller.dart';
+import 'package:logfitness_flutter/features/staff/staff_identity.dart';
 import 'package:logfitness_flutter/features/staff/staff_permissions.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_list_controller.dart';
 
@@ -41,6 +44,25 @@ void refreshStaffBadges(WidgetRef ref) {
   ref.invalidate(newAppBookingsCountProvider);
   // Reads nothing for a role without Phone: nobody is watching the count.
   ref.invalidate(phoneUnreadProvider);
+  _rereadFailedChrome(ref);
+}
+
+/// The shell reads these once and shows nothing when they fail -- branch names
+/// (and an owner's branch list), the signed-in person's name, the check-out
+/// switch. Riverpod only retries them briefly, so a failed one is asked again
+/// here. One that loaded, or that nothing has asked for, is left alone.
+void _rereadFailedChrome(WidgetRef ref) {
+  if (ref.exists(branchesProvider) && ref.read(branchesProvider).hasError) {
+    ref.invalidate(branchesProvider);
+  }
+  if (ref.exists(staffDisplayProvider) &&
+      ref.read(staffDisplayProvider).hasError) {
+    ref.invalidate(staffDisplayProvider);
+  }
+  if (ref.exists(trackCheckOutProvider) &&
+      ref.read(trackCheckOutProvider).hasError) {
+    ref.invalidate(trackCheckOutProvider);
+  }
 }
 
 /// The Visitors destination's badge: app bookings nobody has acted on yet.

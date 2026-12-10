@@ -71,6 +71,13 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                 ),
               ),
               const SizedBox(height: Brand.spaceLg),
+              // A lost connection is retried only briefly on its own
+              // (`retry_policy.dart`); this asks again without signing out.
+              OutlinedButton(
+                onPressed: () => ref.invalidate(principalProvider),
+                child: const Text('Try again'),
+              ),
+              const SizedBox(height: Brand.spaceSm),
               FilledButton(
                 onPressed: () =>
                     ref.read(authControllerProvider.notifier).signOut(),

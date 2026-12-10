@@ -105,6 +105,14 @@ class AsyncValueView<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A failed read Riverpod is retrying on its own is "loading" with an
+    // error: say the failure now, not after the last attempt.
+    if (value.retrying && value.hasError) {
+      return FailureView(
+        failure: mapError(value.error!, value.stackTrace),
+        onRetry: onRetry,
+      );
+    }
     return value.when(
       skipLoadingOnRefresh: false,
       loading: () => const LoadingView(),
