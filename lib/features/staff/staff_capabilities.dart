@@ -383,7 +383,7 @@ enum StaffCapability {
   /// the console), and every staff role can read the rows anyway.
   viewBranchList,
 
-  /// Who came: the attendance log for a day or a run of days --
+  /// Check-in's History tab: the attendance log for a day or a run of days --
   /// `checkin.view` (the console's `/check-in/history`). Front desk and up,
   /// the same people as [checkIn], which gated it before.
   viewCheckIns,

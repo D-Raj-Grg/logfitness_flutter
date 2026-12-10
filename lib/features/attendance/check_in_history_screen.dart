@@ -1,4 +1,4 @@
-// Who came: the attendance log for a day, or a run of days.
+// Check-in's History tab: the attendance log for a day, or a run of days.
 //
 // The console's `/check-in/history`. The check-in screen answers "who is at
 // the door"; this answers the shift-handover question after it -- who came,
@@ -68,14 +68,15 @@ enum _QuickRange {
   };
 }
 
-class WhoCameScreen extends ConsumerStatefulWidget {
-  const WhoCameScreen({super.key});
+class CheckInHistoryScreen extends ConsumerStatefulWidget {
+  const CheckInHistoryScreen({super.key});
 
   @override
-  ConsumerState<WhoCameScreen> createState() => _WhoCameScreenState();
+  ConsumerState<CheckInHistoryScreen> createState() =>
+      _CheckInHistoryScreenState();
 }
 
-class _WhoCameScreenState extends ConsumerState<WhoCameScreen> {
+class _CheckInHistoryScreenState extends ConsumerState<CheckInHistoryScreen> {
   /// Opens on today, the org's. Unlike the drawer this cannot be left to the
   /// database to resolve: the log is a plain table read and needs a day.
   late DayWindow _window = DayWindow.day(todayInOrgTimezone());
@@ -125,7 +126,7 @@ class _WhoCameScreenState extends ConsumerState<WhoCameScreen> {
       body: Column(
         children: <Widget>[
           DayRangeBar(
-            keyPrefix: 'who-came',
+            keyPrefix: 'check-in-history',
             title: _window.title,
             from: _window.on,
             to: _window.end,
@@ -212,7 +213,7 @@ class _Counts extends StatelessWidget {
             child: _CountTile(
               label: 'Check-ins',
               value: '${state.total}',
-              valueKey: const ValueKey<String>('who-came-checkins'),
+              valueKey: const ValueKey<String>('check-in-history-checkins'),
             ),
           ),
           const SizedBox(width: Brand.spaceSm),
@@ -222,7 +223,7 @@ class _Counts extends StatelessWidget {
                   ? 'Different members so far'
                   : 'Different members',
               value: '$people',
-              valueKey: const ValueKey<String>('who-came-people'),
+              valueKey: const ValueKey<String>('check-in-history-people'),
             ),
           ),
         ],

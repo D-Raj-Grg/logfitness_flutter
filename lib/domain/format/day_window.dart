@@ -1,7 +1,7 @@
 // A window of calendar days -- `on .. to`, both ends inclusive -- and what the
 // From / To pickers do to it.
 //
-// Two screens ask the same question of their date controls ("Who came" and the
+// Two screens ask the same question of their date controls (Check-in's History and the
 // drawer's collection sheet), so the rules live once, here, as a plain value:
 // no widget, no clock. Every method that needs "today" is handed it, because
 // today is the *org's* (`todayInOrgTimezone()`, the Dart side of the console's

@@ -1,4 +1,4 @@
-// The attendance log's read side, shared by "Who came" and a member's
+// The attendance log's read side, shared by Check-in's History and a member's
 // Attendance tab.
 //
 // Both are the same question -- "which check-ins match this filter, newest

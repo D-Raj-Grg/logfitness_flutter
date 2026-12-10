@@ -1043,14 +1043,16 @@ Work is on branch `feat/v2`.
       the saved wording; a wording box with unsaved changes is named in the
       sheet. The 2.0 brief put the button on the rule rows; that was
       reversed in fix round 1 (console parity).
-- [x] **Task 2.3 — Collection date range, "Who came", last visit, attendance paging.**
+- [x] **Top bar "+" and one Check-in destination** (owner, 2026-12-10): the floating Register and
+      Log walk-in buttons became a "+" in the top bar; "Who came" became Check-in's History tab.
+- [x] **Task 2.3 — Collection date range, check-in history, last visit, attendance paging.**
       `PaymentsRepository.dailyCollection({on, to, branchIds})` sends `p_on` / `p_to` as wire
       dates and omits whichever is null (`dailyCollectionParams`). The Collection sheet has From
       / To pickers and Today / Last 7 days / Last 30 days chips (`DayRangeBar`,
       `CollectionRange`); the chips are measured against the org's today
       (`todayInOrgTimezone()`), "Today" stays the open default so the database decides the day,
       and the provider is auto-disposed so a returned-to "Today" is re-read, not replayed. New
-      **Who came** destination (side menu, "Reports and messages", offered with Check-in): the
+      check-in history (now the History tab of Check-in; it was a destination of its own): the
       console's `/check-in/history` -- day or range, true total, keyset-paged on
       `attendance_detail` (`listAttendance` + `AttendanceCursor`, shared `attendanceLogProvider`).
       Its Out time, like the Attendance tab's, shows only when `track_check_out` is on (Task 2.2);
@@ -1122,7 +1124,8 @@ gate was `build_runner` + `flutter analyze` (clean).
 
 - [ ] No 2.0 screen has been run on a device or emulator (widget tests only).
 - [ ] Check in / check out and "In the gym now" against real data; a stale cross-branch row.
-- [ ] "Who came" paging with more than 50 check-ins.
+- [ ] Check-in History paging with more than 50 check-ins.
+- [ ] Top bar "+" (Register member / Log walk-in) and the Check-in Today / History tabs on a real phone, including 320 pt.
 - [ ] Door cards: link, assign, lost/retired, staff cards, with a real reader.
 - [ ] App invites (single and bulk), member PINs, renewal and PIN-reset requests; queued
       PIN texts showing as Waiting with the PIN masked.
@@ -1156,7 +1159,7 @@ From the task reviews and reports; not all re-checked against the final tree.
 - [ ] Freeze: a null `freezeAvailable` reads "Used".
 - [ ] Visitors: the 45 s poll keeps running while the tab is hidden; `reloadQuietly` can race a manual refresh; hints delay first paint.
 - [ ] Check-out: setting and roster are not re-read after a change made elsewhere; "They were already checked out." is practically unreachable; the roster strictly decodes fields it never shows.
-- [ ] Who came: no link from Check-in; tiles vanish on an empty day; duplicated snackbar listener; `loadMore` during refresh unchecked.
+- [ ] Check-in History: tiles vanish on an empty day; duplicated snackbar listener; `loadMore` during refresh unchecked.
 - [ ] Delivery log: no "Via" filter; the Via line can ellipsize early; no SIM reader name on the member's Messages tab; `getSmsSendingStatus` untested.
 - [ ] Cards: invalid-UID wording differs from the console; no summary tiles; no card number on member rows; unknown-tap list includes chips already in use; a late page can land after a write.
 - [ ] Staff: a failed roles read leaves an empty picker with no reason; unknown `staff.status` fails the list; the invite lists every branch to a manager; detail screen needs splitting.

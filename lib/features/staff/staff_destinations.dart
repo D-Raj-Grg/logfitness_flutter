@@ -8,8 +8,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:logfitness_flutter/features/attendance/check_in_screen.dart';
-import 'package:logfitness_flutter/features/attendance/who_came_screen.dart';
+import 'package:logfitness_flutter/features/attendance/check_in_destination.dart';
 import 'package:logfitness_flutter/features/cards/cards_screen.dart';
 import 'package:logfitness_flutter/features/members/member_list_screen.dart';
 import 'package:logfitness_flutter/features/notifications/messages_screen.dart';
@@ -221,26 +220,15 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     label: 'Check-in',
     icon: Icons.qr_code_scanner_outlined,
     selectedIcon: Icons.qr_code_scanner,
-    requires: StaffCapability.checkIn,
+    // Two tabs, each with its own gate: the console (`checkIn`) and the
+    // history (`checkin.view`, as the console's `/check-in/history`). Either
+    // one is enough to be offered the destination -- see
+    // `check_in_destination.dart`.
+    requiresAny: <StaffCapability>{
+      StaffCapability.checkIn,
+      StaffCapability.viewCheckIns,
+    },
     builder: _checkInScreen,
-  ),
-  // Who came is the log the check-in console does not keep: every check-in for
-  // a day or a run of days, with the true count. It reads, and it is declared
-  // after the first four destinations every role is offered, so like Check-in
-  // it is reached from the side menu and never takes a bar slot. The console's
-  // `/check-in/history` takes any staff role; this app offers it with
-  // Check-in, because it is the same desk's follow-up to it and a trainer's
-  // shell is classes only (`staff_shell_test.dart` pins that).
-  StaffDestination(
-    id: 'who-came',
-    label: 'Who came',
-    icon: Icons.fact_check_outlined,
-    selectedIcon: Icons.fact_check,
-    group: StaffDestinationGroup.insight,
-    // `checkin.view`, as the console's `/check-in/history`; same people as
-    // Check-in otherwise.
-    requires: StaffCapability.viewCheckIns,
-    builder: _whoCameScreen,
   ),
   // Side menu only, by the same ordering: the desk reaches for a card when a
   // member asks for one or hands one back, which is a thing it does from a
@@ -307,13 +295,9 @@ Widget _membersScreen() => const MemberListScreen();
 /// [staffDestinations] can stay `const`.
 Widget _settingsScreen() => const SettingsScreen();
 
-/// The counter's check-in console. A top-level function rather than a closure
-/// so [staffDestinations] can stay `const`.
-Widget _checkInScreen() => const CheckInScreen();
-
-/// The attendance log for a day or a run of days. A top-level function rather
+/// The check-in console and the attendance log. A top-level function rather
 /// than a closure so [staffDestinations] can stay `const`.
-Widget _whoCameScreen() => const WhoCameScreen();
+Widget _checkInScreen() => const CheckInDestination();
 
 /// Printed card stock and who holds a card. A top-level function rather than
 /// a closure so [staffDestinations] can stay `const`.

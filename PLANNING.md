@@ -116,7 +116,7 @@ table is `staff_capabilities.dart`.
 
 | Base role | Surface | Capabilities |
 | --- | --- | --- |
-| `front_desk` | Staff shell | Check-in (scan and manual), who came, payments, renewals, walk-ins, member records (add, edit, mark left, door card, PIN, app invite), member requests, printed cards, one-off messages and announcements. Scoped to assigned branches. |
+| `front_desk` | Staff shell | Check-in (scan and manual) and its history, payments, renewals, walk-ins, member records (add, edit, mark left, door card, PIN, app invite), member requests, printed cards, one-off messages and announcements. Scoped to assigned branches. |
 | `trainer` | Staff shell | A Classes destination that is still a "Not built yet." placeholder, and Settings. |
 | `manager` | Staff shell | Everything front desk can do, plus freezes, cancellations, date and price adjustments, refunds and reversals, archiving, arrears, plans, gym schedule, the delivery log, bulk app invites, the gym phone, and staff administration for front desk and trainers at their own branches. |
 | `owner` | Staff shell | Manager capability across every branch, plus Users & Roles, gym profile, fees, preferences, SMS opt-outs, deleting visitors, and notification configuration (gateway, reminder rules, templates, Send now). The RLS policies on `notification_providers`, `notification_rules` and `notification_templates` say so independently of any gate in `staff_capabilities.dart`. Creating branches stays on the web console. |
@@ -350,8 +350,8 @@ reordering or renaming is not.
 `(p_on date default null, p_branch_ids uuid[] default null, p_to date default null)`
 (`20261103100000_daily_collection_date_range.sql`): the window is `p_on .. coalesce(p_to, p_on)`,
 both ends inclusive and both the org's own days, and omitting both is the org's today. The app
-sends `p_to` only for a real range and never defaults `p_on` from the phone's clock. The "Who came"
-log and a member's Attendance tab read `attendance_detail` directly, paged by keyset on
+sends `p_to` only for a real range and never defaults `p_on` from the phone's clock. The Check-in
+History log and a member's Attendance tab read `attendance_detail` directly, paged by keyset on
 `(checked_in_at desc, id desc)`; `member_overview.last_visit_on` is the newest visit's day.
 
 `current_staff()` is read instead of the `staff` table, because a fresh session may carry no

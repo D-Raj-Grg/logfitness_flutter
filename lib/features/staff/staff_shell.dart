@@ -122,8 +122,9 @@ class StaffShell extends ConsumerWidget {
       );
     }
 
+    final capabilities = ref.watch(staffCapabilitiesProvider);
     final visible = destinationsFor(
-      ref.watch(staffCapabilitiesProvider),
+      capabilities,
       from: ref.watch(staffDestinationsProvider),
     );
     // An id that is not in the list -- the role changed underneath it -- is
@@ -144,11 +145,16 @@ class StaffShell extends ConsumerWidget {
     final bool showBar = primary.length >= 2 && primary.contains(selected);
 
     // The app bar's buttons: only what this role is offered, and not the
-    // screen already on display.
+    // screen already on display. The Check-in one is a shortcut to checking
+    // someone in, so a role that may only read the history does not get it.
     final actions = <StaffDestination>[
       for (final String id in _appBarActionIds)
         for (final StaffDestination d in visible)
-          if (d.id == id && d != selected) d,
+          if (d.id == id &&
+              d != selected &&
+              (id != 'check-in' ||
+                  capabilities.contains(StaffCapability.checkIn)))
+            d,
     ];
 
     // A count on a destination the bar is not showing is invisible unless the

@@ -895,7 +895,7 @@ class _PaymentsTab extends ConsumerWidget {
 
 /// One member's visit history, a page at a time, with the true total.
 ///
-/// Reads the same paged log as "Who came" (`attendance_log_controller.dart`),
+/// Reads the same paged log as Check-in's History (`attendance_log_controller.dart`),
 /// filtered to this member -- the Dart counterpart of the console's
 /// `listAttendance({ memberId })` -- through a provider, never a query built in
 /// the widget (a review failure, PLANNING.md §6). It used to read the newest 60

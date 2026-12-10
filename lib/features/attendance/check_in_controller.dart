@@ -134,7 +134,7 @@ class CheckInController extends Notifier<bool> {
       // Whoever just walked in belongs on "In the gym now". A no-op for a gym
       // that does not record check-out: nothing is watching the roster then.
       ref.invalidate(inGymNowProvider);
-      // And on today's list, "Who came" and the member's Attendance tab,
+      // And on today's list, the History tab and the member's Attendance tab,
       // whether the desk typed them in or scanned them.
       ref.invalidate(attendanceLogProvider);
       return CheckInRecorded(result);

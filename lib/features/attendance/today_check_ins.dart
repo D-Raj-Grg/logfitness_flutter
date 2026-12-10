@@ -2,7 +2,7 @@
 // check-ins, newest first, and above them -- for a gym that records check-out
 // -- who is in the gym now.
 //
-// The data and the rows are "Who came"'s (`attendanceLogProvider`,
+// The data and the rows are the History tab's (`attendanceLogProvider`,
 // `VisitTile`). A visit recorded by the door reader is in that log like any
 // other, which the screen's old list of its own check-ins never showed.
 import 'package:flutter/material.dart';
@@ -14,7 +14,7 @@ import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/attendance/attendance_load_more.dart';
 import 'package:logfitness_flutter/features/attendance/attendance_log_controller.dart';
 import 'package:logfitness_flutter/features/attendance/in_gym_now_section.dart';
-import 'package:logfitness_flutter/features/attendance/who_came_screen.dart';
+import 'package:logfitness_flutter/features/attendance/check_in_history_screen.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
 import 'package:logfitness_flutter/features/common/list_filter_menu.dart';

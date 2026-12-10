@@ -106,7 +106,7 @@ class CheckOutController extends Notifier<Set<String>> {
           .checkOutMember(attendanceId);
 
       if (memberId != null) {
-        // The member's Attendance tab and "Who came" both read the paged log,
+        // The member's Attendance tab and the History tab both read the paged log,
         // and a check-out changes the Out time on either.
         ref.invalidate(attendanceLogProvider);
       }

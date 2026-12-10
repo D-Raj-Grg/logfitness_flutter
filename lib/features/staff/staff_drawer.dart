@@ -5,7 +5,7 @@
 //
 // The shell used to be a bottom bar plus a "More" sheet. That stopped working
 // when the destination list grew past what a bar and one overflow sheet can
-// hold (Who came, Cards, Requests, Staff and Phone are all on their way), so
+// hold (Cards, Requests, Staff and Phone are all on their way), so
 // the owner (2026-12-10) asked for a top-left menu button that opens a
 // sidebar, with a tap on an item closing the sidebar by itself and opening
 // that screen. This is that sidebar: a [Drawer] listing *every* visible

@@ -16,7 +16,7 @@ managers, front desk and trainers. Members use the LOG Fitness app.
 - Scan a member's QR code to check them in, or find them by name or phone
 - Register members; add their photo from the member's record
 - Renew, freeze or cancel memberships, change a price, record payments and refunds
-- See collections for a day or a date range, who came, and who is behind on dues
+- See collections for a day or a date range, check-in history, and who is behind on dues
 - Message a member or walk-in, send announcements, and review what was sent
 - Invite members to the LOG Fitness app and handle their renewal and PIN requests
 - Hand out door cards by the number printed on them
@@ -38,7 +38,7 @@ Your gym's data stays in your gym's own account and is protected per-branch by r
 - Hand out, replace and retire door cards by their printed number.
 - Read and reply to texts and see calls on your gym's phone number.
 - Set weekly days off and holidays, and send reminders right away when you need to.
-- See collections for any date range and who came on any day.
+- See collections for any date range and check-ins for any day.
 - Freeze rules per plan, price changes after a sale, and extra fees such as registration or card.
 - Message history now shows how each text was sent and whether it arrived.
 - Gym Tross is now for gym staff only. Members, please use the LOG Fitness app.

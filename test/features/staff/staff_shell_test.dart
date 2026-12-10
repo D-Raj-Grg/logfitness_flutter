@@ -21,6 +21,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:logfitness_flutter/features/attendance/check_in_destination.dart';
 import 'package:logfitness_flutter/app/theme.dart';
 import 'package:logfitness_flutter/data/auth/auth_repository.dart';
 import 'package:logfitness_flutter/data/auth/current_staff.dart';
@@ -327,7 +328,6 @@ void main() {
     // the announcements tab only -- see `messages_screen.dart`.
     expect(await _offeredDestinations(tester), <String>{
       'check-in',
-      'who-came',
       'cards',
       'members',
       'visitors',
@@ -372,7 +372,6 @@ void main() {
     // A front desk's set below is deliberately unchanged by it.
     expect(await _offeredDestinations(tester), <String>{
       'check-in',
-      'who-came',
       'cards',
       'members',
       'visitors',
@@ -397,7 +396,6 @@ void main() {
     // A front desk's set below is deliberately unchanged by it.
     expect(await _offeredDestinations(tester), <String>{
       'check-in',
-      'who-came',
       'cards',
       'members',
       'visitors',
@@ -545,7 +543,6 @@ void main() {
       'reports',
       'notifications',
       'phone',
-      'who-came',
       'staff',
       'settings',
     ]);
@@ -701,6 +698,21 @@ void main() {
 
     expect(find.widgetWithText(AppBar, 'Check-in'), findsOneWidget);
     expect(_shellScaffold(tester).isDrawerOpen, isFalse);
+  });
+
+  testWidgets('check-in opens on Today, with History beside it', (
+    tester,
+  ) async {
+    await _pumpShell(tester, StaffRole.frontDesk);
+    await _chooseFromMenu(tester, 'check-in');
+
+    expect(find.byKey(checkInTodayTabKey), findsOneWidget);
+    expect(find.text('Scan'), findsOneWidget);
+
+    await tester.tap(find.byKey(checkInHistoryTabKey));
+    await tester.pumpAndSettle();
+    expect(find.text('Scan'), findsNothing);
+    expect(find.text('Yesterday'), findsOneWidget);
   });
 
   testWidgets('cards is reachable from the menu, and opens its two tabs', (

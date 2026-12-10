@@ -128,7 +128,7 @@ class AttendanceRepository {
     });
   }
 
-  /// The attendance log behind "Who came" and a member's Attendance tab.
+  /// The attendance log behind Check-in's History and a member's Attendance tab.
   /// Mirrors the console's `listAttendance`: the same filters, the same
   /// newest-first order, the same `attendance_detail` view.
   ///

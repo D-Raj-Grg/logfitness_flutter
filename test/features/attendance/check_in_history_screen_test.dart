@@ -1,4 +1,4 @@
-// "Who came", checked where a day or a count can mislead the desk: which days
+// Check-in's History tab, checked where a day or a count can mislead the desk: which days
 // it asks for, what it says the total is, and that the next page continues
 // from the last row rather than from an offset.
 //
@@ -17,7 +17,7 @@ import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/day_range.dart';
-import 'package:logfitness_flutter/features/attendance/who_came_screen.dart';
+import 'package:logfitness_flutter/features/attendance/check_in_history_screen.dart';
 import 'package:logfitness_flutter/features/auth/auth_controller.dart';
 import 'package:logfitness_flutter/supabase/app_claims.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
@@ -136,7 +136,7 @@ Future<void> _pump(
           AsyncValue<Principal>.data(Principal.staff(claims)),
         ),
       ],
-      child: const MaterialApp(home: WhoCameScreen()),
+      child: const MaterialApp(home: CheckInHistoryScreen()),
     ),
   );
   await tester.pumpAndSettle();
@@ -194,7 +194,9 @@ void main() {
 
     expect(
       tester
-          .widget<Text>(find.byKey(const ValueKey<String>('who-came-checkins')))
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('check-in-history-checkins')),
+          )
           .data,
       '60',
     );
@@ -239,7 +241,9 @@ void main() {
     );
     await _pump(tester, repo);
 
-    await tester.tap(find.byKey(const ValueKey<String>('who-came-chip-last7')));
+    await tester.tap(
+      find.byKey(const ValueKey<String>('check-in-history-chip-last7')),
+    );
     await tester.pumpAndSettle();
 
     final DateTime today = todayInOrgTimezone();
@@ -254,7 +258,7 @@ void main() {
     await _pump(tester, repo);
 
     await tester.tap(
-      find.byKey(const ValueKey<String>('who-came-chip-yesterday')),
+      find.byKey(const ValueKey<String>('check-in-history-chip-yesterday')),
     );
     await tester.pumpAndSettle();
 

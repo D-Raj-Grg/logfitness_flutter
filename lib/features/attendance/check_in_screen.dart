@@ -12,6 +12,9 @@
 // here, and every [checkInPollIntervalProvider] while this screen is the one
 // being looked at.
 //
+// It is the "Today" tab of the Check-in destination
+// (`check_in_destination.dart`), beside the history.
+//
 // A widget that builds a PostgREST query is a review failure (PLANNING.md §6).
 import 'dart:async';
 
@@ -58,6 +61,23 @@ String checkInBannerLabel(CheckInBanner banner) => switch (banner) {
 /// `StaffDestination.id` of the Check-in destination.
 const String checkInDestinationId = 'check-in';
 
+/// The tabs of the Check-in destination, in the order they are shown.
+enum CheckInTab { today, history }
+
+/// Which of them is showing. Held here rather than in the tab strip so this
+/// screen can tell whether it is the one being looked at.
+class CheckInTabChoice extends Notifier<CheckInTab> {
+  @override
+  CheckInTab build() => CheckInTab.today;
+
+  void select(CheckInTab tab) => state = tab;
+}
+
+final checkInTabProvider =
+    NotifierProvider.autoDispose<CheckInTabChoice, CheckInTab>(
+      CheckInTabChoice.new,
+    );
+
 class CheckInScreen extends ConsumerStatefulWidget {
   const CheckInScreen({super.key});
 
@@ -80,9 +100,11 @@ class CheckInScreenState extends ConsumerState<CheckInScreen> {
   bool _foreground = true;
   late final AppLifecycleListener _lifecycle;
   late final ProviderSubscription<String> _active;
+  late final ProviderSubscription<CheckInTab> _tab;
 
   bool get _onScreen =>
-      ref.read(activeStaffDestinationProvider) == checkInDestinationId;
+      ref.read(activeStaffDestinationProvider) == checkInDestinationId &&
+      ref.read(checkInTabProvider) == CheckInTab.today;
 
   /// Whether the poll timer is running. For tests.
   @visibleForTesting
@@ -106,7 +128,11 @@ class CheckInScreenState extends ConsumerState<CheckInScreen> {
       String? previous,
       String next,
     ) {
-      if (next == checkInDestinationId && previous != next) _refresh();
+      if (previous != next && _onScreen) _refresh();
+      _syncTimer();
+    });
+    _tab = ref.listenManual<CheckInTab>(checkInTabProvider, (_, _) {
+      if (_onScreen) _refresh();
       _syncTimer();
     });
     _syncTimer();
@@ -130,13 +156,14 @@ class CheckInScreenState extends ConsumerState<CheckInScreen> {
   void dispose() {
     _timer?.cancel();
     _active.close();
+    _tab.close();
     _lifecycle.dispose();
     _search.dispose();
     _fabExtended.dispose();
     super.dispose();
   }
 
-  /// Today's log for the branches in view -- "Who came" for today. The day is
+  /// Today's log for the branches in view -- the History tab's, for today. The day is
   /// the gym's, and enough rows for a whole one, so a re-read never folds away
   /// pages someone had opened.
   AttendanceLogFilter _todayFilter(BranchScope scope) => AttendanceLogFilter(
@@ -174,7 +201,7 @@ class CheckInScreenState extends ConsumerState<CheckInScreen> {
         ? _answered
         : null;
 
-    // "Who came"'s own gate (`checkin.view`). Watched while searching too, so
+    // The History tab's own gate (`checkin.view`). Watched while searching too, so
     // clearing the box returns to a list that is already there.
     final bool canSeeLog = ref
         .watch(staffCapabilitiesProvider)
