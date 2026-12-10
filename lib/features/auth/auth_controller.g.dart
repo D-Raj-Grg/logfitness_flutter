@@ -160,7 +160,7 @@ final class AuthControllerProvider
   AuthController create() => AuthController();
 }
 
-String _$authControllerHash() => r'240fd8f0c0819be21e0e76a9c8088db74beb0784';
+String _$authControllerHash() => r'295d18974cc307819edddcc37c264fcc81765a79';
 
 /// Sign-in, sign-out, and account-linking, as one `AsyncValue<LinkOutcome?>`
 /// state: `null` before anything has been attempted, `loading` mid-call,
