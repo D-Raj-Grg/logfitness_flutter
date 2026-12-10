@@ -1,9 +1,10 @@
 // What each role is *offered* on the action panel, and what a refusal looks
 // like when the database disagrees with that offer.
 //
-// The first group is PLANNING.md §4 rendered: freezes, cancellations and
-// refunds belong to `manager` and up, so a front desk is offered none of
-// them. The second group is the reason the first one is not enough -- the
+// The first group is the role map rendered: freezes, cancellations and refunds
+// from the front desk up (the gym role's keys narrow them), date changes and
+// reversals manager and up, and nothing on another branch's rows. The second
+// group is the reason the first one is not enough -- the
 // gate is UX only (CLAUDE.md), the database refuses independently, and its
 // refusal has to arrive on screen looking like a refusal.
 //
@@ -26,6 +27,7 @@ import 'package:logfitness_flutter/features/common/reason_dialog.dart';
 import 'package:logfitness_flutter/features/memberships/freeze_line.dart';
 import 'package:logfitness_flutter/features/memberships/membership_action_panel.dart';
 import 'package:logfitness_flutter/features/memberships/refund_payment_screen.dart';
+import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -160,6 +162,8 @@ Widget _panelUnder(
   bool freezeEnabled = true,
   FreezeUsed? freezeUsed,
   _FakeMembershipsRepository? memberships,
+  // Null is every branch; the fixtures are all at `branch-1`.
+  Set<String>? branches,
 }) {
   return ProviderScope(
     overrides: [
@@ -168,6 +172,7 @@ Widget _panelUnder(
       // The capability set is what the panel reads. Overriding it directly
       // keeps this a test of §4's consequences rather than of the auth stack.
       staffCapabilitiesProvider.overrideWithValue(capabilitiesFor(role)),
+      writableBranchIdsProvider.overrideWithValue(branches),
     ],
     child: MaterialApp(
       home: Scaffold(
@@ -210,7 +215,7 @@ void main() {
   });
 
   group('PLANNING.md §4, rendered', () {
-    testWidgets('a front desk is offered no corrective action', (
+    testWidgets('a front desk with the keys freezes, cancels and refunds', (
       WidgetTester tester,
     ) async {
       await tester.pumpWidget(
@@ -220,13 +225,29 @@ void main() {
         ),
       );
 
-      // Everything that moves money or voids something paid for stays
-      // manager-and-up.
-      expect(find.byKey(refundActionKey), findsNothing);
+      expect(find.byKey(freezeActionKey), findsOneWidget);
+      expect(find.byKey(cancelActionKey), findsOneWidget);
+      expect(find.byKey(refundActionKey), findsOneWidget);
+      // Owner and manager only, in the RPCs themselves.
       expect(find.byKey(reverseActionKey), findsNothing);
-      expect(find.byKey(cancelActionKey), findsNothing);
-      expect(find.byKey(freezeActionKey), findsNothing);
       expect(find.byKey(adjustDatesActionKey), findsNothing);
+    });
+
+    testWidgets('nothing is offered on another branch\'s rows', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        _panelUnder(
+          StaffRole.manager,
+          payments: <PaymentWithCollector>[_payment()],
+          branches: const <String>{'branch-2'},
+        ),
+      );
+
+      expect(find.byKey(freezeActionKey), findsNothing);
+      expect(find.byKey(cancelActionKey), findsNothing);
+      expect(find.byKey(adjustDatesActionKey), findsNothing);
+      expect(find.byKey(markLeftActionKey), findsNothing);
     });
 
     testWidgets('a front desk can record that a member has left', (

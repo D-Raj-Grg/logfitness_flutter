@@ -52,8 +52,7 @@ enum StaffCapability {
   /// §4 lists "member management" against `manager`, not `front_desk`, but
   /// the same row grants front desk renewals and payment collection — both of
   /// which begin by finding the member. So *lookup* is separated from
-  /// *management*: the destructive half stays manager-and-up, which is what
-  /// §4's "freezes, cancellations, refunds" actually enumerates. The web
+  /// *management*. The web
   /// console draws the line in the same place — `nav-items.ts` gives Members
   /// to `owner`, `manager` and `front_desk`.
   lookUpMember,
@@ -94,14 +93,20 @@ enum StaffCapability {
   /// Editing a member record, archiving, restoring.
   manageMembers,
 
-  /// `freeze_membership` / `unfreeze_membership`.
+  /// `freeze_membership` / `unfreeze_membership` -- `memberships.freeze`.
+  ///
+  /// This and the next two are front desk and up *where the gym role carries
+  /// the key* (owner decision 2026-12-10), as on the console: the permission
+  /// catalogue allows them to `front_desk`, and the RPCs check the key and
+  /// then RLS, which admits `jwt_can_serve_members()` at the person's own
+  /// branches.
   freezeMembership,
 
-  /// `cancel_membership` only. Cancelling voids an entitlement someone paid
-  /// for, which is why it sits with refunds rather than with [recordDeparture].
+  /// `cancel_membership` -- `memberships.cancel`. Voids an entitlement someone
+  /// paid for, so it is its own key rather than part of [recordDeparture].
   cancelMembership,
 
-  /// `refund_payment` / `reverse_payment`.
+  /// `refund_payment` -- `payments.refund`.
   refundPayment,
 
   /// Branch reports: `daily_collection` over a range, `arrears_report`.
@@ -411,6 +416,18 @@ const Set<StaffCapability> _frontDesk = <StaffCapability>{
   StaffCapability.issueMemberCards,
   StaffCapability.workVisitorCallbacks,
   StaffCapability.viewCheckIns,
+
+  ..._needsKnownPermissions,
+};
+
+/// What a front desk is offered only once its gym role's keys have been read
+/// and carry them. Unlike the rest of the map there is no safe guess while
+/// they are unknown: a gym may well have unticked these for the desk, and the
+/// button would be one the server refuses.
+const Set<StaffCapability> _needsKnownPermissions = <StaffCapability>{
+  StaffCapability.freezeMembership,
+  StaffCapability.cancelMembership,
+  StaffCapability.refundPayment,
 };
 
 /// "Everything front desk can do, plus member management, freezes,
@@ -418,9 +435,6 @@ const Set<StaffCapability> _frontDesk = <StaffCapability>{
 const Set<StaffCapability> _manager = <StaffCapability>{
   ..._frontDesk,
   StaffCapability.manageMembers,
-  StaffCapability.freezeMembership,
-  StaffCapability.cancelMembership,
-  StaffCapability.refundPayment,
   StaffCapability.viewBranchReports,
   StaffCapability.viewNotificationLog,
   StaffCapability.managePlans,
@@ -618,13 +632,18 @@ Set<PermissionKey> permissionsFor(StaffCapability capability) =>
 /// What [role] is offered once its gym role's [permissions] are applied:
 /// [capabilitiesFor] with every capability whose keys are not all held taken
 /// away. `null` [permissions] means "not known yet" and leaves the role map
-/// as it is -- the database still refuses whatever the role lacks.
+/// as it is -- the database still refuses whatever the role lacks -- except
+/// for a front desk's [_needsKnownPermissions].
 Set<StaffCapability> capabilitiesWithPermissions(
   StaffRole role,
   Set<PermissionKey>? permissions,
 ) {
   final Set<StaffCapability> base = capabilitiesFor(role);
-  if (permissions == null) return base;
+  if (permissions == null) {
+    return role == StaffRole.frontDesk
+        ? base.difference(_needsKnownPermissions)
+        : base;
+  }
   return Set<StaffCapability>.unmodifiable(
     base.where(
       (StaffCapability capability) =>
@@ -637,8 +656,8 @@ Set<StaffCapability> capabilitiesWithPermissions(
 /// unresolved session, so a widget that gates on a capability fails closed.
 ///
 /// The base role decides the ceiling and the gym role's permission keys
-/// (`staffPermissionsProvider`, from `get_my_permissions()`) narrow it; while
-/// the keys are unknown the role map stands alone.
+/// (`staffPermissionsProvider`, from `get_my_permissions()`) narrow it; see
+/// [capabilitiesWithPermissions] for what happens while they are unknown.
 final staffCapabilitiesProvider = Provider<Set<StaffCapability>>((ref) {
   final role = ref.watch(staffRoleProvider);
   if (role == null) return const <StaffCapability>{};

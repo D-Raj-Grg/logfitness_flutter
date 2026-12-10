@@ -191,3 +191,20 @@ final branchNamesProvider = Provider<Map<String, String>>((ref) {
     orElse: () => const <String, String>{},
   );
 });
+
+/// The branches the database lets this person write at, as `has_branch_access`
+/// decides it: `null` for an owner (every branch), otherwise exactly the
+/// token's `branch_ids[]` -- an empty claim is no branch at all.
+///
+/// Asked before offering an action on a row from another branch. It is not
+/// enough to wait for the refusal: `freeze_membership`, `unfreeze_membership`,
+/// `cancel_membership` and `set_member_left` do not raise when RLS filters
+/// their update out.
+final writableBranchIdsProvider = Provider<Set<String>?>((ref) {
+  if (ref.watch(staffCapabilitiesProvider).contains(
+    StaffCapability.accessAllBranches,
+  )) {
+    return null;
+  }
+  return ref.watch(claimsProvider)?.branchIds.toSet() ?? const <String>{};
+});

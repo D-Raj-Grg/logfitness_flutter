@@ -26,10 +26,12 @@
 // shipped its 2026-09-07 bug; see `lib/features/common/failure_view.dart`.
 // ---------------------------------------------------------------------------
 //
-// The capabilities themselves are PLANNING.md §4 transcribed once, in
-// `lib/features/staff/staff_capabilities.dart`. §4 gives freezes,
-// cancellations and refunds to `manager` and up, which means a front desk is
-// offered none of the actions on this panel.
+// The capabilities themselves are stated once, in
+// `lib/features/staff/staff_capabilities.dart`: freezes, cancellations and
+// refunds follow the gym role's permission keys from the front desk up, date
+// and price changes and reversals stop at managers. On top of that an action is
+// only offered on a row at a branch the person works at
+// (`writableBranchIdsProvider`).
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -57,10 +59,11 @@ import 'package:logfitness_flutter/features/memberships/freeze_sheet.dart';
 import 'package:logfitness_flutter/features/memberships/membership_action_labels.dart';
 import 'package:logfitness_flutter/features/memberships/membership_actions_controller.dart';
 import 'package:logfitness_flutter/features/memberships/refund_payment_screen.dart';
+import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// Widget keys the tests assert on, so a refactor cannot quietly start
-/// offering a front desk something PLANNING.md §4 does not give them.
+/// offering someone something their role does not give them.
 const Key freezeActionKey = Key('membership-action-freeze');
 const Key unfreezeActionKey = Key('membership-action-unfreeze');
 const Key cancelActionKey = Key('membership-action-cancel');
@@ -154,29 +157,34 @@ class MembershipActionPanel extends ConsumerWidget {
     );
     final bool busy = ref.watch(membershipActionsProvider);
 
-    // UX only -- see the banner at the top of this file. Freeze, cancel and
-    // refund are manager-and-up, so a front desk sees only the departure
-    // actions here.
-    final bool canFreeze = capabilities.contains(
-      StaffCapability.freezeMembership,
-    );
-    final bool canCancel = capabilities.contains(
-      StaffCapability.cancelMembership,
-    );
+    // The database writes only at the person's own branches.
+    final Set<String>? branches = ref.watch(writableBranchIdsProvider);
+    bool atBranch(String branchId) =>
+        branches == null || branches.contains(branchId);
+    final bool atMembershipBranch =
+        membership != null && atBranch(membership!.branchId);
+
+    // UX only -- see the banner at the top of this file.
+    final bool canFreeze =
+        atMembershipBranch &&
+        capabilities.contains(StaffCapability.freezeMembership);
+    final bool canCancel =
+        atMembershipBranch &&
+        capabilities.contains(StaffCapability.cancelMembership);
     final bool canRefund = capabilities.contains(StaffCapability.refundPayment);
     // Front desk and up: the database already permits it, and an unrecorded
     // departure leaves someone counted as active. See `recordDeparture`.
-    final bool canRecordDeparture = capabilities.contains(
-      StaffCapability.recordDeparture,
-    );
+    final bool canRecordDeparture =
+        atBranch(member.homeBranchId) &&
+        capabilities.contains(StaffCapability.recordDeparture);
     // Adjusting a sold membership's window is free days, and free days are
     // money. §4 puts it under member management rather than under freezes,
     // and the console agrees -- `member-action-panel.tsx` gates "Adjust
     // dates" on owner-or-manager with the comment "Free days are money".
     // Narrowed by the console's `memberships.adjust`.
-    final bool canAdjustDates = capabilities.contains(
-      StaffCapability.adjustMembership,
-    );
+    final bool canAdjustDates =
+        atMembershipBranch &&
+        capabilities.contains(StaffCapability.adjustMembership);
     // `payments.reverse`: manager and up, like refunds, but its own key.
     final bool canReverse = capabilities.contains(
       StaffCapability.reversePayment,
@@ -326,7 +334,9 @@ class MembershipActionPanel extends ConsumerWidget {
         ),
     ];
 
-    final List<PaymentWithCollector> correctable = _correctable;
+    final List<PaymentWithCollector> correctable = _correctable
+        .where((PaymentWithCollector row) => atBranch(row.payment.branchId))
+        .toList();
 
     final List<Widget> moneyActions = <Widget>[
       if (canRefund)
@@ -365,13 +375,14 @@ class MembershipActionPanel extends ConsumerWidget {
         memberActions.isEmpty &&
         moneyActions.isEmpty) {
       // Nothing offered. Said out loud rather than rendered as blank space,
-      // because a front desk looking for "Refund" needs to know it is a role
-      // boundary and not a loading state. It is still not the control -- see
+      // because a desk looking for "Refund" needs to know it is a role or
+      // branch boundary and not a loading state. It is still not the control -- see
       // the banner above.
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: Brand.spaceMd),
         child: Text(
-          'Freezes, cancellations and refunds are handled by a manager.',
+          'There are no changes your role can make to this membership at '
+          'your branch.',
           style: theme.textTheme.bodyMedium?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),

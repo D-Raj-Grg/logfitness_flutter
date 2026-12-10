@@ -4,6 +4,7 @@
 // It checks both halves of every row -- what a role holds AND what it does
 // not -- because a capability model only ever fails in the second direction.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:logfitness_flutter/data/staff/permission_key.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
@@ -49,7 +50,42 @@ void main() {
         // Added 2026-12-10 (Task 4.2). `member_pin_authorize` admits
         // `jwt_can_serve_members()`.
         StaffCapability.managePins,
+        // 2026-12-10 owner decision: allowed to front_desk by the permission
+        // catalogue, then narrowed by the gym role's keys.
+        StaffCapability.freezeMembership,
+        StaffCapability.cancelMembership,
+        StaffCapability.refundPayment,
       });
+    });
+
+    test('a desk gets freeze, cancel and refund only from its keys', () {
+      const money = <StaffCapability>{
+        StaffCapability.freezeMembership,
+        StaffCapability.cancelMembership,
+        StaffCapability.refundPayment,
+      };
+
+      expect(
+        capabilitiesWithPermissions(
+          StaffRole.frontDesk,
+          null,
+        ).intersection(money),
+        isEmpty,
+      );
+      expect(
+        capabilitiesWithPermissions(
+          StaffRole.frontDesk,
+          <PermissionKey>{PermissionKey.paymentsRefund},
+        ).intersection(money),
+        <StaffCapability>{StaffCapability.refundPayment},
+      );
+      expect(
+        capabilitiesWithPermissions(
+          StaffRole.manager,
+          null,
+        ).containsAll(money),
+        isTrue,
+      );
     });
 
     test(
@@ -104,8 +140,7 @@ void main() {
       // capability is what put mark-as-left behind a manager.
       final frontDesk = capabilitiesFor(StaffRole.frontDesk);
       expect(frontDesk, contains(StaffCapability.recordDeparture));
-      expect(frontDesk, isNot(contains(StaffCapability.cancelMembership)));
-      expect(frontDesk, isNot(contains(StaffCapability.refundPayment)));
+      expect(frontDesk, contains(StaffCapability.cancelMembership));
     });
 
     test('trainer: the visitor log and the attendance log, no till', () {
@@ -168,11 +203,10 @@ void main() {
       );
     });
 
-    test('the destructive half never reaches front desk or trainer', () {
+    test('the manager row never reaches front desk or trainer', () {
       const destructive = <StaffCapability>[
-        StaffCapability.refundPayment,
-        StaffCapability.cancelMembership,
-        StaffCapability.freezeMembership,
+        StaffCapability.adjustMembership,
+        StaffCapability.reversePayment,
         StaffCapability.manageMembers,
         StaffCapability.viewBranchReports,
         StaffCapability.accessAllBranches,

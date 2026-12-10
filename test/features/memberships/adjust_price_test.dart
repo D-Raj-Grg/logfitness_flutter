@@ -25,6 +25,7 @@ import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/documents/document_service.dart';
 import 'package:logfitness_flutter/features/memberships/adjust_price_dialog.dart';
 import 'package:logfitness_flutter/features/memberships/membership_action_panel.dart';
+import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -153,6 +154,7 @@ Widget _panelUnder(
   return ProviderScope(
     overrides: [
       staffCapabilitiesProvider.overrideWithValue(capabilitiesFor(role)),
+      writableBranchIdsProvider.overrideWithValue(null),
       membershipsRepositoryProvider.overrideWithValue(repository),
       documentActionsProvider.overrideWithValue(
         DocumentActions(
