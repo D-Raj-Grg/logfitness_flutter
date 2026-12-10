@@ -71,6 +71,8 @@ class _DeviceCardState extends ConsumerState<DeviceCard> {
   Device get device => widget.device;
 
   Future<void> _rename(BuildContext context) {
+    // The reader this dialog names, whatever the card holds at Confirm.
+    final Device device = widget.device;
     final _Surroundings around = _Surroundings(context);
     return showDeviceActionDialog<void>(
       context,
@@ -89,6 +91,8 @@ class _DeviceCardState extends ConsumerState<DeviceCard> {
   }
 
   Future<void> _rotate(BuildContext context) {
+    // The reader this dialog names, whatever the card holds at Confirm.
+    final Device device = widget.device;
     final _Surroundings around = _Surroundings(context);
     return showDeviceActionDialog<String>(
       context,
@@ -116,6 +120,8 @@ class _DeviceCardState extends ConsumerState<DeviceCard> {
   }
 
   Future<void> _setStatus(BuildContext context) {
+    // The reader this dialog names, whatever the card holds at Confirm.
+    final Device device = widget.device;
     final _Surroundings around = _Surroundings(context);
     final bool disabling = device.isActive;
     return showDeviceActionDialog<void>(
@@ -141,6 +147,8 @@ class _DeviceCardState extends ConsumerState<DeviceCard> {
   }
 
   Future<void> _setSmsModem(BuildContext context, bool on) {
+    // The reader this dialog names, whatever the card holds at Confirm.
+    final Device device = widget.device;
     final _Surroundings around = _Surroundings(context);
     return showDeviceActionDialog<String?>(
       context,
@@ -160,9 +168,25 @@ class _DeviceCardState extends ConsumerState<DeviceCard> {
           return;
         }
         if (key == null) {
-          around.say(
-            '${device.name}: SIM modem on. Set it up under Settings → '
-            'Notifications.',
+          // No key: the modem was on already, perhaps from a call whose reply
+          // was lost, and then the board still holds the old one.
+          unawaited(
+            showDialog<void>(
+              context: around.navigator.context,
+              builder: (BuildContext context) => AlertDialog(
+                title: Text('SIM modem was already on for ${device.name}'),
+                content: const Text(
+                  'No new key was issued. If the reader refuses cards, rotate '
+                  'its key and flash the new one.',
+                ),
+                actions: <Widget>[
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('OK'),
+                  ),
+                ],
+              ),
+            ),
           );
           return;
         }

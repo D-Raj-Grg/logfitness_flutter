@@ -150,6 +150,7 @@ class _DevicesBody extends ConsumerWidget {
             else if (rows != null)
               for (final Device device in rows)
                 Padding(
+                  key: ValueKey<String>(device.id),
                   padding: const EdgeInsets.only(bottom: Brand.spaceSm),
                   child: DeviceCard(
                     device: device,

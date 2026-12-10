@@ -17,6 +17,7 @@ import 'package:logfitness_flutter/data/staff/permission_key.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/settings/devices/device_dialogs.dart';
+import 'package:logfitness_flutter/features/settings/devices/device_providers.dart';
 import 'package:logfitness_flutter/features/settings/devices/devices_screen.dart';
 import 'package:logfitness_flutter/features/settings/devices/register_device_sheet.dart';
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
@@ -50,6 +51,7 @@ class _FakeDevices implements DevicesRepository {
   Object? listError;
   Object? writeError;
   Completer<void>? gate;
+  bool simAlreadyOn = false;
 
   Future<void> _write(String call) async {
     calls.add(call);
@@ -89,7 +91,7 @@ class _FakeDevices implements DevicesRepository {
   @override
   Future<String?> setSmsModem(String deviceId, {required bool on}) async {
     await _write('sim $deviceId $on');
-    return on ? 'lgd_sim' : null;
+    return on && !simAlreadyOn ? 'lgd_sim' : null;
   }
 }
 
@@ -378,6 +380,34 @@ void main() {
     expect(repository.calls, <String>['sim 1 true']);
     expect(find.text('lgd_sim'), findsOneWidget);
     expect(find.textContaining('SIM modem reads every SMS'), findsOneWidget);
+  });
+
+  testWidgets('a re-ordered list does not move an open dialog to another '
+      'reader', (tester) async {
+    final repository = _FakeDevices(<Device>[_device('1'), _device('2')]);
+    final container = await _pump(tester, repository);
+
+    await _menu(tester, '1', 'Disable');
+    repository.rows = <Device>[_device('2'), _device('1')];
+    container.invalidate(devicesProvider);
+    await tester.pumpAndSettle();
+    await _confirm(tester);
+
+    expect(repository.calls, <String>['status 1 disabled']);
+  });
+
+  testWidgets('a SIM already on says the key may be stale', (tester) async {
+    final repository = _FakeDevices(<Device>[_device('1')])
+      ..simAlreadyOn = true;
+    await _pump(tester, repository);
+    await tester.tap(find.text('Door 1'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey<String>('device-sim-1')));
+    await tester.pumpAndSettle();
+    await _confirm(tester);
+
+    expect(find.textContaining('rotate its key'), findsOneWidget);
   });
 
   testWidgets('turning the SIM off asks first', (tester) async {
