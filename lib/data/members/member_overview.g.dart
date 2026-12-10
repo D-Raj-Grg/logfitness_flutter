@@ -51,6 +51,9 @@ _MemberOverview _$MemberOverviewFromJson(Map<String, dynamic> json) =>
       archivedAt: json['archived_at'] == null
           ? null
           : DateTime.parse(json['archived_at'] as String),
+      lastVisitOn: const NullablePlainDateConverter().fromJson(
+        json['last_visit_on'] as String?,
+      ),
     );
 
 Map<String, dynamic> _$MemberOverviewToJson(
@@ -87,6 +90,9 @@ Map<String, dynamic> _$MemberOverviewToJson(
   ),
   'has_membership_history': instance.hasMembershipHistory,
   'archived_at': ?instance.archivedAt?.toIso8601String(),
+  'last_visit_on': ?const NullablePlainDateConverter().toJson(
+    instance.lastVisitOn,
+  ),
 };
 
 const _$MemberStatusEnumMap = {

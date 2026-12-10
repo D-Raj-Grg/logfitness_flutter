@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/features/attendance/check_in_screen.dart';
+import 'package:logfitness_flutter/features/attendance/who_came_screen.dart';
 import 'package:logfitness_flutter/features/members/member_list_screen.dart';
 import 'package:logfitness_flutter/features/notifications/messages_screen.dart';
 import 'package:logfitness_flutter/features/settings/settings_screen.dart';
@@ -208,6 +209,23 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     requires: StaffCapability.checkIn,
     builder: _checkInScreen,
   ),
+  // Who came is the log the check-in console does not keep: every check-in for
+  // a day or a run of days, with the true count. It reads, and it is declared
+  // after the first four destinations every role is offered, so like Check-in
+  // it is reached from the side menu and never takes a bar slot. The console's
+  // `/check-in/history` takes any staff role; this app offers it with
+  // Check-in, because it is the same desk's follow-up to it and a trainer's
+  // shell is classes only (`staff_shell_test.dart` pins that).
+  StaffDestination(
+    id: 'who-came',
+    label: 'Who came',
+    icon: Icons.fact_check_outlined,
+    selectedIcon: Icons.fact_check,
+    group: StaffDestinationGroup.insight,
+    description: 'Check-ins by day, and who let them in',
+    requires: StaffCapability.checkIn,
+    builder: _whoCameScreen,
+  ),
   // Settings is the signed-in person's own account and preferences — sign
   // out, app version, theme — not the org administration the console keeps
   // under `/settings`. Branch and staff administration stays on the web
@@ -237,6 +255,10 @@ Widget _settingsScreen() => const SettingsScreen();
 /// The counter's check-in console. A top-level function rather than a closure
 /// so [staffDestinations] can stay `const`.
 Widget _checkInScreen() => const CheckInScreen();
+
+/// The attendance log for a day or a run of days. A top-level function rather
+/// than a closure so [staffDestinations] can stay `const`.
+Widget _whoCameScreen() => const WhoCameScreen();
 
 /// The visitor log, sub-project B's screen. A top-level function rather than
 /// a closure so [staffDestinations] can stay `const`.

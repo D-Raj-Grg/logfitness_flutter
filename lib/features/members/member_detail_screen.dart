@@ -19,12 +19,16 @@ import 'package:logfitness_flutter/data/payments/payment.dart';
 import 'package:logfitness_flutter/data/payments/payment_with_collector.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
+import 'package:logfitness_flutter/domain/format/last_visit.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/documents/document_actions_sheet.dart';
 import 'package:logfitness_flutter/features/documents/document_service.dart';
 import 'package:logfitness_flutter/data/attendance/attendance_detail.dart';
-import 'package:logfitness_flutter/data/attendance/attendance_repository.dart';
+import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/features/attendance/attendance_load_more.dart';
+import 'package:logfitness_flutter/features/attendance/attendance_log_controller.dart';
+import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/members/member_admin_panel.dart';
 import 'package:logfitness_flutter/features/memberships/membership_action_panel.dart';
 import 'package:logfitness_flutter/features/members/member_detail_controller.dart';
@@ -148,6 +152,18 @@ class _Header extends ConsumerWidget {
 
   final MemberProfile profile;
 
+  /// "Last visit Yesterday", or with the day when there is one: "Last visit
+  /// 2 days ago (08 Dec 2026)". The console's Last visit tile says the same
+  /// two things -- how long ago, and which day.
+  static String _lastVisitText(MemberOverview overview) {
+    final DateTime? on = overview.lastVisitOn;
+    final LastVisit visit = lastVisitLabel(on, todayInOrgTimezone());
+    if (on == null || visit.label == 'Today') {
+      return 'Last visit ${visit.label}';
+    }
+    return 'Last visit ${visit.label} (${formatPlainDate(on)})';
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ThemeData theme = Theme.of(context);
@@ -208,6 +224,18 @@ class _Header extends ConsumerWidget {
                           // or the day moves for any org east of UTC (see
                           // plain_date.dart).
                           'Joined ${formatPlainDate(overview.joinedOn)}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        Text(
+                          // `last_visit_on` is a `date` too, and "how long
+                          // ago" is measured against the org's own today --
+                          // never the phone's (`last_visit.dart`).
+                          _lastVisitText(overview),
+                          key: const ValueKey<String>(
+                            'member-detail-last-visit',
+                          ),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: scheme.onSurfaceVariant,
                           ),
@@ -850,15 +878,18 @@ class _PaymentsTab extends ConsumerWidget {
   }
 }
 
-/// One member's visit history.
+/// One member's visit history, a page at a time, with the true total.
 ///
-/// Reads `lib/data/attendance/` -- the Dart counterpart of the console's
-/// `listAttendanceForMember` -- through a provider, never a query built in
-/// the widget (a review failure, PLANNING.md §6). The empty state says
-/// "never checked in" and means it: this tab shipped as a stub for exactly
-/// as long as the repository was missing, because an empty attendance tab
-/// and a missing one look identical to a desk and only one of them is a
-/// claim about the member.
+/// Reads the same paged log as "Who came" (`attendance_log_controller.dart`),
+/// filtered to this member -- the Dart counterpart of the console's
+/// `listAttendance({ memberId })` -- through a provider, never a query built in
+/// the widget (a review failure, PLANNING.md §6). It used to read the newest 60
+/// and stop there, which is how a member with 300 visits was shown as having
+/// 60; the heading now says how many there really are, and "Show more" reads
+/// further back. The empty state says "never checked in" and means it: this tab
+/// shipped as a stub for exactly as long as the repository was missing, because
+/// an empty attendance tab and a missing one look identical to a desk and only
+/// one of them is a claim about the member.
 class _AttendanceTab extends ConsumerWidget {
   const _AttendanceTab({required this.memberId});
 
@@ -866,46 +897,104 @@ class _AttendanceTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final visits = ref.watch(memberAttendanceProvider(memberId));
+    final AttendanceLogFilter filter = AttendanceLogFilter(
+      memberId: memberId,
+      pageSize: 30,
+    );
+    final AsyncValue<AttendanceLogState> visits = ref.watch(
+      attendanceLogProvider(filter),
+    );
 
-    return AsyncValueView<List<AttendanceDetail>>(
+    // An append that failed has to be said out loud: a list that silently
+    // stops growing is indistinguishable from one that has ended.
+    ref.listen<AsyncValue<AttendanceLogState>>(attendanceLogProvider(filter), (
+      AsyncValue<AttendanceLogState>? previous,
+      AsyncValue<AttendanceLogState> next,
+    ) {
+      final AppFailure? failure = next.value?.appendFailure;
+      if (failure != null && failure != previous?.value?.appendFailure) {
+        showFailureSnackBar(
+          context,
+          failure,
+          onRetry: failure.isRefusal
+              ? null
+              : () =>
+                    ref.read(attendanceLogProvider(filter).notifier).loadMore(),
+        );
+      }
+    });
+
+    return AsyncValueView<AttendanceLogState>(
       value: visits,
-      onRetry: () => ref.invalidate(memberAttendanceProvider(memberId)),
-      isEmpty: (List<AttendanceDetail> rows) => rows.isEmpty,
+      onRetry: () => ref.invalidate(attendanceLogProvider(filter)),
+      isEmpty: (AttendanceLogState state) => state.rows.isEmpty,
       emptyMessage: 'No visits recorded.',
-      data: (List<AttendanceDetail> rows) => _historyList<AttendanceDetail>(
-        rows,
-        (BuildContext context, AttendanceDetail visit) => _HistoryRow(
-          title: visit.attendedOn == null
-              ? 'Visit'
-              : formatPlainDate(visit.attendedOn!),
-          lines: <String>[
-            <String>[
-              if (visit.branchName != null) visit.branchName!,
-              if (visit.checkedInAt != null) formatTime(visit.checkedInAt!),
-              if (visit.isOpen) 'still inside',
-            ].join(' · '),
-            // Who let them in -- a person, or the card reader that took the
-            // tap.
-            visit.checkedInByLabel,
-          ],
-          // The row a manager looks for when a month's numbers do not add
-          // up: someone let in despite the membership saying no.
-          callout: visit.wasOverridden
-              ? Tooltip(
-                  message: visit.overrideReason ?? 'Let in on an override',
-                  child: _Callout(
-                    icon: Icons.report_gmailerrorred_outlined,
-                    text: visit.overrideReason == null
-                        ? 'Let in on an override'
-                        : 'Let in on an override: ${visit.overrideReason}',
-                  ),
-                )
-              : null,
-        ),
+      data: (AttendanceLogState state) => ListView.builder(
+        // Heading, the rows, then the foot.
+        itemCount: state.rows.length + 2,
+        itemBuilder: (BuildContext context, int index) {
+          if (index == 0) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(
+                Brand.spaceMd,
+                Brand.spaceMd,
+                Brand.spaceMd,
+                Brand.spaceSm,
+              ),
+              child: Text(
+                state.total == 1 ? '1 visit' : '${state.total} visits',
+                key: const ValueKey<String>('member-attendance-total'),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            );
+          }
+          if (index == state.rows.length + 1) {
+            return AttendanceLoadMore(
+              state: state,
+              noun: 'visits',
+              onLoadMore: () =>
+                  ref.read(attendanceLogProvider(filter).notifier).loadMore(),
+            );
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const Divider(height: 1),
+              _visitRow(state.rows[index - 1]),
+            ],
+          );
+        },
       ),
     );
   }
+
+  Widget _visitRow(AttendanceDetail visit) => _HistoryRow(
+    title: visit.attendedOn == null
+        ? 'Visit'
+        : formatPlainDate(visit.attendedOn!),
+    lines: <String>[
+      <String>[
+        if (visit.branchName != null) visit.branchName!,
+        if (visit.checkedInAt != null) formatTime(visit.checkedInAt!),
+        if (visit.isOpen) 'still inside',
+      ].join(' · '),
+      // Who let them in -- a person, or the card reader that took the tap.
+      visit.checkedInByLabel,
+    ],
+    // The row a manager looks for when a month's numbers do not add up:
+    // someone let in despite the membership saying no.
+    callout: visit.wasOverridden
+        ? Tooltip(
+            message: visit.overrideReason ?? 'Let in on an override',
+            child: _Callout(
+              icon: Icons.report_gmailerrorred_outlined,
+              text: visit.overrideReason == null
+                  ? 'Let in on an override'
+                  : 'Let in on an override: ${visit.overrideReason}',
+            ),
+          )
+        : null,
+  );
 }
 
 /// Everything a desk can *do* to this member, in one scrolling column.

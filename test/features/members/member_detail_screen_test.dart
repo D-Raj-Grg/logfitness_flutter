@@ -20,6 +20,8 @@ import 'package:logfitness_flutter/data/payments/payment.dart';
 import 'package:logfitness_flutter/data/payments/payment_with_collector.dart';
 import 'package:logfitness_flutter/data/payments/payments_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/format/dates.dart';
+import 'package:logfitness_flutter/domain/format/day_range.dart';
 import 'package:logfitness_flutter/features/auth/auth_controller.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
 import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
@@ -29,19 +31,21 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 const String _memberId = 'm-1';
 
-MemberOverview _overview({int duePaisa = 0}) => MemberOverview(
-  id: _memberId,
-  orgId: 'org-1',
-  homeBranchId: 'branch-1',
-  homeBranchName: 'Thamel',
-  memberCode: 'M-0001',
-  fullName: 'Anjali Shrestha',
-  phone: '9800000000',
-  status: MemberStatus.active,
-  joinedOn: DateTime.utc(2026, 1, 4),
-  duePaisa: duePaisa,
-  hasMembershipHistory: true,
-);
+MemberOverview _overview({int duePaisa = 0, DateTime? lastVisitOn}) =>
+    MemberOverview(
+      id: _memberId,
+      orgId: 'org-1',
+      homeBranchId: 'branch-1',
+      homeBranchName: 'Thamel',
+      memberCode: 'M-0001',
+      fullName: 'Anjali Shrestha',
+      phone: '9800000000',
+      status: MemberStatus.active,
+      joinedOn: DateTime.utc(2026, 1, 4),
+      duePaisa: duePaisa,
+      hasMembershipHistory: true,
+      lastVisitOn: lastVisitOn,
+    );
 
 Member _member({
   DateTime? invitedAt,
@@ -206,30 +210,59 @@ class _FakeBranchesRepository implements BranchesRepository {
 class _FakeAttendanceRepository implements AttendanceRepository {
   _FakeAttendanceRepository({this.rows = const <AttendanceDetail>[]});
 
+  /// Newest first, as the repository returns them.
   final List<AttendanceDetail> rows;
 
+  /// The cursor each call continued from, null for a first page.
+  final List<String?> continuedFrom = <String?>[];
+
   @override
-  Future<List<AttendanceDetail>> listForMember(
-    String memberId, {
-    int limit = 60,
-  }) async => rows;
+  Future<AttendanceLogResult> listAttendance({
+    String? memberId,
+    String? branchId,
+    List<String>? branchIds,
+    DateTime? on,
+    DateTime? to,
+    AttendanceCursor? after,
+    int pageSize = 50,
+  }) async {
+    continuedFrom.add(after?.id);
+    final int start = after == null
+        ? 0
+        : rows.indexWhere((AttendanceDetail r) => r.id == after.id) + 1;
+    final List<AttendanceDetail> rest = rows.skip(start).toList();
+    final bool hasMore = rest.length > pageSize;
+    return AttendanceLogResult(
+      rows: hasMore ? rest.sublist(0, pageSize) : rest,
+      // Counted on the first page only, as the repository does.
+      total: after == null ? rows.length : null,
+      hasMore: hasMore,
+    );
+  }
 
   @override
   Never noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName} is not faked');
 }
 
-AttendanceDetail _visit({bool isOverride = false}) => AttendanceDetail(
-  id: 'a-1',
-  memberId: 'm-1',
-  orgId: 'org-1',
-  branchId: 'branch-1',
-  branchName: 'Thamel',
-  attendedOn: DateTime.utc(2026, 9, 9),
-  checkedInAt: DateTime.utc(2026, 9, 9, 0, 45),
-  isOverride: isOverride,
-  overrideReason: isOverride ? 'Manager waved through' : null,
-);
+AttendanceDetail _visit({bool isOverride = false, int n = 1}) =>
+    AttendanceDetail(
+      id: 'a-$n',
+      memberId: 'm-1',
+      orgId: 'org-1',
+      branchId: 'branch-1',
+      branchName: 'Thamel',
+      attendedOn: DateTime.utc(2026, 9, 9),
+      checkedInAt: DateTime.utc(
+        2026,
+        9,
+        9,
+        0,
+        45,
+      ).subtract(Duration(minutes: n)),
+      isOverride: isOverride,
+      overrideReason: isOverride ? 'Manager waved through' : null,
+    );
 
 List<dynamic> _overrides({
   required _FakeMembersRepository members,
@@ -559,5 +592,140 @@ void main() {
 
     // The row a manager looks for when a month's numbers do not add up.
     expect(find.byIcon(Icons.report_gmailerrorred_outlined), findsOneWidget);
+  });
+
+  group('last visit', () {
+    testWidgets('the header says how long ago, and which day', (
+      WidgetTester tester,
+    ) async {
+      final DateTime twoDaysAgo = addDays(todayInOrgTimezone(), -2);
+      await _pump(
+        tester,
+        _overrides(
+          members: _FakeMembersRepository(
+            overview: _overview(lastVisitOn: twoDaysAgo),
+          ),
+        ),
+      );
+
+      expect(
+        find.text('Last visit 2 days ago (${formatPlainDate(twoDaysAgo)})'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a visit today needs no date beside it', (
+      WidgetTester tester,
+    ) async {
+      await _pump(
+        tester,
+        _overrides(
+          members: _FakeMembersRepository(
+            overview: _overview(lastVisitOn: todayInOrgTimezone()),
+          ),
+        ),
+      );
+
+      expect(find.text('Last visit Today'), findsOneWidget);
+    });
+
+    testWidgets('a member who has never come in says so', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, _overrides(members: _FakeMembersRepository()));
+
+      expect(find.text('Last visit Never'), findsOneWidget);
+    });
+  });
+
+  group('the attendance tab, paged', () {
+    List<AttendanceDetail> visits(int count) => <AttendanceDetail>[
+      for (int n = 1; n <= count; n++) _visit(n: n),
+    ];
+
+    testWidgets('says how many visits there really are, not how many loaded', (
+      WidgetTester tester,
+    ) async {
+      // 40 visits, 30 to a page: the heading is the true count.
+      await _pump(
+        tester,
+        _overrides(
+          members: _FakeMembersRepository(),
+          attendance: _FakeAttendanceRepository(rows: visits(40)),
+        ),
+      );
+      await tester.tap(find.text('Attendance'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey<String>('member-attendance-total')),
+        findsOneWidget,
+      );
+      expect(find.text('40 visits'), findsOneWidget);
+    });
+
+    testWidgets('Show more reads the next page and keeps the total', (
+      WidgetTester tester,
+    ) async {
+      final _FakeAttendanceRepository attendance = _FakeAttendanceRepository(
+        rows: visits(40),
+      );
+      await _pump(
+        tester,
+        _overrides(members: _FakeMembersRepository(), attendance: attendance),
+      );
+      await tester.tap(find.text('Attendance'));
+      await tester.pumpAndSettle();
+
+      final Finder more = find.byKey(
+        const ValueKey<String>('attendance-load-more'),
+      );
+      await tester.scrollUntilVisible(
+        more,
+        400,
+        scrollable: find
+            .descendant(
+              of: find.byType(TabBarView),
+              matching: find.byType(Scrollable),
+            )
+            .last,
+      );
+      expect(find.text('Showing 30 of 40 visits'), findsOneWidget);
+
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+
+      // The next page started after the 30th row, not at an offset.
+      expect(attendance.continuedFrom, <String?>[null, 'a-30']);
+      await tester.scrollUntilVisible(
+        find.text('Showing 40 of 40 visits'),
+        400,
+        scrollable: find
+            .descendant(
+              of: find.byType(TabBarView),
+              matching: find.byType(Scrollable),
+            )
+            .last,
+      );
+      // Nothing left to ask for.
+      expect(
+        find.byKey(const ValueKey<String>('attendance-load-more')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('a single visit is "1 visit"', (WidgetTester tester) async {
+      await _pump(
+        tester,
+        _overrides(
+          members: _FakeMembersRepository(),
+          attendance: _FakeAttendanceRepository(rows: visits(1)),
+        ),
+      );
+      await tester.tap(find.text('Attendance'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 visit'), findsOneWidget);
+    });
   });
 }

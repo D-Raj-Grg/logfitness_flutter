@@ -82,6 +82,9 @@ abstract class MemberOverview with _$MemberOverview {
     // read identically off the current-membership columns alone.
     required bool hasMembershipHistory,
     DateTime? archivedAt,
+    // The newest check-in's day, `attendance.attended_on`. Null for a member
+    // who has never been in.
+    @NullablePlainDateConverter() DateTime? lastVisitOn,
   }) = _MemberOverview;
 
   const MemberOverview._();

@@ -231,6 +231,14 @@ than on deploy; the corresponding note lives in
 `../logfitness_saas/TASKS.md`. Adding an argument with a default is safe;
 reordering or renaming is not.
 
+`daily_collection`, `daily_collection_summary` and `daily_collection_detail` take
+`(p_on date default null, p_branch_ids uuid[] default null, p_to date default null)`
+(`20261103100000_daily_collection_date_range.sql`): the window is `p_on .. coalesce(p_to, p_on)`,
+both ends inclusive and both the org's own days, and omitting both is the org's today. The app
+sends `p_to` only for a real range and never defaults `p_on` from the phone's clock. The "Who came"
+log and a member's Attendance tab read `attendance_detail` directly, paged by keyset on
+`(checked_in_at desc, id desc)`; `member_overview.last_visit_on` is the newest visit's day.
+
 `current_staff()` is read instead of the `staff` table, because a fresh session may carry no
 claims yet. (`current_member()` exists upstream but is the LOG Fitness app's; this app no longer
 calls it.)

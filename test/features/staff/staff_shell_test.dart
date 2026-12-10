@@ -236,6 +236,7 @@ void main() {
     // the announcements tab only -- see `messages_screen.dart`.
     expect(await _offeredDestinations(tester), <String>{
       'check-in',
+      'who-came',
       'members',
       'visitors',
       'collection',
@@ -277,6 +278,7 @@ void main() {
     // A front desk's set below is deliberately unchanged by it.
     expect(await _offeredDestinations(tester), <String>{
       'check-in',
+      'who-came',
       'members',
       'visitors',
       'collection',
@@ -296,6 +298,7 @@ void main() {
     // A front desk's set below is deliberately unchanged by it.
     expect(await _offeredDestinations(tester), <String>{
       'check-in',
+      'who-came',
       'members',
       'visitors',
       'collection',
@@ -432,6 +435,7 @@ void main() {
       'check-in',
       'reports',
       'notifications',
+      'who-came',
       'settings',
     ]);
   });

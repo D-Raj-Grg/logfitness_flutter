@@ -21,6 +21,7 @@ import 'package:logfitness_flutter/data/members/member_overview.dart';
 import 'package:logfitness_flutter/data/members/members_repository.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
+import 'package:logfitness_flutter/domain/format/last_visit.dart';
 import 'package:logfitness_flutter/data/photos/member_photos_repository.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/docked_action.dart';
@@ -421,7 +422,8 @@ class _CountLine extends StatelessWidget {
 /// One member on the list: three lines, one job each.
 ///
 ///  1. who: name, with the status mark on the right edge;
-///  2. identity: code and phone, secondary;
+///  2. identity: code and phone, secondary, with when they last came in on
+///     the right edge -- both ellipsise rather than overflow;
 ///  3. plan: name (the only part that may be cut) and when it ends, with the
 ///     amount owed on the right edge, shown only when something is owed.
 class MemberTile extends StatelessWidget {
@@ -430,10 +432,15 @@ class MemberTile extends StatelessWidget {
     this.photoUrl,
     this.onTap,
     this.onSendMessage,
+    this.today,
     super.key,
   });
 
   final MemberOverview member;
+
+  /// The org's today, for "last visit". Defaults to `todayInOrgTimezone()`;
+  /// passed only by a test that needs a fixed day.
+  final DateTime? today;
 
   /// Signed by the list in one round trip for the whole page -- see
   /// `memberPhotoUrlsProvider`. Null is a member with no photo, or a photo
@@ -505,14 +512,42 @@ class MemberTile extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      // Only ever seen under the Archived chip, where it says
-                      // why these rows are missing from every other view.
-                      '${member.memberCode} · ${member.phone}'
-                      '${member.isArchived ? ' · Archived' : ''}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: muted,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: <Widget>[
+                        // Both halves are `Flexible` and both ellipsise, so
+                        // neither can push the row past the edge at a large
+                        // text size: the identity gets the larger share, the
+                        // last visit the rest.
+                        Flexible(
+                          flex: 5,
+                          child: Text(
+                            // Only ever seen under the Archived chip, where it
+                            // says why these rows are missing from every other
+                            // view.
+                            '${member.memberCode} · ${member.phone}'
+                            '${member.isArchived ? ' · Archived' : ''}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: muted,
+                          ),
+                        ),
+                        const SizedBox(width: Brand.spaceSm),
+                        // "Gone quiet" is what a desk scans a list for, and the
+                        // console's Last visit column answers it the same way.
+                        Flexible(
+                          flex: 4,
+                          child: Text(
+                            _lastVisitText(member, today),
+                            key: ValueKey<String>(
+                              'member-last-visit-${member.id}',
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: muted,
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 2),
                     // Split so the plan name is the only thing that can be
@@ -577,6 +612,16 @@ class MemberTile extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// "Last visit Yesterday" -- the console's wording, against the org's own
+  /// today so a phone in another timezone cannot move it.
+  static String _lastVisitText(MemberOverview member, DateTime? today) {
+    final LastVisit visit = lastVisitLabel(
+      member.lastVisitOn,
+      today ?? todayInOrgTimezone(),
+    );
+    return 'Last visit ${visit.label}';
   }
 
   /// The part that may be truncated: the plan's own name.

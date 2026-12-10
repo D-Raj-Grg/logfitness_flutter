@@ -1,4 +1,4 @@
-// Today's drawer.
+// The drawer: today's by default, or any window of days.
 //
 // The sheet exists to be reconciled against cash in a till, so its central
 // rule is that it **never nets a refund or a reversal silently into one
@@ -32,6 +32,8 @@ import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
+import 'package:logfitness_flutter/features/common/day_range_bar.dart';
+import 'package:logfitness_flutter/features/payments/collection_range.dart';
 import 'package:logfitness_flutter/features/payments/payment_formatting.dart';
 import 'package:logfitness_flutter/features/payments/payment_queries.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
@@ -148,20 +150,24 @@ class CollectionSheetScreen extends ConsumerStatefulWidget {
 }
 
 class _CollectionSheetScreenState extends ConsumerState<CollectionSheetScreen> {
-  /// Null means "the gym's own today", resolved inside `daily_collection`.
+  /// The window on screen. Starts as "today", which is `on == null`: the gym's
+  /// own today, resolved inside `daily_collection`.
   ///
   /// Deliberately not seeded with the device's date: a phone in the wrong
   /// timezone would close the wrong day
   /// (`PaymentsRepository.dailyCollection`).
-  DateTime? _on;
+  CollectionRange _range = const CollectionRange();
 
   @override
   Widget build(BuildContext context) {
     // The shell's branch selection is this sheet's filter — a filter, never a
     // permission. RLS bounds the rows either way (`branch_scope.dart`).
     final BranchScope scope = ref.watch(branchScopeProvider);
+    // The org's day, for the quick ranges and the pickers' limits.
+    final DateTime today = todayInOrgTimezone();
     final CollectionQuery query = CollectionQuery(
-      on: _on,
+      on: _range.on,
+      to: _range.to,
       branchIds: scope.effectiveBranchIds,
     );
     final AsyncValue<List<DailyCollectionRow>> sheet = ref.watch(
@@ -171,9 +177,30 @@ class _CollectionSheetScreenState extends ConsumerState<CollectionSheetScreen> {
     return Scaffold(
       body: Column(
         children: <Widget>[
-          _DayBar(
-            on: _on,
-            onPick: (DateTime? picked) => setState(() => _on = picked),
+          DayRangeBar(
+            keyPrefix: 'collection',
+            title: _range.title,
+            // What the pickers show while the window is still the open
+            // default: the org's today, for both ends.
+            from: _range.on ?? today,
+            to: _range.to ?? _range.on ?? today,
+            today: today,
+            onFromPicked: (DateTime picked) =>
+                setState(() => _range = _range.withFrom(picked, today)),
+            onToPicked: (DateTime picked) =>
+                setState(() => _range = _range.withTo(picked, today)),
+            chips: <DayRangeChip>[
+              for (final CollectionQuickRange quick
+                  in CollectionQuickRange.values)
+                DayRangeChip(
+                  id: quick.name,
+                  label: quick.label,
+                  selected: _range.isQuick(quick, today),
+                  onSelected: () => setState(
+                    () => _range = CollectionRange.quick(quick, today),
+                  ),
+                ),
+            ],
           ),
           Expanded(
             child: RefreshIndicator(
@@ -183,9 +210,7 @@ class _CollectionSheetScreenState extends ConsumerState<CollectionSheetScreen> {
                 value: sheet,
                 onRetry: () => ref.invalidate(dailyCollectionProvider(query)),
                 isEmpty: (List<DailyCollectionRow> rows) => rows.isEmpty,
-                emptyMessage: _on == null
-                    ? 'Nothing has been collected yet today.'
-                    : 'Nothing was collected on ${formatPlainDate(_on!)}.',
+                emptyMessage: _emptyMessage(_range),
                 data: (List<DailyCollectionRow> rows) =>
                     _Sheet(branches: groupCollection(rows)),
               ),
@@ -195,62 +220,17 @@ class _CollectionSheetScreenState extends ConsumerState<CollectionSheetScreen> {
       ),
     );
   }
-}
 
-class _DayBar extends StatelessWidget {
-  const _DayBar({required this.on, required this.onPick});
-
-  final DateTime? on;
-  final ValueChanged<DateTime?> onPick;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        Brand.spaceMd,
-        Brand.spaceSm,
-        Brand.spaceSm,
-        0,
-      ),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Text(
-              on == null ? 'Today' : formatPlainDate(on!),
-              style: theme.textTheme.titleLarge,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          if (on != null)
-            TextButton(
-              key: const ValueKey<String>('collection-today'),
-              onPressed: () => onPick(null),
-              child: const Text('Today'),
-            ),
-          IconButton(
-            key: const ValueKey<String>('collection-pick-day'),
-            icon: const Icon(Icons.calendar_today_outlined),
-            tooltip: 'Pick a day',
-            onPressed: () async {
-              final DateTime now = DateTime.now();
-              final DateTime? picked = await showDatePicker(
-                context: context,
-                initialDate: on ?? now,
-                firstDate: DateTime(now.year - 3),
-                lastDate: now,
-              );
-              if (picked != null) {
-                // Pinned to UTC midnight so no offset can move the day
-                // (`plain_date.dart`).
-                onPick(DateTime.utc(picked.year, picked.month, picked.day));
-              }
-            },
-          ),
-        ],
-      ),
-    );
+  static String _emptyMessage(CollectionRange range) {
+    final DateTime? on = range.on;
+    if (on == null) {
+      return 'Nothing has been collected yet today.';
+    }
+    if (range.isSpan) {
+      return 'Nothing was collected from ${formatPlainDate(on)} to '
+          '${formatPlainDate(range.to!)}.';
+    }
+    return 'Nothing was collected on ${formatPlainDate(on)}.';
   }
 }
 

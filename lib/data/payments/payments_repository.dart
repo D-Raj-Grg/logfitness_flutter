@@ -162,17 +162,19 @@ class PaymentsRepository {
   /// [on] is a `date` and defaults, inside the function, to the org's today.
   /// Omitting it is deliberately not the same as sending the device's date:
   /// a phone in the wrong timezone would otherwise close the wrong day.
+  ///
+  /// [to] closes a window `on .. to`, both ends inclusive and both the org's
+  /// own days (`20261103100000_daily_collection_date_range.sql`). Omitting it
+  /// is exactly the old single-day behaviour.
   Future<List<DailyCollectionRow>> dailyCollection({
     DateTime? on,
+    DateTime? to,
     List<String>? branchIds,
   }) {
     return guardFailures(() async {
       final List<dynamic> rows = await _client.rpc<List<dynamic>>(
         'daily_collection',
-        params: rpcParams(<String, dynamic>{
-          'p_on': on == null ? null : plainDateToWire(on),
-          'p_branch_ids': branchIds,
-        }),
+        params: dailyCollectionParams(on: on, to: to, branchIds: branchIds),
       );
       return rows
           .map((dynamic row) =>
@@ -194,6 +196,26 @@ class PaymentsRepository {
           .toList();
     });
   }
+}
+
+/// The arguments `daily_collection` is called with.
+///
+/// Pulled out of [PaymentsRepository.dailyCollection] because the round trip
+/// cannot be faked and *which* arguments go on the wire is the part worth
+/// pinning: dates are `date` values sent as `yyyy-MM-dd` (never an instant,
+/// which would ask for another day either side of midnight), and an absent
+/// date is left out entirely so the function resolves it against the org's
+/// own today and, for `p_to`, falls back to the single day `p_on`.
+Map<String, dynamic> dailyCollectionParams({
+  DateTime? on,
+  DateTime? to,
+  List<String>? branchIds,
+}) {
+  return rpcParams(<String, dynamic>{
+    'p_on': on == null ? null : plainDateToWire(on),
+    'p_to': to == null ? null : plainDateToWire(to),
+    'p_branch_ids': branchIds,
+  });
 }
 
 @riverpod
