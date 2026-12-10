@@ -13,14 +13,22 @@
 // sentence.
 //
 // Widgets call controllers; controllers call repositories (PLANNING.md §6).
+import 'package:flutter_riverpod/flutter_riverpod.dart'
+    show ProviderSubscription;
+import 'package:flutter_riverpod/misc.dart' show KeepAliveLink;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import 'package:logfitness_flutter/data/auth/current_staff.dart';
 import 'package:logfitness_flutter/data/notifications/notification_provider.dart';
 import 'package:logfitness_flutter/data/notifications/notifications_repository.dart';
+import 'package:logfitness_flutter/data/notifications/sms_modem_repository.dart';
+import 'package:logfitness_flutter/data/notifications/sms_route.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/validation/app_invite_pin.dart';
+import 'package:logfitness_flutter/features/notifications/sms_route_controllers.dart';
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_controllers.dart';
+import 'package:logfitness_flutter/features/staff/staff_identity.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 
 part 'notification_settings_actions.g.dart';
@@ -134,9 +142,10 @@ class NotificationSettingsActions extends _$NotificationSettingsActions {
   /// actually work -- every gateway accepts a plausible-looking request and
   /// only tells the truth when a handset lights up.
   ///
-  /// Refused up front when the channel has no active gateway: the send would
-  /// otherwise land in the log as `skipped` a minute later, which is an answer
-  /// nobody is still watching for.
+  /// Refused up front when nothing could carry it: the send would otherwise
+  /// land in the log as `skipped` a minute later, which is an answer nobody is
+  /// still watching for. For SMS the gym's own SIM counts as well as an active
+  /// gateway.
   Future<SettingsActionResult> sendTest({
     required NotificationChannel channel,
     required String to,
@@ -150,14 +159,16 @@ class NotificationSettingsActions extends _$NotificationSettingsActions {
       final GatewaySettings gateways = await ref.read(
         notificationGatewaysProvider.future,
       );
-      NotificationProvider? gateway;
-      for (final NotificationProvider row in gateways.rows) {
-        if (row.channel == channel && row.isActive) {
-          gateway = row;
-          break;
-        }
+      bool canCarry = gateways.rows.any(
+        (NotificationProvider row) => row.channel == channel && row.isActive,
+      );
+      if (!canCarry && channel == NotificationChannel.sms) {
+        final List<SmsModemDevice> modems = await ref
+            .read(smsModemRepositoryProvider)
+            .listSmsModemDevices();
+        canCarry = modems.any((SmsModemDevice device) => device.isConfigured);
       }
-      if (gateway == null) {
+      if (!canCarry) {
         throw const AppFailure(
           FailureKind.invalid,
           'There is no gateway on that channel yet, so nothing would go out.',
@@ -168,30 +179,50 @@ class NotificationSettingsActions extends _$NotificationSettingsActions {
         channel: channel,
         event: NotificationEvent.testMessage,
         to: trimmed,
-        // The console interpolates the gym's name here, which it has on its
-        // staff session. This app's claims carry `org_id` and no org name, and
-        // fetching one to decorate a test message is a query for nothing --
-        // the point of the test is that a handset lights up at all.
         body:
-            'Test message from your gym. If you are reading it, the gateway works.',
+            'Test message from ${await _orgName()}. If you are reading it, '
+            'the gateway works.',
         staffId: ref.read(claimsProvider)?.staffId,
       );
 
-      // "the Notifications log" upstream. This app calls that screen Messages.
-      return 'Queued. It goes out within a minute — watch Messages for what the gateway said.';
+      return 'Queued. It goes out within a minute — watch the Notifications '
+          'log for what the gateway said.';
     });
   }
 
-  /// Save one reminder row. [minAmountPaisa] is integer paisa, converted from
-  /// rupees at the form's render boundary and nowhere else (CLAUDE.md).
+  /// The gym's name, for the test message. A name that cannot be read does not
+  /// stop the test: the point is that a handset lights up.
+  Future<String> _orgName() async {
+    final ProviderSubscription<Future<CurrentStaff?>> display = ref.listen(
+      staffDisplayProvider.future,
+      (Future<CurrentStaff?>? _, Future<CurrentStaff?> _) {},
+    );
+    try {
+      final String name = (await display.read())?.orgName.trim() ?? '';
+      return name.isEmpty ? 'your gym' : name;
+    } catch (_) {
+      return 'your gym';
+    } finally {
+      display.close();
+    }
+  }
+
+  /// Save part of one reminder row: only what is passed is written, so saving
+  /// the time never touches the amount. [minAmountPaisa] is integer paisa,
+  /// converted from rupees at the form's render boundary and nowhere else
+  /// (CLAUDE.md).
+  ///
+  /// Outside [_run] on purpose. These save as the owner changes them, so two
+  /// rows in flight at once is normal, and only the rules are stale afterwards.
   Future<SettingsActionResult> saveRule({
     required String ruleId,
-    required bool enabled,
-    required int minAmountPaisa,
-    required int repeatAfterDays,
-    required String sendAtLocal,
-  }) {
-    return _run(() async {
+    bool? enabled,
+    int? minAmountPaisa,
+    int? repeatAfterDays,
+    String? sendAtLocal,
+  }) async {
+    final KeepAliveLink link = ref.keepAlive();
+    try {
       await _repository.updateNotificationRule(
         ruleId,
         enabled: enabled,
@@ -199,8 +230,17 @@ class NotificationSettingsActions extends _$NotificationSettingsActions {
         repeatAfterDays: repeatAfterDays,
         sendAtLocal: sendAtLocal,
       );
-      return 'Reminder saved.';
-    });
+      ref.invalidate(notificationRulesProvider);
+      return SettingsActionSucceeded(switch (enabled) {
+        true => 'Turned on.',
+        false => 'Turned off.',
+        null => 'saved.',
+      });
+    } catch (error, stackTrace) {
+      return SettingsActionFailed(mapError(error, stackTrace));
+    } finally {
+      link.close();
+    }
   }
 
   /// Save the gym's own wording for one event. Upserts on
@@ -275,12 +315,14 @@ class NotificationSettingsActions extends _$NotificationSettingsActions {
     try {
       final String message = await action();
       // Everything on this screen is derived from what was just written, so
-      // all three reads are stale afterwards. Invalidating rather than
+      // these reads are stale afterwards. Invalidating rather than
       // patching keeps the screen agreeing with the database, including about
       // the fields a trigger filled in.
       ref.invalidate(notificationGatewaysProvider);
       ref.invalidate(notificationRulesProvider);
       ref.invalidate(notificationTemplatePreviewProvider);
+      // A gateway change moves "can this gym send SMS".
+      ref.invalidate(smsSendingStatusProvider);
       return SettingsActionSucceeded(message);
     } catch (error, stackTrace) {
       return SettingsActionFailed(mapError(error, stackTrace));

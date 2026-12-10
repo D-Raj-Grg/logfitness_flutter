@@ -423,19 +423,19 @@ class NotificationsRepository {
 
   Future<void> updateNotificationRule(
     String ruleId, {
-    required bool enabled,
-    required int minAmountPaisa,
-    required int repeatAfterDays,
-    required String sendAtLocal,
+    bool? enabled,
+    int? minAmountPaisa,
+    int? repeatAfterDays,
+    String? sendAtLocal,
   }) async {
     return guardFailures(() async {
       await _client
           .from(_rules)
           .update(<String, dynamic>{
-            'enabled': enabled,
-            'min_amount_paisa': minAmountPaisa,
-            'repeat_after_days': repeatAfterDays,
-            'send_at_local': sendAtLocal,
+            'enabled': ?enabled,
+            'min_amount_paisa': ?minAmountPaisa,
+            'repeat_after_days': ?repeatAfterDays,
+            'send_at_local': ?sendAtLocal,
           })
           .eq('id', ruleId);
     });

@@ -1,10 +1,14 @@
-// When reminders go out, and to whom.
+// Which automatic messages go out, to whom, and when.
 //
-// Port of `logfitness_saas/components/notifications/rules-form.tsx`. One row
-// per `notification_rules` row, and the titles are `ruleTitle()`'s sentences
-// copied verbatim -- T-7 and T-1 are not two events but two rows of one
-// `renewal_reminder` with different `offset_days`, and the only thing that
-// tells an owner which row is which is the sentence.
+// Port of `logfitness_saas/components/notifications/rules-form.tsx`: the same
+// groups, names and descriptions, and the same saving -- a switch or a time
+// saves as it changes, a number saves when the owner leaves the field, and a
+// write that fails puts back what was there. T-7 and T-1 are not two events but
+// two rows of one `renewal_reminder` with different `offset_days`, so the name
+// has to carry the timing.
+//
+// On the phone each rule is one row -- name, switch and a short summary -- and
+// its description and fields open on tap.
 //
 // Money is integer paisa (CLAUDE.md). The field is edited in rupees because
 // that is what an owner thinks in, and the conversion happens exactly once, at
@@ -22,45 +26,63 @@ import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
+import 'package:logfitness_flutter/features/settings/notifications/disclosure.dart';
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_actions.dart';
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_controllers.dart';
 
-/// The sentence describing one rule. `ruleTitle()` upstream, verbatim.
+/// What the member receives. `ruleCopy().title` upstream, verbatim.
 String notificationRuleTitle(NotificationRule rule) => switch (rule.event) {
   NotificationEvent.renewalReminder =>
     rule.offsetDays == 1
-        ? 'The day before a membership ends'
-        : '${rule.offsetDays} days before a membership ends',
+        ? 'Plan ends tomorrow'
+        : 'Plan ends in ${rule.offsetDays} days',
   NotificationEvent.duesReminder =>
     rule.offsetDays == 0
-        ? 'As soon as money is outstanding'
-        : 'When money has been outstanding for ${rule.offsetDays} days',
-  NotificationEvent.birthdayGreeting => 'On a member’s birthday',
-  NotificationEvent.visitorWelcome =>
-    'As soon as a visitor is logged at the desk',
+        ? 'Payment due'
+        : 'Payment overdue by ${rule.offsetDays} days',
+  NotificationEvent.paymentReceived => 'Payment receipt',
+  NotificationEvent.duesCleared => 'Dues cleared',
+  NotificationEvent.memberWelcome => 'New member welcome',
+  NotificationEvent.membershipRenewed => 'Renewal confirmation',
+  NotificationEvent.birthdayGreeting => 'Birthday wish',
+  NotificationEvent.visitorWelcome => 'Visitor welcome',
   NotificationEvent.visitorFollowUp =>
     rule.offsetDays == 1
-        ? 'The day after a visit, if they have not joined'
-        : '${rule.offsetDays} days after a visit, if they have not joined',
-  NotificationEvent.memberWelcome =>
-    'When somebody buys their first membership',
-  NotificationEvent.paymentReceived => 'Every time money is handed over',
-  NotificationEvent.duesCleared => 'When a member has nothing left outstanding',
-  NotificationEvent.membershipRenewed =>
-    'When an existing member buys another plan; replaces the payment receipt for that sale',
+        ? 'Visitor follow-up (1 day after)'
+        : 'Visitor follow-up (${rule.offsetDays} days after)',
   NotificationEvent.unknown => 'Other',
   _ => rule.event.wire.replaceAll('_', ' '),
 };
 
-/// The highest dues threshold this form will save.
-///
-/// The console caps its rupee input at 10,000,000. This app applies the ceiling
-/// in paisa -- the unit the column is actually in, and the only unit money is
-/// allowed to travel in below the render boundary (CLAUDE.md) -- which puts the
-/// practical limit at Rs 100,000 of outstanding dues before a member is chased.
-/// **A deliberate deviation from the console's number, recorded here rather
-/// than discovered later.**
-const int kMinAmountCeilingPaisa = 10000000;
+/// When it goes out. `ruleCopy().when` upstream, verbatim.
+String notificationRuleDescription(
+  NotificationRule rule,
+) => switch (rule.event) {
+  NotificationEvent.renewalReminder =>
+    'Reminds the member to renew before their plan runs out.',
+  NotificationEvent.duesReminder =>
+    rule.offsetDays == 0
+        ? 'Asks the member to pay what they owe, starting the day it is owed.'
+        : 'Asks the member to pay once money has been owed for '
+              '${rule.offsetDays} days. Repeats until they pay.',
+  NotificationEvent.paymentReceived => 'Sent each time a payment is recorded.',
+  NotificationEvent.duesCleared => 'Sent when a member’s balance reaches zero.',
+  NotificationEvent.memberWelcome =>
+    'Sent when someone buys their first membership.',
+  NotificationEvent.membershipRenewed =>
+    'Sent when an existing member buys another plan. Replaces the payment '
+        'receipt for that sale.',
+  NotificationEvent.birthdayGreeting => 'Sent on the member’s birthday.',
+  NotificationEvent.visitorWelcome =>
+    'Sent when the front desk logs a new visitor.',
+  NotificationEvent.visitorFollowUp =>
+    'Sent only if the visitor has not joined yet.',
+  _ => '',
+};
+
+/// The highest threshold this form will save: the console's Rs 10,000,000, in
+/// the paisa the column stores.
+const int kMinAmountCeilingPaisa = 1000000000;
 
 /// Rupees, as typed, into the integer paisa the column stores.
 ///
@@ -68,13 +90,8 @@ const int kMinAmountCeilingPaisa = 10000000;
 /// separate integers and combined, so nothing is ever multiplied as a double.
 /// `null` for anything that is typed but is not an amount.
 ///
-/// **A blank field is 0, not null** -- it reads as "no minimum", which is what
-/// the column defaults to and what `min_amount_paisa = 0` means to the dues
-/// sweep: chase any outstanding amount. The console lands in the same place by
-/// a different route (`z.coerce.number().catch(0).default(0)` on an empty
-/// string), so the two clients agree. The consequence is worth knowing: an
-/// owner who clears the box and saves has not cancelled the edit, they have
-/// removed the floor.
+/// A blank string parses as 0, but the form never saves one: leaving the box
+/// empty puts the saved amount back, as the console does.
 int? rupeesFieldToPaisa(String value) {
   final String trimmed = value.trim().replaceAll(',', '');
   if (trimmed.isEmpty) return 0;
@@ -107,26 +124,48 @@ String paisaToRupeesField(int paisa) {
   return '$rupees.${remainder.toString().padLeft(2, '0')}';
 }
 
-/// The events the console gives a section of their own
-/// (`GROUPS` in `components/notifications/rules-form.tsx`, flattened). A rule
-/// for anything else -- an event added upstream after this build, which decodes
-/// to `unknown` -- is listed under "Other", as it is there.
-const Set<NotificationEvent> kListedRuleEvents = <NotificationEvent>{
-  NotificationEvent.renewalReminder,
-  NotificationEvent.duesReminder,
-  NotificationEvent.paymentReceived,
-  NotificationEvent.duesCleared,
-  NotificationEvent.memberWelcome,
-  NotificationEvent.membershipRenewed,
-  NotificationEvent.birthdayGreeting,
-  NotificationEvent.visitorWelcome,
-  NotificationEvent.visitorFollowUp,
-};
+/// The line under a closed rule.
+String _ruleSummary(
+  NotificationRule rule, {
+  required TimeOfDay sendAt,
+  required int minAmountPaisa,
+  required int repeatAfterDays,
+}) => <String>[
+  rule.isImmediate ? 'Within a minute' : sendAtToWire(sendAt),
+  if (rule.hasMinAmount) 'over Rs ${paisaToRupeesField(minAmountPaisa)}',
+  if (rule.hasRepeat) 'every $repeatAfterDays days',
+].join(' · ');
 
-/// One row, rebuilt from the saved row after a write rather than keeping
-/// whatever was typed: the database is what decides the row's final contents.
-Widget _ruleRow(NotificationRule rule) =>
-    _RuleRow(key: ValueKey<String>('${rule.id}-${rule.updatedAt}'), rule: rule);
+/// Rules grouped by what they are about. `GROUPS` upstream. A rule for any
+/// other event -- one added after this build, which decodes to `unknown` -- is
+/// listed under "Other", as it is there.
+const List<(String, List<NotificationEvent>)> _kRuleGroups =
+    <(String, List<NotificationEvent>)>[
+      ('Plan renewals', <NotificationEvent>[NotificationEvent.renewalReminder]),
+      (
+        'Payments',
+        <NotificationEvent>[
+          NotificationEvent.duesReminder,
+          NotificationEvent.paymentReceived,
+          NotificationEvent.duesCleared,
+        ],
+      ),
+      (
+        'New and returning members',
+        <NotificationEvent>[
+          NotificationEvent.memberWelcome,
+          NotificationEvent.membershipRenewed,
+          NotificationEvent.birthdayGreeting,
+        ],
+      ),
+      (
+        'Visitors',
+        <NotificationEvent>[
+          NotificationEvent.visitorWelcome,
+          NotificationEvent.visitorFollowUp,
+        ],
+      ),
+    ];
 
 class RulesForm extends ConsumerWidget {
   const RulesForm({super.key});
@@ -138,63 +177,85 @@ class RulesForm extends ConsumerWidget {
       notificationRulesProvider,
     );
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(Brand.spaceMd),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    // Every save re-reads the rules. The rows stay on screen while it does.
+    final List<NotificationRule>? loaded = rules.hasError ? null : rules.value;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
           children: <Widget>[
-            Text('Reminders', style: theme.textTheme.titleMedium),
-            const SizedBox(height: Brand.spaceXs),
-            Text(
-              'Worked out once a night at 02:30. A reminder set for earlier than '
-              'that goes out the following morning. Nothing is sent, and nothing '
-              'is charged, until a gateway is connected above.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+            Expanded(
+              child: Text(
+                'Changes save as you make them.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
-            const SizedBox(height: Brand.spaceSm),
-            AsyncValueView<List<NotificationRule>>(
-              value: rules,
-              onRetry: () => ref.invalidate(notificationRulesProvider),
-              isEmpty: (List<NotificationRule> rows) => rows.isEmpty,
-              emptyMessage: 'No reminders are set up for this gym yet.',
-              data: (List<NotificationRule> rows) {
-                // Same split as the console (`rules-form.tsx`): the reminders
-                // it has a section for, then everything else -- including a
-                // rule for an event this build cannot name -- under "Other".
-                // Hiding the second group would leave a rule the console shows
-                // and can switch on invisible here.
-                final List<NotificationRule> listed = <NotificationRule>[
-                  for (final NotificationRule rule in rows)
-                    if (kListedRuleEvents.contains(rule.event)) rule,
-                ];
-                final List<NotificationRule> other = <NotificationRule>[
-                  for (final NotificationRule rule in rows)
-                    if (!kListedRuleEvents.contains(rule.event)) rule,
-                ];
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    for (final NotificationRule rule in listed) _ruleRow(rule),
-                    if (other.isNotEmpty) ...<Widget>[
-                      const SizedBox(height: Brand.spaceSm),
-                      Text(
-                        'Other',
-                        key: const ValueKey<String>('rules-other-heading'),
-                        style: theme.textTheme.titleSmall,
-                      ),
-                      for (final NotificationRule rule in other) _ruleRow(rule),
-                    ],
-                  ],
-                );
-              },
+            const InfoButton(
+              title: 'When messages go out',
+              message:
+                  'Messages with a “Send at” time are prepared once a night at '
+                  '02:30; a time earlier than that goes out the next morning. '
+                  'The rest go out within a minute of the visit, sale or '
+                  'payment.',
             ),
           ],
         ),
-      ),
+        if (loaded != null && loaded.isNotEmpty)
+          ..._sections(theme, loaded)
+        else
+          AsyncValueView<List<NotificationRule>>(
+            value: rules,
+            onRetry: () => ref.invalidate(notificationRulesProvider),
+            isEmpty: (List<NotificationRule> rows) => rows.isEmpty,
+            emptyMessage: 'No reminders are set up for this gym yet.',
+            data: (List<NotificationRule> _) => const SizedBox.shrink(),
+          ),
+      ],
     );
+  }
+
+  List<Widget> _sections(ThemeData theme, List<NotificationRule> rows) {
+    final Set<NotificationEvent> listed = <NotificationEvent>{
+      for (final (_, List<NotificationEvent> events) in _kRuleGroups) ...events,
+    };
+    return <Widget>[
+      for (final (String title, List<NotificationEvent> events) in _kRuleGroups)
+        ..._section(theme, title, <NotificationRule>[
+          for (final NotificationEvent event in events)
+            ...rows.where((NotificationRule rule) => rule.event == event),
+        ]),
+      ..._section(theme, 'Other', <NotificationRule>[
+        for (final NotificationRule rule in rows)
+          if (!listed.contains(rule.event)) rule,
+      ], headingKey: const ValueKey<String>('rules-other-heading')),
+    ];
+  }
+
+  List<Widget> _section(
+    ThemeData theme,
+    String title,
+    List<NotificationRule> rules, {
+    Key? headingKey,
+  }) {
+    if (rules.isEmpty) return const <Widget>[];
+    return <Widget>[
+      Padding(
+        padding: const EdgeInsets.only(top: Brand.spaceSm, left: Brand.spaceXs),
+        child: Text(title, key: headingKey, style: theme.textTheme.titleSmall),
+      ),
+      Card(
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: <Widget>[
+            for (final NotificationRule rule in rules)
+              _RuleRow(key: ValueKey<String>(rule.id), rule: rule),
+          ],
+        ),
+      ),
+    ];
   }
 }
 
@@ -207,132 +268,186 @@ class _RuleRow extends ConsumerStatefulWidget {
   ConsumerState<_RuleRow> createState() => _RuleRowState();
 }
 
+/// The parts of a rule that save on their own.
+enum _RuleField { enabled, sendAt, minAmount, repeat }
+
 class _RuleRowState extends ConsumerState<_RuleRow> {
+  // What the database last agreed to; a failed write goes back to these.
   late bool _enabled;
   late TimeOfDay _sendAt;
+  late int _minAmountPaisa;
+  late int _repeatAfterDays;
+
   late final TextEditingController _minAmount;
-  late final TextEditingController _repeatAfterDays;
+  late final TextEditingController _repeat;
+  final FocusNode _minAmountFocus = FocusNode();
+  final FocusNode _repeatFocus = FocusNode();
+
+  final Set<_RuleField> _saving = <_RuleField>{};
 
   @override
   void initState() {
     super.initState();
-    _enabled = widget.rule.enabled;
-    _sendAt = widget.rule.sendAt;
+    final NotificationRule rule = widget.rule;
+    _enabled = rule.enabled;
+    _sendAt = rule.sendAt;
+    _minAmountPaisa = rule.minAmountPaisa;
+    _repeatAfterDays = rule.repeatAfterDays;
     _minAmount = TextEditingController(
-      text: paisaToRupeesField(widget.rule.minAmountPaisa),
+      text: paisaToRupeesField(_minAmountPaisa),
     );
-    _repeatAfterDays = TextEditingController(
-      text: '${widget.rule.repeatAfterDays}',
-    );
+    _repeat = TextEditingController(text: '$_repeatAfterDays');
+    _minAmountFocus.addListener(() {
+      if (!_minAmountFocus.hasFocus) unawaited(_commitMinAmount());
+    });
+    _repeatFocus.addListener(() {
+      if (!_repeatFocus.hasFocus) unawaited(_commitRepeat());
+    });
+  }
+
+  /// A re-read replaces only what changed on the server, so it cannot wipe a
+  /// number half typed into another field.
+  @override
+  void didUpdateWidget(_RuleRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final NotificationRule old = oldWidget.rule;
+    final NotificationRule rule = widget.rule;
+    if (rule.enabled != old.enabled) _enabled = rule.enabled;
+    if (rule.sendAtLocal != old.sendAtLocal) _sendAt = rule.sendAt;
+    if (rule.minAmountPaisa != old.minAmountPaisa &&
+        rule.minAmountPaisa != _minAmountPaisa) {
+      _minAmountPaisa = rule.minAmountPaisa;
+      _minAmount.text = paisaToRupeesField(_minAmountPaisa);
+    }
+    if (rule.repeatAfterDays != old.repeatAfterDays &&
+        rule.repeatAfterDays != _repeatAfterDays) {
+      _repeatAfterDays = rule.repeatAfterDays;
+      _repeat.text = '$_repeatAfterDays';
+    }
   }
 
   @override
   void dispose() {
+    _minAmountFocus.dispose();
+    _repeatFocus.dispose();
     _minAmount.dispose();
-    _repeatAfterDays.dispose();
+    _repeat.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
     final NotificationRule rule = widget.rule;
-    final bool saving = ref.watch(notificationSettingsActionsProvider);
+    final String about = <String>[
+      notificationRuleDescription(rule),
+      // These rules ride a trigger on the row that causes them, so there is no
+      // hour to choose.
+      if (rule.isImmediate) 'Goes out within a minute.',
+    ].where((String part) => part.isNotEmpty).join(' ');
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: Brand.spaceSm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          CheckboxListTile(
-            key: ValueKey<String>('rule-enabled-${rule.id}'),
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            value: _enabled,
-            title: Text(notificationRuleTitle(rule)),
-            onChanged: (bool? value) =>
-                setState(() => _enabled = value ?? false),
-          ),
-
-          if (rule.isImmediate)
-            // No hour to choose. These rules ride a trigger on the row that
-            // causes them -- the walk-in, the sale, the payment -- so offering
-            // a time here would promise a schedule that does not exist.
-            Padding(
-              padding: const EdgeInsets.only(left: Brand.spaceLg),
-              child: Text(
-                'Goes out within a minute',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.only(left: Brand.spaceLg),
-              child: OutlinedButton.icon(
-                key: ValueKey<String>('rule-time-${rule.id}'),
-                icon: const Icon(Icons.schedule_outlined, size: 18),
-                label: Text('Send at ${sendAtToWire(_sendAt)}'),
-                onPressed: () => unawaited(_pickTime()),
-              ),
-            ),
-
-          if (rule.hasMinAmount || rule.hasRepeat) ...<Widget>[
-            const SizedBox(height: Brand.spaceSm),
-            Padding(
-              padding: const EdgeInsets.only(left: Brand.spaceLg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  if (rule.hasMinAmount)
-                    TextField(
-                      key: ValueKey<String>('rule-min-amount-${rule.id}'),
-                      controller: _minAmount,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      inputFormatters: <TextInputFormatter>[
-                        FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                      ],
-                      decoration: const InputDecoration(
-                        labelText: 'Only over (Rs)',
-                      ),
-                    ),
-                  if (rule.hasMinAmount && rule.hasRepeat)
-                    const SizedBox(height: Brand.spaceSm),
-                  if (rule.hasRepeat)
-                    TextField(
-                      key: ValueKey<String>('rule-repeat-${rule.id}'),
-                      controller: _repeatAfterDays,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: <TextInputFormatter>[
-                        FilteringTextInputFormatter.digitsOnly,
-                      ],
-                      decoration: const InputDecoration(
-                        labelText: 'Ask again after (days)',
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
-
-          const SizedBox(height: Brand.spaceSm),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Padding(
-              padding: const EdgeInsets.only(left: Brand.spaceLg),
-              child: OutlinedButton(
-                key: ValueKey<String>('rule-save-${rule.id}'),
-                onPressed: saving ? null : () => unawaited(_save()),
-                child: const Text('Save'),
-              ),
-            ),
-          ),
-          const Divider(),
-        ],
+    return ExpansionTile(
+      key: ValueKey<String>('rule-tile-${rule.id}'),
+      expansionAnimationStyle: disclosureAnimation(context),
+      controlAffinity: ListTileControlAffinity.leading,
+      dense: true,
+      shape: const Border(),
+      collapsedShape: const Border(),
+      tilePadding: const EdgeInsets.symmetric(horizontal: Brand.spaceSm),
+      childrenPadding: const EdgeInsets.fromLTRB(
+        Brand.spaceMd,
+        0,
+        Brand.spaceMd,
+        Brand.spaceMd,
       ),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      title: Text(
+        notificationRuleTitle(rule),
+        style: Theme.of(context).textTheme.bodyLarge,
+      ),
+      subtitle: Text(
+        _ruleSummary(
+          rule,
+          sendAt: _sendAt,
+          minAmountPaisa: _minAmountPaisa,
+          repeatAfterDays: _repeatAfterDays,
+        ),
+      ),
+      trailing: Semantics(
+        label: notificationRuleTitle(rule),
+        child: Switch(
+          key: ValueKey<String>('rule-enabled-${rule.id}'),
+          value: _enabled,
+          onChanged: _saving.contains(_RuleField.enabled)
+              ? null
+              : (bool value) => unawaited(_setEnabled(value)),
+        ),
+      ),
+      children: <Widget>[
+        if (about.isNotEmpty) Text(about),
+        if (!rule.isImmediate) ...<Widget>[
+          const SizedBox(height: Brand.spaceSm),
+          OutlinedButton.icon(
+            key: ValueKey<String>('rule-time-${rule.id}'),
+            icon: const Icon(Icons.schedule_outlined, size: 18),
+            label: Text('Send at ${sendAtToWire(_sendAt)}'),
+            onPressed: _saving.contains(_RuleField.sendAt)
+                ? null
+                : () => unawaited(_pickTime()),
+          ),
+        ],
+        if (rule.hasMinAmount) ...<Widget>[
+          const SizedBox(height: Brand.spaceSm),
+          TextField(
+            key: ValueKey<String>('rule-min-amount-${rule.id}'),
+            controller: _minAmount,
+            focusNode: _minAmountFocus,
+            readOnly: _saving.contains(_RuleField.minAmount),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            textInputAction: TextInputAction.done,
+            inputFormatters: <TextInputFormatter>[
+              FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+            ],
+            // The iOS number pad has no Done key, so a tap elsewhere is how
+            // the field is left.
+            onTapOutside: (_) => _minAmountFocus.unfocus(),
+            decoration: InputDecoration(
+              isDense: true,
+              labelText: rule.event == NotificationEvent.duesReminder
+                  ? 'If owing over (Rs)'
+                  : 'If over (Rs)',
+            ),
+          ),
+        ],
+        if (rule.hasRepeat) ...<Widget>[
+          const SizedBox(height: Brand.spaceSm),
+          TextField(
+            key: ValueKey<String>('rule-repeat-${rule.id}'),
+            controller: _repeat,
+            focusNode: _repeatFocus,
+            readOnly: _saving.contains(_RuleField.repeat),
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.done,
+            inputFormatters: <TextInputFormatter>[
+              FilteringTextInputFormatter.digitsOnly,
+            ],
+            onTapOutside: (_) => _repeatFocus.unfocus(),
+            decoration: const InputDecoration(
+              isDense: true,
+              labelText: 'Repeat every (days)',
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _setEnabled(bool value) async {
+    final bool before = _enabled;
+    setState(() => _enabled = value);
+    await _save(
+      _RuleField.enabled,
+      enabled: value,
+      revert: () => _enabled = before,
     );
   }
 
@@ -341,66 +456,118 @@ class _RuleRowState extends ConsumerState<_RuleRow> {
       context: context,
       initialTime: _sendAt,
     );
-    if (picked != null && mounted) {
-      setState(() => _sendAt = picked);
-    }
+    if (picked == null || picked == _sendAt || !mounted) return;
+    final TimeOfDay before = _sendAt;
+    setState(() => _sendAt = picked);
+    // `HH:MM` text, never a `DateTime`. A `time` column has no date and no
+    // zone; parsing it into an instant invents both, and the org's timezone is
+    // not the phone's.
+    await _save(
+      _RuleField.sendAt,
+      sendAtLocal: sendAtToWire(picked),
+      revert: () => _sendAt = before,
+    );
   }
 
-  Future<void> _save() async {
-    final NotificationRule rule = widget.rule;
-
-    final int? paisa = rupeesFieldToPaisa(_minAmount.text);
-    if (paisa == null) {
-      showFailureSnackBar(
-        context,
-        const AppFailure(FailureKind.invalid, 'That is not an amount.'),
-      );
-      return;
+  Future<void> _commitMinAmount() async {
+    final String typed = _minAmount.text.trim();
+    final int before = _minAmountPaisa;
+    void revert() {
+      _minAmountPaisa = before;
+      _minAmount.text = paisaToRupeesField(before);
     }
-    if (paisa > kMinAmountCeilingPaisa) {
-      showFailureSnackBar(
-        context,
+
+    if (typed.isEmpty) return revert();
+    final int? paisa = rupeesFieldToPaisa(typed);
+    if (paisa == null || paisa > kMinAmountCeilingPaisa) {
+      revert();
+      _fail(
         AppFailure(
           FailureKind.invalid,
-          'The most this can be is Rs ${paisaToRupeesField(kMinAmountCeilingPaisa)}.',
+          paisa == null ? 'Enter an amount' : 'That is too large',
         ),
       );
       return;
     }
+    if (paisa == before) return;
+    _minAmountPaisa = paisa;
+    await _save(_RuleField.minAmount, minAmountPaisa: paisa, revert: revert);
+  }
 
-    final int repeat = int.tryParse(_repeatAfterDays.text.trim()) ?? 0;
-    if (repeat < 1 || repeat > 365) {
-      showFailureSnackBar(
-        context,
-        const AppFailure(
+  Future<void> _commitRepeat() async {
+    final String typed = _repeat.text.trim();
+    final int before = _repeatAfterDays;
+    void revert() {
+      _repeatAfterDays = before;
+      _repeat.text = '$before';
+    }
+
+    if (typed.isEmpty) return revert();
+    // Digits only, so a failed parse is a number too long to be an int.
+    final int days = int.tryParse(typed) ?? 366;
+    if (days < 1 || days > 365) {
+      revert();
+      _fail(
+        AppFailure(
           FailureKind.invalid,
-          'Ask again somewhere between 1 and 365 days.',
+          days < 1 ? 'At least 1 day' : 'At most 365 days',
         ),
       );
       return;
     }
+    if (days == before) return;
+    _repeatAfterDays = days;
+    await _save(_RuleField.repeat, repeatAfterDays: days, revert: revert);
+  }
 
+  Future<void> _save(
+    _RuleField field, {
+    required VoidCallback revert,
+    bool? enabled,
+    int? minAmountPaisa,
+    int? repeatAfterDays,
+    String? sendAtLocal,
+  }) async {
+    setState(() => _saving.add(field));
     final SettingsActionResult result = await ref
         .read(notificationSettingsActionsProvider.notifier)
         .saveRule(
-          ruleId: rule.id,
-          enabled: _enabled,
-          minAmountPaisa: paisa,
-          repeatAfterDays: repeat,
-          // `HH:MM` text, never a `DateTime`. A `time` column has no date and
-          // no zone; parsing it into an instant invents both, and the org's
-          // timezone is not the phone's.
-          sendAtLocal: sendAtToWire(_sendAt),
+          ruleId: widget.rule.id,
+          enabled: enabled,
+          minAmountPaisa: minAmountPaisa,
+          repeatAfterDays: repeatAfterDays,
+          sendAtLocal: sendAtLocal,
         );
     if (!mounted) return;
+    setState(() {
+      _saving.remove(field);
+      if (result is SettingsActionFailed) revert();
+    });
 
     switch (result) {
       case SettingsActionSucceeded(:final String message):
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(message)));
+          ..showSnackBar(
+            SnackBar(
+              content: Text('${notificationRuleTitle(widget.rule)}: $message'),
+            ),
+          );
       case SettingsActionFailed(:final AppFailure failure):
-        showFailureSnackBar(context, failure);
+        _fail(failure);
     }
+  }
+
+  /// Says which message did not save: the rows save on their own, so the
+  /// failure may arrive after the owner has moved on.
+  void _fail(AppFailure failure) {
+    if (!mounted) return;
+    showFailureSnackBar(
+      context,
+      AppFailure(
+        failure.kind,
+        '${notificationRuleTitle(widget.rule)}: ${failure.message}',
+      ),
+    );
   }
 }
