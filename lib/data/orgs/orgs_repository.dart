@@ -21,6 +21,7 @@ import 'package:logfitness_flutter/data/orgs/org_profile.dart';
 import 'package:logfitness_flutter/data/repository_guard.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/validation/org_letterhead.dart';
+import 'package:logfitness_flutter/domain/validation/org_preferences.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 
 part 'orgs_repository.g.dart';
@@ -48,21 +49,22 @@ class OrgsRepository {
 
   static const String _table = 'orgs';
 
-  /// The gym's standard joining fee in paisa, or zero when it has none set.
+  /// May the desk freeze memberships? On unless the owner turned it off -- no
+  /// stored value means on. Mirrors the console's `getFreezeEnabled`.
   ///
-  /// Zero is also what a failed read would mean, which is why this one does
-  /// not swallow: `guardFailures` maps the error and the caller decides. The
-  /// screens treat a missing fee as "no waiver to show" rather than blocking
-  /// the sale.
-  Future<int> standardSignupFeePaisa(String orgId) {
+  /// `freeze_membership` refuses on its own when it is off; this only decides
+  /// whether a Freeze action is offered, and what the plan line says about it.
+  /// A row RLS hides reads as on, the same as an unset key: the server's
+  /// refusal is the rule, and a hidden button must not be the thing that
+  /// stands in for it.
+  Future<bool> getFreezeEnabled(String orgId) {
     return guardFailures(() async {
       final Map<String, dynamic>? row = await _client
           .from(_table)
-          .select('standard_signup_fee_paisa')
+          .select('settings')
           .eq('id', orgId)
           .maybeSingle();
-      final Object? value = row?['standard_signup_fee_paisa'];
-      return value is int ? value : 0;
+      return freezeEnabledFromSettings(row?['settings']);
     });
   }
 
@@ -175,17 +177,4 @@ class OrgsRepository {
 @riverpod
 OrgsRepository orgsRepository(Ref ref) {
   return OrgsRepository(ref.watch(supabaseClientProvider));
-}
-
-/// The gym's list joining fee, loaded once and shared by every sale screen.
-///
-/// Resolves to zero for a session with no org claim — there is nothing to
-/// read and nothing to show.
-@riverpod
-Future<int> orgStandardSignupFee(Ref ref) async {
-  final String? orgId = ref.watch(claimsProvider)?.orgId;
-  if (orgId == null) {
-    return 0;
-  }
-  return ref.watch(orgsRepositoryProvider).standardSignupFeePaisa(orgId);
 }

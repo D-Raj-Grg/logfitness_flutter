@@ -48,6 +48,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/features/auth/auth_controller.dart';
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
+import 'package:logfitness_flutter/features/staff/branch_scope.dart';
+import 'package:logfitness_flutter/features/staff/branch_switcher.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/staff/staff_destinations.dart';
 import 'package:logfitness_flutter/features/staff/staff_drawer.dart';
@@ -92,7 +94,10 @@ class StaffShell extends ConsumerWidget {
       );
     }
 
-    final visible = destinationsFor(ref.watch(staffCapabilitiesProvider));
+    final visible = destinationsFor(
+      ref.watch(staffCapabilitiesProvider),
+      from: ref.watch(staffDestinationsProvider),
+    );
     // An id that is not in the list -- the role changed underneath it -- is
     // shown as the first destination; `ActiveStaffDestination` starts over on
     // a role change, so the two agree again on the next build.
@@ -102,12 +107,26 @@ class StaffShell extends ConsumerWidget {
         .clamp(0, visible.length - 1);
     final primary = primaryDestinations(visible);
     final selected = visible[index];
+
+    // No bar when there is nothing to navigate between -- NavigationBar
+    // asserts on fewer than two destinations, and no role in PLANNING.md §4
+    // is that narrow today but the assert is not worth risking on the next
+    // one -- and none when the screen on display is not one of the bar's own
+    // (see the header: the bar cannot highlight "nothing").
+    final bool showBar = primary.length >= 2 && primary.contains(selected);
+
+    // A count on a destination the bar is not showing is invisible unless the
+    // menu button says so: the menu-only ones, and -- while the bar is hidden
+    // -- all of them.
+    final bool menuHasCount = visible
+        .where((StaffDestination d) => !showBar || !primary.contains(d))
+        .any((StaffDestination d) => staffDestinationHasBadge(ref, d));
     void select(StaffDestination destination) => ref
         .read(activeStaffDestinationProvider.notifier)
         .select(destination.id);
 
     return Scaffold(
-      appBar: _StaffAppBar(title: selected.label),
+      appBar: _StaffAppBar(title: selected.label, menuHasCount: menuHasCount),
       drawer: StaffDrawer(
         destinations: visible,
         selected: selected,
@@ -151,12 +170,7 @@ class StaffShell extends ConsumerWidget {
           ],
         ),
       ),
-      // No bar when there is nothing to navigate between -- NavigationBar
-      // asserts on fewer than two destinations, and no role in PLANNING.md §4
-      // is that narrow today but the assert is not worth risking on the next
-      // one -- and none when the screen on display is not one of the bar's
-      // own (see the header: the bar cannot highlight "nothing").
-      bottomNavigationBar: primary.length < 2 || !primary.contains(selected)
+      bottomNavigationBar: !showBar
           ? null
           : NavigationBar(
               key: staffNavigationBarKey,
@@ -185,15 +199,20 @@ class StaffShell extends ConsumerWidget {
 }
 
 /// Chrome shared by every destination: the menu button, which screen this is,
-/// and who is signed in.
+/// and which branch is in scope.
 ///
 /// The branch switcher and Sign out are in the menu ([StaffDrawer]), not here:
 /// with the menu button taking the left edge, a switcher and a sign-out icon on
-/// the right left the title no room at 320 px.
+/// the right left the title no room at 320 px. Who is signed in is in the menu
+/// header too, so it is not repeated here.
 class _StaffAppBar extends ConsumerWidget implements PreferredSizeWidget {
-  const _StaffAppBar({this.title});
+  const _StaffAppBar({this.title, this.menuHasCount = false});
 
   final String? title;
+
+  /// Whether a destination the bar is not showing has a count, so the menu
+  /// button should say there is something behind it.
+  final bool menuHasCount;
 
   @override
   Size get preferredSize => const Size.fromHeight(kToolbarHeight);
@@ -203,25 +222,32 @@ class _StaffAppBar extends ConsumerWidget implements PreferredSizeWidget {
     final theme = Theme.of(context);
     final role = ref.watch(staffRoleProvider);
 
-    // Best-effort: claims identify the staff row by id, so the name needs a
-    // round trip. It is chrome, not content — if the read fails or is still
-    // in flight the role alone is shown rather than a spinner in the app bar.
-    final display = ref.watch(staffDisplayProvider).value;
-    final name = display?.fullName;
-    final orgName = display?.orgName;
+    // Which branch the screen below is showing. The lists filter by this scope
+    // and say nothing of it themselves, so without the label a manager of
+    // several branches cannot tell whose members they are reading. Only when
+    // there is a choice -- a single-branch gym has nothing to name -- and led
+    // with, so an ellipsis on a narrow screen cuts the role rather than it.
+    final String? scopeLabel = ref.watch(branchSwitcherOfferedProvider)
+        ? branchScopeLabel(
+            ref.watch(branchScopeProvider),
+            ref.watch(branchNamesProvider),
+          )
+        : null;
     final subtitle = <String>[
-      if (orgName != null && orgName.isNotEmpty) orgName,
+      ?scopeLabel,
       if (role != null) staffRoleLabel(role),
-      if (name != null && name.isNotEmpty) name,
     ].join(' · ');
 
+    const Widget menuIcon = Icon(Icons.menu);
     return AppBar(
       // An explicit button rather than the implied `DrawerButton`: the owner
       // asked for a "menu" button, and the implied one is announced as
       // "Open navigation menu" and drawn as a different glyph.
       leading: IconButton(
         key: staffMenuButtonKey,
-        icon: const Icon(Icons.menu),
+        icon: menuHasCount
+            ? const Badge(smallSize: 8, child: menuIcon)
+            : menuIcon,
         tooltip: 'Menu',
         onPressed: () => Scaffold.of(context).openDrawer(),
       ),

@@ -1,7 +1,9 @@
 // Mirrors the `public.member_overview` view -- one row per member with the
 // current membership and the outstanding dues already joined on. See
 // `logfitness_saas/supabase/migrations/20260905120800_member_spine_views_and_reports.sql`
-// and `20260905190000_member_overview_knows_a_new_member.sql`.
+// and `20260905190000_member_overview_knows_a_new_member.sql`; `last_visit_on`,
+// `card_no` and `freeze_available` were appended later (the last in
+// `20261209140000_freeze_edge_cases.sql`).
 //
 // This, not `members`, is what the staff list reads: the desk needs the plan,
 // the expiry and the dues in the same round trip, and doing that as three
@@ -82,6 +84,20 @@ abstract class MemberOverview with _$MemberOverview {
     // read identically off the current-membership columns alone.
     required bool hasMembershipHistory,
     DateTime? archivedAt,
+    // The newest check-in's day, `attendance.attended_on`. Null for a member
+    // who has never been in.
+    @NullablePlainDateConverter() DateTime? lastVisitOn,
+    // The number printed on the member's live card, from `card_stock`. Null
+    // when they have none. An `integer` in Postgres.
+    int? cardNo,
+    // Days the current membership may be frozen for, from
+    // `membership_freeze_allowance` -- 0 when the owner has switched freezing
+    // off, the plan carries no freeze days, the membership was frozen before,
+    // or it is not `active`. One definition for the RPC, the console and this
+    // app (`20261209140000_freeze_edge_cases.sql`), so a Freeze button the
+    // view says is not on offer is one the RPC would refuse anyway. Nullable
+    // because a view column is; read it as `?? 0`.
+    int? freezeAvailable,
   }) = _MemberOverview;
 
   const MemberOverview._();

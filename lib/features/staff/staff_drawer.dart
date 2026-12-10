@@ -52,23 +52,6 @@ const double _tilePadding = Brand.spaceMd - Brand.spaceXs;
 /// the section labels start here too, so everything lines up.
 const double _contentInset = _tilePadding + Brand.spaceMd;
 
-/// [icon] for [destination], wearing its count badge when
-/// [StaffDestination.badge] yields a positive number.
-///
-/// Shared by the drawer and the bottom bar so a destination that is on both
-/// shows the same count on both. Must be called while building a widget that
-/// owns [ref]: the hook may `ref.watch`, and the badge follows what it
-/// watches.
-Widget staffDestinationIcon(
-  WidgetRef ref,
-  StaffDestination destination,
-  IconData icon,
-) {
-  final int count = destination.badge?.call(ref) ?? 0;
-  final Icon glyph = Icon(icon);
-  return count > 0 ? Badge.count(count: count, child: glyph) : glyph;
-}
-
 /// The side menu. Place it in `Scaffold.drawer`.
 class StaffDrawer extends ConsumerWidget {
   const StaffDrawer({

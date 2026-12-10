@@ -41,7 +41,6 @@ class StaffDestination {
     this.builder,
     this.badge,
     this.group = StaffDestinationGroup.daily,
-    this.description = '',
   });
 
   /// Stable identifier, used as the widget key and in tests. Never shown.
@@ -89,9 +88,6 @@ class StaffDestination {
   /// Which labelled section of the side menu this belongs to.
   final StaffDestinationGroup group;
 
-  /// One short line describing this destination. Empty for none.
-  final String description;
-
   /// Whether [capabilities] is offered this destination.
   bool isVisibleTo(Set<StaffCapability> capabilities) {
     // [requiresAny], when given, is the whole rule. Falling through to the
@@ -124,7 +120,6 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     label: 'Members',
     icon: Icons.people_outline,
     selectedIcon: Icons.people,
-    description: 'Find, renew and look after members',
     requires: StaffCapability.lookUpMember,
     builder: _membersScreen,
   ),
@@ -133,7 +128,6 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     label: 'Visitors',
     icon: Icons.meeting_room_outlined,
     selectedIcon: Icons.meeting_room,
-    description: 'Walk-ins and follow-ups',
     requires: StaffCapability.walkInSignup,
     builder: _visitorsScreen,
   ),
@@ -142,7 +136,6 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     label: 'Collection',
     icon: Icons.payments_outlined,
     selectedIcon: Icons.payments,
-    description: 'Payments taken today and the cash drawer',
     requires: StaffCapability.viewTodaysCollection,
     builder: _collectionScreen,
   ),
@@ -154,7 +147,6 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     label: 'Classes',
     icon: Icons.event_outlined,
     selectedIcon: Icons.event,
-    description: 'Your classes and who is booked',
     requires: StaffCapability.manageOwnClasses,
   ),
   // Arrears is the only report built, and it is the one a counter acts on
@@ -167,7 +159,6 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     icon: Icons.bar_chart_outlined,
     selectedIcon: Icons.bar_chart,
     group: StaffDestinationGroup.insight,
-    description: 'Who owes money and for how long',
     requires: StaffCapability.viewBranchReports,
     builder: _reportsScreen,
   ),
@@ -187,7 +178,6 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     icon: Icons.sms_outlined,
     selectedIcon: Icons.sms,
     group: StaffDestinationGroup.insight,
-    description: 'Messages sent, and announcements to everyone',
     requiresAny: <StaffCapability>{
       StaffCapability.viewNotificationLog,
       StaffCapability.sendAnnouncement,
@@ -205,7 +195,6 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     label: 'Check-in',
     icon: Icons.qr_code_scanner_outlined,
     selectedIcon: Icons.qr_code_scanner,
-    description: 'Scan or look up a member at the door',
     requires: StaffCapability.checkIn,
     builder: _checkInScreen,
   ),
@@ -220,7 +209,6 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     icon: Icons.badge_outlined,
     selectedIcon: Icons.badge,
     group: StaffDestinationGroup.account,
-    description: 'Invite colleagues, roles and branches',
     requires: StaffCapability.manageStaff,
     builder: _staffScreen,
   ),
@@ -235,7 +223,6 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     icon: Icons.settings_outlined,
     selectedIcon: Icons.settings,
     group: StaffDestinationGroup.account,
-    description: 'Gym details, messaging and appearance',
     builder: _settingsScreen,
   ),
 ];
@@ -283,11 +270,24 @@ Widget _staffScreen() => const StaffListScreen();
 /// (Material 3 allows up to five).
 const int maxPrimaryDestinations = 4;
 
+/// The destinations the app offers, as a provider so a test can swap the list
+/// (to give one a badge, say) without the shell, the menu and
+/// [ActiveStaffDestination] each needing a seam of their own. In the app it is
+/// always [staffDestinations].
+final staffDestinationsProvider = Provider<List<StaffDestination>>(
+  (ref) => staffDestinations,
+);
+
 /// The destinations [capabilities] is offered, in declaration order.
-List<StaffDestination> destinationsFor(Set<StaffCapability> capabilities) =>
-    staffDestinations
-        .where((destination) => destination.isVisibleTo(capabilities))
-        .toList(growable: false);
+///
+/// [from] is the list to filter -- [staffDestinations] unless a caller read it
+/// from [staffDestinationsProvider].
+List<StaffDestination> destinationsFor(
+  Set<StaffCapability> capabilities, {
+  List<StaffDestination> from = staffDestinations,
+}) => from
+    .where((destination) => destination.isVisibleTo(capabilities))
+    .toList(growable: false);
 
 /// The destinations that get a slot in the bottom bar: the first
 /// [maxPrimaryDestinations] of [visible], in declaration order.
@@ -298,3 +298,26 @@ List<StaffDestination> primaryDestinations(List<StaffDestination> visible) =>
     visible.length <= maxPrimaryDestinations
     ? visible
     : visible.sublist(0, maxPrimaryDestinations);
+
+/// [icon] for [destination], wearing its count badge when
+/// [StaffDestination.badge] yields a positive number.
+///
+/// Used by the side menu and the bottom bar, so a destination that is on both
+/// shows the same count on both. Must be called while building a widget that
+/// owns [ref]: the hook may `ref.watch`, and the badge follows what it
+/// watches.
+Widget staffDestinationIcon(
+  WidgetRef ref,
+  StaffDestination destination,
+  IconData icon,
+) {
+  final int count = destination.badge?.call(ref) ?? 0;
+  final Icon glyph = Icon(icon);
+  return count > 0 ? Badge.count(count: count, child: glyph) : glyph;
+}
+
+/// Whether [destination] has a count to show right now. For the shell's menu
+/// button, which asks about destinations that are not on the bar. Same rules
+/// and same caller requirements as [staffDestinationIcon].
+bool staffDestinationHasBadge(WidgetRef ref, StaffDestination destination) =>
+    (destination.badge?.call(ref) ?? 0) > 0;
