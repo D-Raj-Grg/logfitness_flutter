@@ -527,7 +527,8 @@ class _CountLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final MemberListState? state = listing.value;
+    // A failed re-read keeps the old value; its count is no longer true.
+    final MemberListState? state = listing.hasError ? null : listing.value;
     String? label;
     if (state != null && state.rows.isNotEmpty) {
       // Both numbers, because "25" alone does not say whether the desk is

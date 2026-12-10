@@ -16,6 +16,7 @@ import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/attendance/check_in_screen.dart';
 import 'package:logfitness_flutter/features/attendance/in_gym_now_section.dart';
 import 'package:logfitness_flutter/features/attendance/today_check_ins.dart';
+import 'package:logfitness_flutter/features/attendance/in_gym_controller.dart';
 import 'package:logfitness_flutter/features/auth/auth_controller.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/supabase/app_claims.dart';
@@ -47,6 +48,7 @@ class _FakeAttendanceRepository implements AttendanceRepository {
   final List<String> checkedOut = <String>[];
   CheckOutResult result = const CheckOutResult(ok: true);
   Object? error;
+  Object? rosterError;
 
   /// Whether a check-out takes the person off the roster, as the server does.
   bool removesFromRoster = true;
@@ -69,6 +71,9 @@ class _FakeAttendanceRepository implements AttendanceRepository {
   @override
   Future<List<InGymRow>> inGymNow({List<String>? branchIds}) async {
     inGymCalls++;
+    if (rosterError != null) {
+      throw rosterError!;
+    }
     return List<InGymRow>.of(roster);
   }
 
@@ -268,6 +273,32 @@ void main() {
       expect(find.text('Anjali Shrestha'), findsNothing);
       expect(find.text('Bikash Gurung'), findsOneWidget);
       expect(find.text('They were already checked out.'), findsNothing);
+    });
+
+    testWidgets('a failed re-read takes the old count away', (
+      WidgetTester tester,
+    ) async {
+      final _FakeAttendanceRepository attendance = _FakeAttendanceRepository(
+        <InGymRow>[_person('a-1'), _person('a-2', name: 'Bikash Gurung')],
+      );
+      await _pump(tester, trackCheckOut: true, attendance: attendance);
+      final Finder count = find.descendant(
+        of: find.byKey(inGymNowKey),
+        matching: find.text('2'),
+      );
+      expect(count, findsOneWidget);
+
+      attendance.rosterError = const PostgrestException(
+        message: 'permission denied',
+        code: '42501',
+      );
+      ProviderScope.containerOf(
+        tester.element(find.byKey(inGymNowKey)),
+      ).invalidate(inGymNowProvider);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('refused'), findsWidgets);
+      expect(count, findsNothing);
     });
 
     testWidgets('a refusal is shown under the row it belongs to', (

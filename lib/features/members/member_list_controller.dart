@@ -131,8 +131,13 @@ class MemberListState {
 }
 
 class MemberList extends AsyncNotifier<MemberListState> {
+  /// Which read of page one this is, so a [loadMore] can tell that the list it
+  /// was appending to has since been thrown away and re-read.
+  int _generation = 0;
+
   @override
   Future<MemberListState> build() async {
+    _generation++;
     // Watching all three is what makes an edit -- to the filter menu, the
     // search box, or the shell's branch switcher -- re-query from page one.
     final MemberSort sort = ref.watch(memberSortProvider);
@@ -178,6 +183,7 @@ class MemberList extends AsyncNotifier<MemberListState> {
       pageSize: query.pageSize,
     );
 
+    final int generation = _generation;
     try {
       final MemberListResult result = await ref
           .read(membersRepositoryProvider)
@@ -186,6 +192,9 @@ class MemberList extends AsyncNotifier<MemberListState> {
             branchIds: scope.effectiveBranchIds,
             sort: ref.read(memberSortProvider),
           );
+      // The filter, sort or branch moved on, or the list was re-read, while
+      // this was in flight: the page belongs to a list that is gone.
+      if (generation != _generation) return;
       state = AsyncValue<MemberListState>.data(
         MemberListState(
           rows: <MemberOverview>[...current.rows, ...result.rows],
@@ -195,6 +204,7 @@ class MemberList extends AsyncNotifier<MemberListState> {
         ),
       );
     } catch (error, stackTrace) {
+      if (generation != _generation) return;
       // A failed *append* must not blank the rows already on screen, so this
       // stays a data state and carries the failure in it. It still has to
       // reach the person -- a `42501` on page four means this desk may not

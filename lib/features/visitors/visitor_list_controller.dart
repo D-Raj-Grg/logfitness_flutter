@@ -169,8 +169,13 @@ class VisitorListState {
 
 @riverpod
 class VisitorList extends _$VisitorList {
+  /// Which read of page one this is, so a [loadMore] can tell that the list it
+  /// was appending to has since been thrown away and re-read.
+  int _generation = 0;
+
   @override
   Future<VisitorListState> build() async {
+    _generation++;
     // Watching the filter is what makes an edit re-query from page one.
     final filter = ref.watch(visitorFilterProvider);
     final repository = ref.read(visitorsRepositoryProvider);
@@ -217,10 +222,15 @@ class VisitorList extends _$VisitorList {
       pageSize: filter.pageSize,
     );
 
+    final generation = _generation;
+    // The filter or branch moved on, the list was re-read, or the screen is
+    // gone: the page belongs to a list that no longer exists.
+    bool stale() => !ref.mounted || generation != _generation;
     try {
       final repository = ref.read(visitorsRepositoryProvider);
       final page = await repository.listVisitors(next);
       final hints = await _hintsFor(repository, page.rows);
+      if (stale()) return;
       state = AsyncValue<VisitorListState>.data(
         VisitorListState(
           rows: <Visitor>[...current.rows, ...page.rows],
@@ -231,6 +241,7 @@ class VisitorList extends _$VisitorList {
         ),
       );
     } catch (error, stackTrace) {
+      if (stale()) return;
       // A failed *append* must not blank the rows already on screen, so this
       // stays a data state and carries the failure in it. The failure still
       // has to reach the person: the screen reads `appendFailure` and shows

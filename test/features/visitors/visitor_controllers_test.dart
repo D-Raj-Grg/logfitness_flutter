@@ -2,6 +2,8 @@
 // network, no real Supabase client. The fake `implements` the repository, the
 // house pattern from auth_controller_test.dart, so the controller is tested
 // through the same surface a screen calls.
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/visitors/visitor.dart';
@@ -35,6 +37,9 @@ class FakeVisitorsRepository implements VisitorsRepository {
   Object? listError;
   Object? writeError;
 
+  /// Holds back any page after the first until completed.
+  Completer<void>? nextPageGate;
+
   int convertCallCount = 0;
   String? lastConvertedVisitorId;
   String? lastConvertedMemberId;
@@ -53,6 +58,10 @@ class FakeVisitorsRepository implements VisitorsRepository {
     listCalls.add(filter);
     if (listError != null) {
       throw listError!;
+    }
+    final gate = nextPageGate;
+    if (gate != null && filter.page > 1) {
+      await gate.future;
     }
     return VisitorPage(
       rows: <Visitor>[_visitor('v-${filter.page}')],
@@ -220,6 +229,22 @@ void main() {
 
       await container.read(visitorListProvider.notifier).loadMore();
       expect(repository.listCalls, hasLength(callsBefore));
+    });
+
+    test('a page that arrives after the filter moved on is dropped', () async {
+      container.listen(visitorListProvider, (_, _) {});
+      await container.read(visitorListProvider.future);
+      final gate = repository.nextPageGate = Completer<void>();
+      final late = container.read(visitorListProvider.notifier).loadMore();
+
+      container.read(visitorFilterProvider.notifier).setQuery('9800');
+      await container.read(visitorListProvider.future);
+      gate.complete();
+      await late;
+
+      final state = container.read(visitorListProvider).value!;
+      expect(state.rows.map((Visitor v) => v.id), <String>['v-1']);
+      expect(state.page, 1);
     });
 
     test('a failed append keeps the rows and reports why', () async {

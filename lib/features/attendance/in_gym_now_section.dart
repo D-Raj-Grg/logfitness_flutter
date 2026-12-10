@@ -41,7 +41,8 @@ class InGymNowSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ThemeData theme = Theme.of(context);
     final AsyncValue<List<InGymRow>> roster = ref.watch(inGymNowProvider);
-    final List<InGymRow>? rows = roster.value;
+    // A failed re-read keeps the old value; its count is no longer true.
+    final List<InGymRow>? rows = roster.hasError ? null : roster.value;
 
     return Padding(
       key: inGymNowKey,
