@@ -70,6 +70,11 @@ String appInviteChannelLabel(AppInviteChannel channel) => switch (channel) {
   AppInviteChannel.email => 'Email',
 };
 
+/// "by SMS" / "by email" on the Send button: the console writes the channel in
+/// the sentence, so only SMS keeps its capitals (the chip beside it is titled).
+String _viaWord(AppInviteChannel channel) =>
+    channel == AppInviteChannel.sms ? 'SMS' : 'email';
+
 /// The word for what is missing when a member is skipped: "mobile" or "email".
 String _noContactWord(AppInviteChannel channel) =>
     channel == AppInviteChannel.sms ? 'mobile' : 'email';
@@ -619,10 +624,8 @@ class _AppInviteSheetState extends ConsumerState<AppInviteSheet> {
                         sending
                             ? 'Sending...'
                             : bulk
-                            ? 'Send to $bulkEligible by '
-                                  '${appInviteChannelLabel(_channel)}'
-                            : 'Send invite by '
-                                  '${_channel == AppInviteChannel.sms ? 'SMS' : 'email'}',
+                            ? 'Send to $bulkEligible by ${_viaWord(_channel)}'
+                            : 'Send invite by ${_viaWord(_channel)}',
                       ),
                     ),
                   ),

@@ -42,6 +42,7 @@ import 'package:logfitness_flutter/features/members/member_labels.dart';
 import 'package:logfitness_flutter/features/members/member_list_controller.dart';
 import 'package:logfitness_flutter/features/members/register_member_screen.dart';
 import 'package:logfitness_flutter/features/notifications/member_message_sheet.dart';
+import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// The chips, in the console's order (`STATUS_OPTIONS` in
@@ -62,6 +63,13 @@ const List<MemberListFilter?> _filterChips = <MemberListFilter?>[
 /// The widget key for one chip, so a test can tap "Archived" by name.
 Key memberFilterChipKey(MemberListFilter? filter) =>
     ValueKey<String>('member-filter-${filter?.wire ?? 'all'}');
+
+/// `StaffDestination.id` of the Members destination. Spelled here, not read
+/// from `staff_destinations.dart`, which imports this screen. The tests in
+/// `active_staff_destination_test.dart` and `member_list_app_state_test.dart`
+/// select it by this id, so a rename fails a test rather than silently
+/// stopping the refresh.
+const String _membersDestinationId = 'members';
 
 class MemberListScreen extends ConsumerStatefulWidget {
   const MemberListScreen({super.key});
@@ -128,6 +136,23 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
       StaffCapability.bulkInviteToApp,
     );
 
+    // The shell keeps this screen mounted behind the other destinations, so
+    // the chips and the adoption line below would otherwise be whatever they
+    // were the first time they were read. Coming back to Members is the
+    // moment the desk next looks at them: read them again. Only the change
+    // *to* active counts, so the first build (and a screen mounted outside
+    // the shell) does not double-fetch.
+    ref.listen<bool>(
+      activeStaffDestinationProvider.select(
+        (String id) => id == _membersDestinationId,
+      ),
+      (bool? wasActive, bool isActive) {
+        if (isActive && wasActive == false) {
+          _refreshAppState();
+        }
+      },
+    );
+
     // An append that failed has to be said out loud: a list that silently
     // stops growing is indistinguishable from one that has ended.
     ref.listen<AsyncValue<MemberListState>>(memberListProvider, (
@@ -171,7 +196,13 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
           _CountLine(listing: listing),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () => ref.read(memberListProvider.notifier).refresh(),
+              // Pull-to-refresh is the desk saying "show me now", and "who is
+              // on the app" is half of what this list shows: re-read it with
+              // the rows, not just the rows.
+              onRefresh: () {
+                _refreshAppState();
+                return ref.read(memberListProvider.notifier).refresh();
+              },
               child: AsyncValueView<MemberListState>(
                 value: listing,
                 onRetry: () => ref.invalidate(memberListProvider),
@@ -281,6 +312,14 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
     ref.read(memberQueryProvider.notifier)
       ..setQuery('')
       ..setStatus(null);
+  }
+
+  /// Re-reads the "On app" / "Invited" chips and the adoption line. Both stay
+  /// on screen with what they had until the new answer lands (`.value` keeps
+  /// the previous data while a provider reloads), so nothing blanks.
+  void _refreshAppState() {
+    ref.invalidate(memberAppStateProvider);
+    ref.invalidate(memberAppAdoptionProvider);
   }
 
   Future<void> _openRegister(BuildContext context) async {

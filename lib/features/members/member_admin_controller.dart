@@ -104,19 +104,6 @@ class MemberAdmin extends Notifier<bool> {
     });
   }
 
-  /// Sends the member-app invitation.
-  Future<MemberAdminOutcome> inviteToApp({
-    required String memberId,
-    required String email,
-  }) {
-    return _run(memberId, () async {
-      final invited = await ref
-          .read(membersRepositoryProvider)
-          .inviteMemberToApp(memberId: memberId, email: email);
-      return 'Invitation sent to $invited';
-    });
-  }
-
   /// Uploads a photo for this member and points the row at it.
   ///
   /// Upload first, then store the path. An upload that lands and a row update

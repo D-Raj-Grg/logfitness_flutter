@@ -243,6 +243,53 @@ void main() {
     });
   });
 
+  group('a refused read is not retried', () {
+    // Riverpod 3 retries a failed provider after 200 ms, then 400 ms, ... The
+    // database's refusal of this text, member or role will not change, so the
+    // sentence should show once and stay.
+    test('the preview asks the database once', () async {
+      repository.previewError = appInviteFailure(
+        PostgrestException(message: 'Put {{pin}} in the text.', code: '23514'),
+        kPreviewFallback,
+      );
+      final ProviderContainer reader = _container(repository);
+      const AppInvitePreviewRequest request = (
+        memberId: 'm-1',
+        format: AppInviteFormat.custom,
+        channel: AppInviteChannel.sms,
+        customBody: 'Hello',
+      );
+      final ProviderSubscription<AsyncValue<AppInvitePreview>> hold = reader
+          .listen(appInvitePreviewProvider(request), (_, _) {});
+      addTearDown(hold.close);
+
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+
+      expect(repository.previews, hasLength(1));
+      expect(hold.read().hasError, isTrue);
+    });
+
+    test('the bulk head-count asks the database once', () async {
+      repository.countError = appInviteFailure(
+        PostgrestException(message: 'Not allowed.', code: '42501'),
+        kCountFallback,
+      );
+      final ProviderContainer reader = _container(repository);
+      const AppInviteBulkKey key = (
+        audience: AppInviteAudience.notOnApp,
+        channel: AppInviteChannel.sms,
+      );
+      final ProviderSubscription<AsyncValue<AppInviteBulkCount>> hold = reader
+          .listen(appInviteBulkCountProvider(key), (_, _) {});
+      addTearDown(hold.close);
+
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+
+      expect(repository.counts, hasLength(1));
+      expect(hold.read().hasError, isTrue);
+    });
+  });
+
   test('MemberIdSet compares by contents, whatever the order', () {
     expect(
       MemberIdSet(<String>['b', 'a']),

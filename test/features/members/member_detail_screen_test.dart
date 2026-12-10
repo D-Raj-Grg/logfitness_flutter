@@ -54,6 +54,8 @@ MemberOverview _overview({
 Member _member({
   DateTime? invitedAt,
   DateTime? acceptedAt,
+  DateTime? appInvitedAt,
+  DateTime? appFirstLoginAt,
   DateTime? archivedAt,
   String? archivedReason,
 }) => Member(
@@ -67,6 +69,8 @@ Member _member({
   joinedOn: DateTime.utc(2026, 1, 4),
   invitedAt: invitedAt,
   acceptedAt: acceptedAt,
+  appInvitedAt: appInvitedAt,
+  appFirstLoginAt: appFirstLoginAt,
   archivedAt: archivedAt,
   archivedReason: archivedReason,
   createdAt: DateTime.utc(2026, 1, 4),
@@ -355,6 +359,42 @@ void main() {
       );
 
       expect(find.text('App invite pending'), findsOneWidget);
+    });
+
+    testWidgets('an invite sent by PIN login is pending until they sign in', (
+      WidgetTester tester,
+    ) async {
+      // `invite_member_to_app` writes `app_invited_at` and never the legacy
+      // `invited_at`, so this is the case the notice exists for now.
+      await _pump(
+        tester,
+        _overrides(
+          members: _FakeMembersRepository(
+            member: _member(appInvitedAt: DateTime.utc(2026, 12, 8, 6)),
+          ),
+        ),
+      );
+
+      expect(find.text('App invite pending'), findsOneWidget);
+      expect(find.textContaining('not yet signed in'), findsOneWidget);
+    });
+
+    testWidgets('a member who has signed in to the app is not pending', (
+      WidgetTester tester,
+    ) async {
+      await _pump(
+        tester,
+        _overrides(
+          members: _FakeMembersRepository(
+            member: _member(
+              appInvitedAt: DateTime.utc(2026, 12, 8, 6),
+              appFirstLoginAt: DateTime.utc(2026, 12, 9, 6),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('App invite pending'), findsNothing);
     });
 
     testWidgets('an accepted invite is not pending', (

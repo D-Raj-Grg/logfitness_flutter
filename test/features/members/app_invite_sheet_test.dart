@@ -444,7 +444,7 @@ void main() {
 
       expect(repository.counts.last.$2, AppInviteChannel.email);
       expect(find.textContaining('3 skipped (no email).'), findsOneWidget);
-      expect(find.text('Send to 12 by Email'), findsOneWidget);
+      expect(find.text('Send to 12 by email'), findsOneWidget);
     });
 
     testWidgets('nobody to invite means nothing to send', (tester) async {

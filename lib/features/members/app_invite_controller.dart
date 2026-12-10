@@ -21,10 +21,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/data/members/app_invite.dart';
 import 'package:logfitness_flutter/data/members/app_invite_repository.dart';
+import 'package:logfitness_flutter/data/members/member_list_query.dart'
+    show defaultMemberPageSize;
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/members/member_detail_controller.dart';
 import 'package:logfitness_flutter/features/notifications/send_message_controller.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
+
+/// Riverpod 3 retries a failed provider ten times over about 38 s. The invite
+/// reads fail for a reason that does not change on a retry -- the database
+/// refused custom text with no `{{pin}}`, a typed link, a missing contact, or
+/// this role -- so a retry only keeps the sentence waiting on a spinner.
+Duration? _neverRetry(int retryCount, Object error) => null;
 
 /// The inputs a preview is rendered for. A record, so two equal requests are
 /// the same provider.
@@ -58,7 +66,7 @@ final appInvitePreviewProvider = FutureProvider.autoDispose
             customBody: request.customBody,
             channel: request.channel,
           );
-    });
+    }, retry: _neverRetry);
 
 /// How many members a bulk invite would reach. Owners and managers only; the
 /// RPC refuses anyone else and that refusal is the provider's error.
@@ -70,7 +78,7 @@ final appInviteBulkCountProvider = FutureProvider.autoDispose
       return ref
           .watch(appInviteRepositoryProvider)
           .appInviteBulkCount(key.audience, channel: key.channel);
-    });
+    }, retry: _neverRetry);
 
 /// A set of member ids, compared by contents, so a family can be keyed on "this
 /// page of the list". Sorted and de-duplicated, like `MemberPhotoPaths`.
@@ -91,7 +99,12 @@ class MemberIdSet {
 
 /// How many rows the list asks the database about at once. Bounded so the
 /// `in (...)` filter never grows with how far the desk has scrolled.
-const int kAppStateChunk = 50;
+///
+/// One page, on purpose: chunks that line up with the pages keep their key when
+/// the next page is appended, so the chips already on screen are not thrown
+/// away and re-fetched on every "load more" (a 50-id chunk would be re-keyed
+/// by each page that lands inside it).
+const int kAppStateChunk = defaultMemberPageSize;
 
 /// Invite and sign-in state for one chunk of the list -- what the "On app" and
 /// "Invited" chips read. A failed read is just no chips: the list is the

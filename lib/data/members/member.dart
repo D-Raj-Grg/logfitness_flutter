@@ -78,6 +78,18 @@ abstract class Member with _$Member {
   /// working list unless explicitly asked for.
   bool get isArchived => archivedAt != null;
 
-  /// True when a member-app invitation is outstanding: sent, never accepted.
-  bool get hasPendingInvite => invitedAt != null && acceptedAt == null;
+  /// When the member-app invitation now outstanding was sent, or null when
+  /// there is none: sent, and the member has neither signed in to the app
+  /// (`app_first_login_at`) nor linked an account the old email way
+  /// (`accepted_at`).
+  ///
+  /// `app_invited_at` is what `invite_member_to_app` writes; `invited_at` is
+  /// the legacy email link's column, kept as the fallback for members invited
+  /// that way before the app moved to PIN login.
+  DateTime? get pendingInviteAt => appFirstLoginAt == null && acceptedAt == null
+      ? (appInvitedAt ?? invitedAt)
+      : null;
+
+  /// True when a member-app invitation is outstanding.
+  bool get hasPendingInvite => pendingInviteAt != null;
 }

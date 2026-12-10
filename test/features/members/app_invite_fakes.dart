@@ -177,8 +177,12 @@ class FakeAppInviteRepository implements AppInviteRepository {
     notInvited: 30,
   );
 
+  /// How many times `appAdoption` was asked, for "was it read again".
+  int adoptionReads = 0;
+
   @override
   Future<AppAdoption> appAdoption({List<String>? branchIds}) async {
+    adoptionReads++;
     final AppAdoption? value = adoption;
     if (value == null) {
       throw StateError('adoption unavailable');

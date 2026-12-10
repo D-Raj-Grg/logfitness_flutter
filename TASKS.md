@@ -782,12 +782,16 @@ Work is on branch `feat/v2`.
       capabilities `inviteToApp` (front desk and up) and `bulkInviteToApp`
       (owner, manager). `Member` gained the four `app_*` columns and
       `NotificationMessage` the SIM `delivery_status` / `delivered_at`. Two
-      deliberate differences from the console: no QR of the download link (a
-      member scanning the staff phone's own screen is not a thing, and the stack
-      has no QR package; the link is shown as selectable text), and a bulk
-      failure toast carries `first_error`. The old email-link invitation tile is
-      gone; `MembersRepository.inviteMemberToApp` and `MemberAdmin.inviteToApp`
-      (the `invite_member` RPC) are now unused and can be deleted.
+      deliberate differences from the console: no QR of the download link (the
+      stack has no QR package, so the link is shown as selectable text; a copy
+      or share button on it would close most of the gap), and a bulk failure
+      toast carries `first_error`. The old email-link invitation tile is gone,
+      and so is its code (`MembersRepository.inviteMemberToApp`,
+      `MemberAdmin.inviteToApp`, the `invite_member` RPC call). The list's
+      chips and adoption line are re-read on pull-to-refresh and whenever
+      Members becomes the active destination again (Fix round 1). The profile's
+      "App invite pending" notice now reads the `app_*` columns (the new RPC
+      never writes the legacy `invited_at`).
 
 ## Open questions
 

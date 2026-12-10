@@ -16,6 +16,7 @@ import 'package:logfitness_flutter/data/members/members_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/auth/auth_controller.dart';
 import 'package:logfitness_flutter/features/members/member_list_screen.dart';
+import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
 import 'package:logfitness_flutter/supabase/app_claims.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 
@@ -45,7 +46,10 @@ class _FakeMembersRepository implements MembersRepository {
     MemberListQuery query, {
     List<String>? branchIds,
   }) async => MemberListResult(
-    rows: rows,
+    rows: rows
+        .skip((query.page - 1) * query.pageSize)
+        .take(query.pageSize)
+        .toList(),
     total: rows.length,
     page: query.page,
     pageSize: query.pageSize,
@@ -71,6 +75,7 @@ Future<void> _pump(
   WidgetTester tester, {
   required FakeAppInviteRepository invites,
   StaffRole role = StaffRole.owner,
+  List<MemberOverview>? members,
 }) async {
   final AppClaims claims = AppClaims(
     orgId: 'org-1',
@@ -82,11 +87,14 @@ Future<void> _pump(
     ProviderScope(
       overrides: [
         membersRepositoryProvider.overrideWithValue(
-          _FakeMembersRepository(<MemberOverview>[
-            _member('m-1', 'Anjali Shrestha'),
-            _member('m-2', 'Bikash Rai'),
-            _member('m-3', 'Chandra Gurung'),
-          ]),
+          _FakeMembersRepository(
+            members ??
+                <MemberOverview>[
+                  _member('m-1', 'Anjali Shrestha'),
+                  _member('m-2', 'Bikash Rai'),
+                  _member('m-3', 'Chandra Gurung'),
+                ],
+          ),
         ),
         appInviteRepositoryProvider.overrideWithValue(invites),
         claimsProvider.overrideWithValue(claims),
@@ -201,6 +209,132 @@ void main() {
         findsNothing,
       );
       expect(find.byType(MemberTile), findsNWidgets(3));
+    });
+  });
+
+  group('staying current', () {
+    testWidgets('pull-to-refresh re-reads the chips and the adoption line', (
+      tester,
+    ) async {
+      await _pump(tester, invites: invites);
+      expect(find.text('On app'), findsOneWidget);
+      expect(find.text('Invited'), findsOneWidget);
+      expect(invites.stateAsked, hasLength(1));
+      expect(invites.adoptionReads, 1);
+
+      // Between the first read and the pull, m-2 signed in and 10 more joined.
+      invites
+        ..appState = <String, MemberAppState>{
+          ...invites.appState,
+          'm-2': MemberAppState(
+            invitedAt: DateTime.utc(2026, 12, 8, 5),
+            firstLoginAt: DateTime.utc(2026, 12, 10, 5),
+          ),
+        }
+        ..adoption = const AppAdoption(
+          signedIn: 131,
+          invitedWaiting: 3,
+          notInvited: 30,
+        );
+
+      await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+
+      expect(invites.stateAsked, hasLength(2));
+      expect(invites.adoptionReads, 2);
+      // m-1 and m-2 are both on the app now, and nobody is merely invited.
+      expect(find.text('On app'), findsNWidgets(2));
+      expect(find.text('Invited'), findsNothing);
+      expect(
+        find.textContaining('131 signed in · 3 invited, not signed in yet'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('coming back to Members re-reads them; leaving does not', (
+      tester,
+    ) async {
+      await _pump(tester, invites: invites);
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byType(MemberListScreen)),
+      );
+      expect(container.read(activeStaffDestinationProvider), 'members');
+      expect(invites.stateAsked, hasLength(1));
+      expect(invites.adoptionReads, 1);
+
+      invites.appState = <String, MemberAppState>{
+        ...invites.appState,
+        'm-3': MemberAppState(
+          invitedAt: DateTime.utc(2026, 12, 9, 5),
+          firstLoginAt: DateTime.utc(2026, 12, 10, 5),
+        ),
+      };
+
+      // Another destination comes to the front; this screen stays mounted
+      // behind it, as in the shell. Going away is not a reason to read.
+      container
+          .read(activeStaffDestinationProvider.notifier)
+          .select('visitors');
+      await tester.pumpAndSettle();
+      expect(invites.stateAsked, hasLength(1));
+      expect(invites.adoptionReads, 1);
+
+      container.read(activeStaffDestinationProvider.notifier).select('members');
+      await tester.pumpAndSettle();
+
+      expect(invites.stateAsked, hasLength(2));
+      expect(invites.adoptionReads, 2);
+      // m-1 and m-3 signed in; m-2 is still only invited.
+      expect(find.text('On app'), findsNWidgets(2));
+      expect(find.text('Invited'), findsOneWidget);
+    });
+
+    testWidgets('chips stay put while a refresh is in flight', (tester) async {
+      // A reload that blanked the chips would flash "no chips" on every pull.
+      await _pump(tester, invites: invites);
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byType(MemberListScreen)),
+      );
+
+      container
+          .read(activeStaffDestinationProvider.notifier)
+          .select('visitors');
+      await tester.pumpAndSettle();
+      container.read(activeStaffDestinationProvider.notifier).select('members');
+      // One frame: the invalidation has happened, the answer may not have.
+      await tester.pump();
+
+      expect(find.text('On app'), findsOneWidget);
+      expect(find.text('Invited'), findsOneWidget);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('loading the next page does not re-ask about rows it has', (
+      tester,
+    ) async {
+      // 40 rows, 25 to a page. Chunks follow the pages, so page two adds one
+      // chunk of its own and leaves page one's alone -- a chunk larger than a
+      // page would be re-keyed (and its chips dropped) by every page.
+      final List<MemberOverview> members = <MemberOverview>[
+        for (int i = 1; i <= 40; i++) _member('m-$i', 'Member $i'),
+      ];
+      await _pump(tester, invites: invites, members: members);
+      expect(invites.stateAsked, hasLength(1));
+      expect(invites.stateAsked.single, hasLength(25));
+      expect(find.text('On app'), findsOneWidget);
+
+      await tester.drag(find.byType(ListView), const Offset(0, -6000));
+      await tester.pumpAndSettle();
+
+      expect(invites.stateAsked, hasLength(2));
+      expect(invites.stateAsked.first, hasLength(25));
+      expect(invites.stateAsked.last, hasLength(15));
+
+      // Back at the top, page one's chip is still there, with no new read.
+      await tester.drag(find.byType(ListView), const Offset(0, 6000));
+      await tester.pumpAndSettle();
+      expect(find.text('On app'), findsOneWidget);
+      expect(invites.stateAsked, hasLength(2));
     });
   });
 

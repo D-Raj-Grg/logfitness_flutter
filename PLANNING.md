@@ -221,7 +221,7 @@ staff can read. `app_invite_preview` / `invite_member_to_app` guard on
 outside the owner) and the two bulk RPCs on owner / manager; they raise their
 sentence for the desk under 23514, P0002 and 42501, which the app shows as
 written. `invite_member` (the old email link) is no longer called from any
-screen.
+screen, and its Dart wrapper is gone.
 
 The two card RPCs landed with `TASKS.md`'s "RFID cards" (2026-10-12). Both are
 security invoker, so RLS (`jwt_can_serve_members()`) decides who may run them.
