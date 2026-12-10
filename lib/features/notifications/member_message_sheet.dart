@@ -41,6 +41,7 @@ import 'package:logfitness_flutter/domain/format/sms_segments.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/picker_field.dart';
+import 'package:logfitness_flutter/features/members/member_detail_controller.dart';
 import 'package:logfitness_flutter/features/notifications/notification_labels.dart';
 import 'package:logfitness_flutter/features/notifications/send_message_controller.dart';
 import 'package:logfitness_flutter/features/phone/member_chat.dart';
@@ -50,6 +51,8 @@ import 'package:logfitness_flutter/features/phone/thread_screen.dart';
 /// checks them. Copied verbatim; see the file header.
 const String kMemberOptOutBlocker =
     'This member has asked not to receive messages.';
+const String kNothingOwedBlocker =
+    'This member owes nothing. Pick another reason.';
 const String kUnreachableBlocker =
     'The number on file is not a mobile number this can be sent to.';
 const String kNoGatewayBlocker =
@@ -103,6 +106,9 @@ class MemberMessageSheet extends ConsumerStatefulWidget {
 class _MemberMessageSheetState extends ConsumerState<MemberMessageSheet> {
   late NotificationEvent _event = widget.initialEvent;
 
+  /// A dues reminder to someone with no dues would say "Rs 0 is outstanding".
+  bool _owesNothing = false;
+
   final TextEditingController _body = TextEditingController();
 
   /// The reason whose wording is currently in [_body]. Changing the picker
@@ -137,6 +143,15 @@ class _MemberMessageSheetState extends ConsumerState<MemberMessageSheet> {
       memberMessagePreviewProvider(widget.memberId, _event),
     );
     final bool sending = ref.watch(sendMessageProvider);
+    // Only a read that says so: an unknown balance does not block.
+    _owesNothing =
+        _event == NotificationEvent.duesReminder &&
+        ref
+                .watch(memberProfileProvider(widget.memberId))
+                .value
+                ?.overview
+                .hasDues ==
+            false;
 
     // Re-fill when the reason changes, and only then. Deferred to after the
     // frame because writing a controller during build is how a "setState
@@ -227,6 +242,7 @@ class _MemberMessageSheetState extends ConsumerState<MemberMessageSheet> {
     if (preview.optOut) return kMemberOptOutBlocker;
     if (!preview.reachable) return kUnreachableBlocker;
     if (!preview.hasGateway) return kNoGatewayBlocker;
+    if (_owesNothing) return kNothingOwedBlocker;
     return null;
   }
 
@@ -358,8 +374,9 @@ class _ChatOrNotice extends ConsumerWidget {
     final String? number = normaliseMsisdn(preview.toAddress);
     // An opted-out member is not offered a way round the refusal below.
     if (chat && number != null && !preview.optOut) {
-      return Align(
+      return Container(
         alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.only(bottom: Brand.spaceSm),
         child: OutlinedButton.icon(
           key: const ValueKey<String>('member-message-chat'),
           onPressed: () {
