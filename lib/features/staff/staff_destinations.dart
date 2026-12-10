@@ -16,6 +16,10 @@ import 'package:logfitness_flutter/features/payments/arrears_screen.dart';
 import 'package:logfitness_flutter/features/payments/collection_sheet_screen.dart';
 import 'package:logfitness_flutter/features/phone/inbox_screen.dart';
 import 'package:logfitness_flutter/features/phone/phone_unread_controller.dart';
+
+import 'package:logfitness_flutter/features/requests/requests_controller.dart';
+import 'package:logfitness_flutter/features/requests/requests_screen.dart';
+import 'package:logfitness_flutter/features/staff/staff_badge_refresh.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/staff_admin/staff_list_screen.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_log_screen.dart';
@@ -132,6 +136,8 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     selectedIcon: Icons.meeting_room,
     requires: StaffCapability.walkInSignup,
     builder: _visitorsScreen,
+    // App bookings nobody has acted on yet (Task 2.4).
+    badge: visitorsBadge,
   ),
   StaffDestination(
     id: 'collection',
@@ -230,6 +236,19 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     requires: StaffCapability.manageStaff,
     builder: _staffScreen,
   ),
+  // What members asked for from outside the counter: renewals from the card
+  // balance page and new PINs from the LOG Fitness app. Side menu only, by ordering -- declared after every role's
+  // first four -- because the count on its badge is what brings the desk
+  // here, not a tap at thumb reach. The console's `/members/requests`.
+  StaffDestination(
+    id: 'requests',
+    label: 'Requests',
+    icon: Icons.notifications_active_outlined,
+    selectedIcon: Icons.notifications_active,
+    requires: StaffCapability.handleMemberRequests,
+    builder: _requestsScreen,
+    badge: requestsBadge,
+  ),
   // Settings is the signed-in person's own account and preferences — sign
   // out, app version, theme — not the org administration the console keeps
   // under `/settings`. Creating branches stays on the web console (CLAUDE.md,
@@ -282,6 +301,10 @@ Widget _staffScreen() => const StaffListScreen();
 /// The SIM inbox, Task 5.3's screen. A top-level function rather than a
 /// closure so [staffDestinations] can stay `const`.
 Widget _phoneScreen() => const PhoneInboxScreen();
+
+/// Member requests. A top-level function rather than a closure so
+/// [staffDestinations] can stay `const`.
+Widget _requestsScreen() => const RequestsScreen();
 
 /// How many destinations the bottom bar shows; every other destination is
 /// reached from the side menu, which lists all of them.

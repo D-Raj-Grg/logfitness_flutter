@@ -45,6 +45,7 @@ import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../phone/phone_fakes.dart';
+import 'badge_test_fakes.dart';
 
 /// Every member throws except the two the shell actually calls, so an
 /// unexpected network read surfaces immediately instead of hanging.
@@ -306,6 +307,8 @@ void main() {
       'visitors',
       'collection',
       'notifications',
+      // Task 4.1 (2026-12-10): member requests, desk and up.
+      'requests',
       'settings',
     });
   });
@@ -351,6 +354,7 @@ void main() {
       // Staff administration, 2026-12-10 (Task 3.3): owner and manager.
       'staff',
       'phone',
+      'requests',
       'settings',
     });
   });
@@ -373,6 +377,7 @@ void main() {
       // Staff administration, 2026-12-10 (Task 3.3): owner and manager.
       'staff',
       'phone',
+      'requests',
       'settings',
     });
   });
@@ -502,6 +507,7 @@ void main() {
       'visitors',
       'collection',
       'check-in',
+      'requests',
       'reports',
       'notifications',
       'staff',
@@ -1236,6 +1242,45 @@ void main() {
     expect(
       find.byType(FloatingActionButton, skipOffstage: false),
       findsNWidgets(2),
+    );
+  });
+
+  // Fix round 1 of Tasks 4.1-4.3: trigger (a) of the badge refresh. The menu
+  // dot keeps both badge providers alive for the session, so opening the menu
+  // is what re-reads them; resume and the slow poll are in
+  // `staff_badge_refresh_test.dart`.
+  testWidgets('opening the menu re-reads the Requests and Visitors badges', (
+    tester,
+  ) async {
+    final reads = BadgeReads();
+    await _pumpShell(
+      tester,
+      StaffRole.frontDesk,
+      extraOverrides: [...badgeOverrides(reads)],
+    );
+    final int renewals = reads.renewals;
+    final int visitors = reads.visitors;
+    expect(renewals, greaterThan(0), reason: 'the menu dot reads the badge');
+
+    await _openMenu(tester);
+
+    expect(reads.renewals, renewals + 1);
+    expect(reads.pins, greaterThan(0));
+    expect(reads.visitors, visitors + 1);
+    // Requests: 2 renewals + 1 PIN reset; Visitors: 4 app bookings.
+    expect(
+      find.descendant(
+        of: find.byKey(staffDrawerItemKey('requests')),
+        matching: find.text('3'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(staffDrawerItemKey('visitors')),
+        matching: find.text('4'),
+      ),
+      findsOneWidget,
     );
   });
 }

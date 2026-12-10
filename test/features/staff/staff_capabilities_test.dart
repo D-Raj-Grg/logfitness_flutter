@@ -39,6 +39,13 @@ void main() {
         // `invite_member_to_app` on `jwt_can_serve_members()`, which is
         // {owner, manager, front_desk}; the console's `DESK_ROLES`.
         StaffCapability.inviteToApp,
+        // Added 2026-12-10 (Task 4.1). `handle_renewal_request` gates on
+        // `jwt_can_serve_members()` = {owner, manager, front_desk}, and the
+        // console's /members/requests is requireRole of the same three.
+        StaffCapability.handleMemberRequests,
+        // Added 2026-12-10 (Task 4.2). `member_pin_authorize` admits
+        // `jwt_can_serve_members()`.
+        StaffCapability.managePins,
       });
     });
 
@@ -259,7 +266,10 @@ void main() {
   test('manageStaff is owner and manager, as /staff requireRole', () {
     expect(
       StaffRole.values
-          .where((role) => capabilitiesFor(role).contains(StaffCapability.manageStaff))
+          .where(
+            (role) =>
+                capabilitiesFor(role).contains(StaffCapability.manageStaff),
+          )
           .toSet(),
       <StaffRole>{StaffRole.owner, StaffRole.manager},
     );
@@ -269,11 +279,34 @@ void main() {
     expect(
       StaffRole.values
           .where(
-            (role) =>
-                capabilitiesFor(role).contains(StaffCapability.manageStaffCards),
+            (role) => capabilitiesFor(
+              role,
+            ).contains(StaffCapability.manageStaffCards),
           )
           .toSet(),
       <StaffRole>{StaffRole.owner, StaffRole.manager},
     );
+  });
+
+  group('member requests (2026-12-10)', () {
+    Set<StaffRole> holdersOf(StaffCapability capability) => StaffRole.values
+        .where((role) => capabilitiesFor(role).contains(capability))
+        .toSet();
+
+    test('desk and up handle requests; a trainer does not', () {
+      expect(holdersOf(StaffCapability.handleMemberRequests), <StaffRole>{
+        StaffRole.owner,
+        StaffRole.manager,
+        StaffRole.frontDesk,
+      });
+    });
+
+    test('desk and up manage app PINs; a trainer never does', () {
+      expect(holdersOf(StaffCapability.managePins), <StaffRole>{
+        StaffRole.owner,
+        StaffRole.manager,
+        StaffRole.frontDesk,
+      });
+    });
   });
 }

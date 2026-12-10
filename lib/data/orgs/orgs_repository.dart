@@ -68,6 +68,22 @@ class OrgsRepository {
     });
   }
 
+  /// Does the gym text a new PIN by itself when a member taps "Forgot your
+  /// PIN?" -- `settings.pin_reset_auto_sms === true`, off when absent.
+  /// Mirrors the console's `getPinResetAutoSms`; only the PIN request list's
+  /// wording reads it.
+  Future<bool> getPinResetAutoSms(String orgId) {
+    return guardFailures(() async {
+      final Map<String, dynamic>? row = await _client
+          .from(_table)
+          .select('settings')
+          .eq('id', orgId)
+          .maybeSingle();
+      final Object? settings = row?['settings'];
+      return settings is Map && settings['pin_reset_auto_sms'] == true;
+    });
+  }
+
   /// The letterhead row, or null when RLS hides it.
   Future<OrgProfile?> profile(String orgId) {
     return guardFailures(() async {

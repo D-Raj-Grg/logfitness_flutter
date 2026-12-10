@@ -214,6 +214,10 @@ invite_member_to_app(p_member_id, p_channel default 'sms',
 app_invite_bulk_count(p_audience, p_channel default 'sms')
 invite_members_to_app_bulk(p_audience, p_channel default 'sms',
                            p_format default 'page', p_custom_body default null)
+handle_renewal_request(p_request_id, p_status, p_note default null)
+member_pin_status(p_member_id)       clear_member_pin(p_member_id)
+set_member_pin(p_member_id, p_pin default null)
+send_member_pin_sms(p_member_id)     handle_pin_reset_request(p_request_id)
 ```
 
 The four app-invite RPCs (`20261210050100`–`20261210050800`, 2.0 parity Task 4.4)
