@@ -252,7 +252,22 @@ enum StaffCapability {
   /// console's `/phone` is `requireRole('owner', 'manager')`.
   usePhone,
 
+  /// The door readers (Settings -> Devices): register, rename, rotate the key,
+  /// disable and enable.
+  ///
+  /// Owner and manager with `settings.devices`, as the console's page is;
+  /// `register_device`, `rotate_device_key` and `update_device` refuse anyone
+  /// else and bound a manager to their own branches.
+  manageDevices,
+
   // --- owner (PLANNING.md §4, `owner` row) --------------------------------
+  /// Turn a reader into a SIM modem or back, and rotate a SIM modem's key.
+  ///
+  /// Owner only: a modem reads every SMS the gym sends, and both
+  /// `set_device_sms_modem` and `rotate_device_key` on a modem refuse a
+  /// manager.
+  manageSimModem,
+
   /// The gateway, the reminder schedule and the gym's own wording.
   ///
   /// Owner only, and every policy on `notification_providers`,
@@ -456,6 +471,7 @@ const Set<StaffCapability> _manager = <StaffCapability>{
   StaffCapability.editStaff,
   StaffCapability.replyFromPhone,
   StaffCapability.viewBranchList,
+  StaffCapability.manageDevices,
 };
 
 /// PLANNING.md §4, transcribed. This is the whole role model; nothing else in
@@ -487,6 +503,7 @@ _capabilitiesByRole = <StaffRole, Set<StaffCapability>>{
     StaffCapability.manageFees,
     StaffCapability.deleteVisitor,
     StaffCapability.manageRoles,
+    StaffCapability.manageSimModem,
   },
 };
 
@@ -627,6 +644,10 @@ _permissionsByCapability = <StaffCapability, Set<PermissionKey>>{
   StaffCapability.manageRoles: <PermissionKey>{
     PermissionKey.staffView,
     PermissionKey.rolesManage,
+  },
+  StaffCapability.manageDevices: <PermissionKey>{PermissionKey.settingsDevices},
+  StaffCapability.manageSimModem: <PermissionKey>{
+    PermissionKey.settingsDevices,
   },
 };
 

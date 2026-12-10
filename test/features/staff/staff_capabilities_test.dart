@@ -225,6 +225,8 @@ void main() {
           StaffCapability.manageFees,
           // `roles.manage` has `allowed_roles = {owner}`.
           StaffCapability.manageRoles,
+          // `set_device_sms_modem` is the owner's: a modem reads every SMS.
+          StaffCapability.manageSimModem,
           // PLANNING.md §4. Stricter than the database, whose delete policy
           // on `visitors` also admits a manager at their own branches
           // (TASKS.md, Discovered).
