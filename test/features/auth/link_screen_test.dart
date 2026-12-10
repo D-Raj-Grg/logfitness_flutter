@@ -13,7 +13,6 @@ import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class _FakeAuthRepository implements AuthRepository {
-
   @override
   Future<void> sendPasswordReset(String email) async {}
 
@@ -46,7 +45,6 @@ class _FakeAuthRepository implements AuthRepository {
   @override
   Future<Session?> refreshSession() async => null;
 
-
   @override
   Future<CurrentStaff?> currentStaff() async => null;
 }
@@ -78,10 +76,9 @@ Widget _app(AuthRepository repository) {
 }
 
 void main() {
-  testWidgets('noInvitation signs out and goes back to login', (
-    tester,
-  ) async {
-    final repository = _FakeAuthRepository()..failure = LinkFailure.noInvitation;
+  testWidgets('noInvitation signs out and goes back to login', (tester) async {
+    final repository = _FakeAuthRepository()
+      ..failure = LinkFailure.noInvitation;
 
     await tester.pumpWidget(_app(repository));
     await tester.pumpAndSettle();
@@ -90,37 +87,32 @@ void main() {
     expect(find.text('Login'), findsOneWidget);
   });
 
-  testWidgets(
-    'ambiguousInvitation asks the gym owner to resolve it',
-    (tester) async {
-      final repository = _FakeAuthRepository()
-        ..failure = LinkFailure.ambiguousInvitation;
-
-      await tester.pumpWidget(_app(repository));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.textContaining('invited at more than one gym'),
-        findsOneWidget,
-      );
-    },
-  );
-
-  testWidgets('unknown failure shows a generic retry message', (
+  testWidgets('ambiguousInvitation asks the gym owner to resolve it', (
     tester,
   ) async {
+    final repository = _FakeAuthRepository()
+      ..failure = LinkFailure.ambiguousInvitation;
+
+    await tester.pumpWidget(_app(repository));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('invited at more than one gym'), findsOneWidget);
+  });
+
+  testWidgets('unknown failure shows a generic retry message', (tester) async {
     final repository = _FakeAuthRepository()..failure = LinkFailure.unknown;
 
     await tester.pumpWidget(_app(repository));
     await tester.pumpAndSettle();
 
-    expect(find.text('Something went wrong. Please try again.'), findsOneWidget);
+    expect(
+      find.text('Something went wrong. Please try again.'),
+      findsOneWidget,
+    );
     expect(find.widgetWithText(FilledButton, 'Try again'), findsOneWidget);
   });
 
-  testWidgets('notAuthenticated sends the user back to login', (
-    tester,
-  ) async {
+  testWidgets('notAuthenticated sends the user back to login', (tester) async {
     final repository = _FakeAuthRepository()
       ..failure = LinkFailure.notAuthenticated;
 

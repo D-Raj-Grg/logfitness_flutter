@@ -53,10 +53,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              'Gym Tross',
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
+            Text('Gym Tross', style: Theme.of(context).textTheme.headlineSmall),
             if (principal.hasError) ...[
               // Resolving who this account is failed outright -- a claim the
               // client does not recognise, or the network. Without this the
@@ -64,9 +61,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
               // "loading" and the router has nowhere better to send it.
               const SizedBox(height: Brand.spaceMd),
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: Brand.spaceLg,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: Brand.spaceLg),
                 child: Text(
                   'We could not work out which account this is. '
                   'Sign in again, and tell the gym owner if it keeps '

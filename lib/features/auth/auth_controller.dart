@@ -151,7 +151,8 @@ Future<Principal> principal(Ref ref) async {
 @freezed
 sealed class LinkOutcome with _$LinkOutcome {
   const factory LinkOutcome.linked(String principalId) = LinkOutcomeLinked;
-  const factory LinkOutcome.notLinked(LinkFailure reason) = LinkOutcomeNotLinked;
+  const factory LinkOutcome.notLinked(LinkFailure reason) =
+      LinkOutcomeNotLinked;
 }
 
 /// Sign-in, sign-out, and account-linking, as one `AsyncValue<LinkOutcome?>`
@@ -166,10 +167,7 @@ class AuthController extends _$AuthController {
   /// Signs in with email + password. Loading and failure both surface
   /// through [AsyncValue] -- widgets read `.isLoading` / `.hasError`
   /// directly rather than this controller exposing bespoke flags.
-  Future<void> signIn({
-    required String email,
-    required String password,
-  }) async {
+  Future<void> signIn({required String email, required String password}) async {
     ref.read(signInNoticeProvider.notifier).clear();
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(() async {
@@ -200,31 +198,50 @@ class AuthController extends _$AuthController {
   ///
   /// A [LinkFailure] is not surfaced as an error state: it becomes
   /// `LinkOutcome.notLinked`, a value the UI renders directly. When there is
-  /// no staff row at all the account is not staff, so it is also signed out
-  /// with [kStaffOnlyMessage].
+  /// no staff row at all, or the linked row is not active (no staff claims
+  /// after the refresh and `current_staff()` finds nothing), the account
+  /// cannot use the app, so it is also signed out with [kStaffOnlyMessage]
+  /// and the outcome is `notLinked(noInvitation)`.
   Future<void> linkPrincipal() async {
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(() async {
       final repository = ref.read(authRepositoryProvider);
       try {
         final principalId = await repository.linkStaffAccount();
-        await repository.refreshSession();
+        final refreshed = await repository.refreshSession();
+        final claims = refreshed == null
+            ? null
+            : AppClaims.fromSession(refreshed);
+        // `link_staff_account()` hands back the id of an already-linked row
+        // whatever its status, but `current_staff()` and the token hook only
+        // recognise an *active* one. A deactivated colleague would otherwise
+        // sit on /link behind "Taking you in..." forever: linked, yet never
+        // a staff principal. If neither the new token nor `current_staff()`
+        // says staff, this account cannot use the app -- sign it out.
+        if (claims?.isStaff != true &&
+            await repository.currentStaff() == null) {
+          await _turnAway(repository);
+          return const LinkOutcome.notLinked(LinkFailure.noInvitation);
+        }
         ref.invalidate(sessionProvider);
         ref.invalidate(claimsProvider);
         ref.invalidate(principalProvider);
         return LinkOutcome.linked(principalId);
       } on LinkException catch (exception) {
         if (exception.failure == LinkFailure.noInvitation) {
-          await turnAwayNonStaff(
-            repository,
-            ref.read(signInNoticeProvider.notifier),
-          );
-          ref.invalidate(sessionProvider);
-          ref.invalidate(claimsProvider);
-          ref.invalidate(principalProvider);
+          await _turnAway(repository);
         }
         return LinkOutcome.notLinked(exception.failure);
       }
     });
+  }
+
+  /// Signs a non-staff (or no longer active) account out with
+  /// [kStaffOnlyMessage] and drops every provider scoped to its session.
+  Future<void> _turnAway(AuthRepository repository) async {
+    await turnAwayNonStaff(repository, ref.read(signInNoticeProvider.notifier));
+    ref.invalidate(sessionProvider);
+    ref.invalidate(claimsProvider);
+    ref.invalidate(principalProvider);
   }
 }

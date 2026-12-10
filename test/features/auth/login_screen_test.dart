@@ -14,7 +14,6 @@ import 'package:logfitness_flutter/features/auth/login_screen.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class _FakeAuthRepository implements AuthRepository {
-
   @override
   Future<void> sendPasswordReset(String email) async {}
 
@@ -46,7 +45,6 @@ class _FakeAuthRepository implements AuthRepository {
 
   @override
   Future<String> linkStaffAccount() async => 'member-1';
-
 
   @override
   Future<CurrentStaff?> currentStaff() async => null;
@@ -85,9 +83,7 @@ void main() {
     },
   );
 
-  testWidgets('a loading sign-in disables the submit button', (
-    tester,
-  ) async {
+  testWidgets('a loading sign-in disables the submit button', (tester) async {
     final gate = Completer<void>();
     final repository = _FakeAuthRepository()..signInGate = gate;
 
@@ -134,7 +130,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Gym Tross is for gym staff. Members, use the LOG Fitness app.'),
+      find.text(
+        'Gym Tross is for gym staff. Members, use the LOG Fitness app.',
+      ),
       findsOneWidget,
     );
   });

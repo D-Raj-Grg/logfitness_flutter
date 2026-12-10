@@ -47,9 +47,7 @@ void main() {
     });
 
     test('a missing code maps to unknown', () {
-      final failure = mapLinkFailure(
-        const PostgrestException(message: 'boom'),
-      );
+      final failure = mapLinkFailure(const PostgrestException(message: 'boom'));
 
       expect(failure, LinkFailure.unknown);
     });

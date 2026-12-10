@@ -117,7 +117,10 @@ class AuthRepository {
   /// the custom scheme in `lib/supabase/auth_deep_links.dart`, so the redirect
   /// is not the caller's to choose.
   Future<void> sendPasswordReset(String email) {
-    return _client.auth.resetPasswordForEmail(email, redirectTo: kAuthRedirectUrl);
+    return _client.auth.resetPasswordForEmail(
+      email,
+      redirectTo: kAuthRedirectUrl,
+    );
   }
 
   /// Sets a new password on the signed-in account. The emailed reset link

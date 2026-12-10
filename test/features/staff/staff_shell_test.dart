@@ -33,7 +33,6 @@ class _FakeAuthRepository implements AuthRepository {
   @override
   Future<CurrentStaff?> currentStaff() async => null;
 
-
   @override
   Future<void> signOut() async {}
 
@@ -307,8 +306,10 @@ void main() {
           body: IndexedStack(
             index: 0,
             children: <Widget>[
-              for (final (int i, String label)
-                  in <String>['one', 'two'].indexed)
+              for (final (int i, String label) in <String>[
+                'one',
+                'two',
+              ].indexed)
                 HeroMode(
                   enabled: i == 0,
                   child: Scaffold(

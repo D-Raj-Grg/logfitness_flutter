@@ -118,7 +118,9 @@ class AppClaims {
         }
         return id;
       }).toList(),
-      staffRole: staffRoleWire is String ? StaffRole.fromDb(staffRoleWire) : null,
+      staffRole: staffRoleWire is String
+          ? StaffRole.fromDb(staffRoleWire)
+          : null,
       memberId: memberId is String ? memberId : null,
       staffId: staffId is String ? staffId : null,
     );

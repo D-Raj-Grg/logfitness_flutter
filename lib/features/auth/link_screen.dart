@@ -58,7 +58,8 @@ class _LinkScreenState extends ConsumerState<LinkScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(authControllerProvider);
 
-    const title = "You're signed in, but this account isn't connected to "
+    const title =
+        "You're signed in, but this account isn't connected to "
         'a gym yet.';
 
     Widget body;
@@ -88,18 +89,18 @@ class _LinkScreenState extends ConsumerState<LinkScreen> {
             body = switch (reason) {
               // The controller has already signed this account out; the
               // router moves to login, which explains why.
-              LinkFailure.noInvitation ||
-              LinkFailure.notAuthenticated => () {
-                  _backToLogin();
-                  return const _Message(
-                    title: title,
-                    detail: 'Taking you back to sign in...',
-                    loading: true,
-                  );
-                }(),
+              LinkFailure.noInvitation || LinkFailure.notAuthenticated => () {
+                _backToLogin();
+                return const _Message(
+                  title: title,
+                  detail: 'Taking you back to sign in...',
+                  loading: true,
+                );
+              }(),
               LinkFailure.ambiguousInvitation => _Message(
                 title: title,
-                detail: 'This email is invited at more than one gym. Ask '
+                detail:
+                    'This email is invited at more than one gym. Ask '
                     'the gym owner to fix this before you can continue.',
                 onRetry: _retry,
               ),

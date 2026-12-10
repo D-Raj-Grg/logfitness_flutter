@@ -2,6 +2,8 @@
 // real Supabase client. sessionProvider/claimsProvider are overridden with
 // fixed values so ref.invalidate(...) inside the controller never reaches
 // the real (uninitialized) Supabase.instance.client.
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/auth/auth_repository.dart';
@@ -14,7 +16,6 @@ import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class FakeAuthRepository implements AuthRepository {
-
   @override
   Future<void> sendPasswordReset(String email) async {}
 
@@ -23,7 +24,7 @@ class FakeAuthRepository implements AuthRepository {
       UserResponse.fromJson(const <String, dynamic>{});
   Object? signInError;
   Object? linkError;
-  String linkedPrincipalId = 'member-1';
+  String linkedPrincipalId = 'staff-1';
   int refreshSessionCallCount = 0;
   int signOutCallCount = 0;
 
@@ -43,10 +44,13 @@ class FakeAuthRepository implements AuthRepository {
     signOutCallCount++;
   }
 
+  /// What [refreshSession] hands back; `null` means "no session refreshed".
+  Session? refreshedSession;
+
   @override
   Future<Session?> refreshSession() async {
     refreshSessionCallCount++;
-    return null;
+    return refreshedSession;
   }
 
   @override
@@ -57,12 +61,53 @@ class FakeAuthRepository implements AuthRepository {
     return linkedPrincipalId;
   }
 
-
   CurrentStaff? staffRow;
 
   @override
   Future<CurrentStaff?> currentStaff() async => staffRow;
 }
+
+/// A session whose access token carries [payload] as its claims, so
+/// `AppClaims.fromSession` decodes exactly what the test says.
+Session _sessionWithClaims(Map<String, dynamic> payload) {
+  String segment(Map<String, dynamic> map) =>
+      base64Url.encode(utf8.encode(jsonEncode(map))).replaceAll('=', '');
+  return Session(
+    accessToken:
+        '${segment({'alg': 'HS256', 'typ': 'JWT'})}.${segment(payload)}.sig',
+    tokenType: 'bearer',
+    user: const User(
+      id: 'user-1',
+      appMetadata: {},
+      userMetadata: {},
+      aud: 'authenticated',
+      createdAt: '2026-01-01T00:00:00Z',
+    ),
+  );
+}
+
+const _staffPayload = <String, dynamic>{
+  'org_id': 'org-1',
+  'branch_ids': ['branch-1'],
+  'staff_role': 'front_desk',
+  'staff_id': 'staff-1',
+};
+
+const _memberPayload = <String, dynamic>{
+  'org_id': 'org-1',
+  'branch_ids': ['branch-1'],
+  'member_id': 'member-1',
+};
+
+const _activeStaffRow = CurrentStaff(
+  staffId: 'staff-1',
+  orgId: 'org-1',
+  orgName: 'Lord of Gyms',
+  fullName: 'Sita Staff',
+  email: 'sita@example.com',
+  role: StaffRole.frontDesk,
+  branchIds: ['branch-1'],
+);
 
 Session _fakeSession() => Session(
   accessToken: 'fake-access-token',
@@ -159,16 +204,19 @@ void main() {
     },
   );
 
-  test('an ambiguous invitation keeps the session for the owner to fix', () async {
-    fakeRepository.linkError = const LinkException(
-      LinkFailure.ambiguousInvitation,
-    );
+  test(
+    'an ambiguous invitation keeps the session for the owner to fix',
+    () async {
+      fakeRepository.linkError = const LinkException(
+        LinkFailure.ambiguousInvitation,
+      );
 
-    await container.read(authControllerProvider.notifier).linkPrincipal();
+      await container.read(authControllerProvider.notifier).linkPrincipal();
 
-    expect(fakeRepository.signOutCallCount, 0);
-    expect(container.read(signInNoticeProvider), isNull);
-  });
+      expect(fakeRepository.signOutCallCount, 0);
+      expect(container.read(signInNoticeProvider), isNull);
+    },
+  );
 
   test('signing in again clears the staff-only notice', () async {
     container.read(signInNoticeProvider.notifier).show(kStaffOnlyMessage);
@@ -213,6 +261,38 @@ void main() {
       expect(fakeRepository.signOutCallCount, 0);
     });
 
+    test('a staff row whose refresh yields staff claims is staff', () async {
+      fakeRepository
+        ..staffRow = _activeStaffRow
+        ..refreshedSession = _sessionWithClaims(_staffPayload);
+      final signedIn = _signedIn(fakeRepository, null);
+
+      final principal = await signedIn.read(principalProvider.future);
+
+      expect(principal, isA<PrincipalStaff>());
+      expect(
+        (principal as PrincipalStaff).claims.staffRole,
+        StaffRole.frontDesk,
+      );
+      expect(fakeRepository.signOutCallCount, 0);
+    });
+
+    test(
+      'a staff row whose refresh yields member claims is turned away',
+      () async {
+        fakeRepository
+          ..staffRow = _activeStaffRow
+          ..refreshedSession = _sessionWithClaims(_memberPayload);
+        final signedIn = _signedIn(fakeRepository, null);
+
+        final principal = await signedIn.read(principalProvider.future);
+
+        expect(principal, const Principal.signedOut());
+        expect(fakeRepository.signOutCallCount, 1);
+        expect(signedIn.read(signInNoticeProvider), kStaffOnlyMessage);
+      },
+    );
+
     test('a staff row behind a claimless token is pending refresh', () async {
       const staff = CurrentStaff(
         staffId: 'staff-1',
@@ -249,24 +329,72 @@ void main() {
   });
 
   test('a successful link refreshes the session exactly once', () async {
-    fakeRepository.linkedPrincipalId = 'member-42';
+    fakeRepository
+      ..linkedPrincipalId = 'staff-42'
+      ..refreshedSession = _sessionWithClaims(_staffPayload);
 
     await container.read(authControllerProvider.notifier).linkPrincipal();
 
     final state = container.read(authControllerProvider);
     expect(state.hasError, isFalse);
-    expect(state.value, const LinkOutcome.linked('member-42'));
+    expect(state.value, const LinkOutcome.linked('staff-42'));
     expect(fakeRepository.refreshSessionCallCount, 1);
+    expect(fakeRepository.signOutCallCount, 0);
   });
 
-  test('an unexpected link failure surfaces as an error, not notLinked', () async {
-    fakeRepository.linkError = Exception('network down');
+  test(
+    'a deactivated colleague (linked, but no staff claims and no active row) '
+    'is signed out instead of spinning on /link',
+    () async {
+      // link_staff_account() returns the existing id whatever the row's
+      // status; the hook and current_staff() only see active staff.
+      fakeRepository
+        ..refreshedSession = _sessionWithClaims(const {})
+        ..staffRow = null;
 
-    await container.read(authControllerProvider.notifier).linkPrincipal();
+      await container.read(authControllerProvider.notifier).linkPrincipal();
 
-    final state = container.read(authControllerProvider);
-    expect(state.hasError, isTrue);
-  });
+      final state = container.read(authControllerProvider);
+      expect(state.hasError, isFalse);
+      expect(
+        state.value,
+        const LinkOutcome.notLinked(LinkFailure.noInvitation),
+      );
+      expect(fakeRepository.signOutCallCount, 1);
+      expect(container.read(signInNoticeProvider), kStaffOnlyMessage);
+    },
+  );
+
+  test(
+    'a link whose token is still claimless but has an active row stays linked',
+    () async {
+      // The hook lagging (or disabled) is not a reason to sign out: the
+      // principal resolves to staffPendingRefresh and says so.
+      fakeRepository
+        ..refreshedSession = null
+        ..staffRow = _activeStaffRow;
+
+      await container.read(authControllerProvider.notifier).linkPrincipal();
+
+      expect(
+        container.read(authControllerProvider).value,
+        const LinkOutcome.linked('staff-1'),
+      );
+      expect(fakeRepository.signOutCallCount, 0);
+    },
+  );
+
+  test(
+    'an unexpected link failure surfaces as an error, not notLinked',
+    () async {
+      fakeRepository.linkError = Exception('network down');
+
+      await container.read(authControllerProvider.notifier).linkPrincipal();
+
+      final state = container.read(authControllerProvider);
+      expect(state.hasError, isTrue);
+    },
+  );
 
   // Named for what it actually proves. Whether the session, claims and
   // principal are really cleared is verified in test/app/router_test.dart
