@@ -276,10 +276,15 @@ class SmsSendingStatus {
     required this.simConfigured,
     required this.simOffline,
     this.simOfflineSince,
+    this.routeGuessed = false,
   });
 
   /// The effective route: the owner's setting, or the database's default.
   final SmsRoute route;
+
+  /// `sms_route` could not be read and [route] is worked out from the rows.
+  /// Good enough for a hint, not to be shown or acted on as the setting.
+  final bool routeGuessed;
 
   /// Whether an SMS queued now has something to go out on.
   final bool canSend;
@@ -319,9 +324,9 @@ SmsSendingStatus resolveSmsSendingStatus({
     (SmsModemDevice device) => device.isConfigured,
   );
 
+  final SmsRoute? answered = SmsRoute.fromWire(routeAnswer);
   final SmsRoute route =
-      SmsRoute.fromWire(routeAnswer) ??
-      (simConfigured ? SmsRoute.sim : SmsRoute.gateway);
+      answered ?? (simConfigured ? SmsRoute.sim : SmsRoute.gateway);
 
   bool canSend = canSendAnswer is bool
       ? canSendAnswer
@@ -347,6 +352,7 @@ SmsSendingStatus resolveSmsSendingStatus({
   final bool simOffline = route == SmsRoute.sim && simConfigured && !simOnline;
   return SmsSendingStatus(
     route: route,
+    routeGuessed: answered == null,
     canSend: canSend,
     simConfigured: simConfigured,
     simOffline: simOffline,

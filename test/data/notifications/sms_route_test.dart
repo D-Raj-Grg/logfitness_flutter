@@ -146,6 +146,19 @@ void main() {
       expect(status.simOffline, isFalse, reason: 'a gateway org has no SIM');
     });
 
+    test('a route that was not read is marked as a guess', () {
+      bool guessed(Object? answer) => resolveSmsSendingStatus(
+        routeAnswer: answer,
+        canSendAnswer: true,
+        providers: const <NotificationProvider>[],
+        modems: <SmsModemDevice>[_device()],
+        simOnline: true,
+      ).routeGuessed;
+      expect(guessed(null), isTrue);
+      expect(guessed('carrier_pigeon'), isTrue);
+      expect(guessed('sim'), isFalse);
+    });
+
     test('a failed or odd answer falls back to the rows', () {
       for (final Object? answer in <Object?>[null, 'carrier_pigeon', 7]) {
         expect(

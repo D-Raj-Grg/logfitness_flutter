@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/notifications/sms_modem_repository.dart';
 import 'package:logfitness_flutter/data/notifications/sms_route.dart';
 import 'package:logfitness_flutter/features/notifications/sms_route_controllers.dart';
+import 'package:logfitness_flutter/features/settings/notifications/sms/sms_modem_card.dart';
 import 'package:logfitness_flutter/features/settings/notifications/sms/sms_sending_section.dart';
 import 'package:logfitness_flutter/features/settings/notifications/sms/sms_settings_panel.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
@@ -21,6 +22,11 @@ class _FakeModems implements SmsModemRepository {
   final List<SmsRoute> routes = <SmsRoute>[];
   final List<Map<String, Object?>> updates = <Map<String, Object?>>[];
   final List<DeviceCommandKind> queued = <DeviceCommandKind>[];
+
+  /// What a poll finds, and how many there have been.
+  DeviceCommandStatus commandStatus = DeviceCommandStatus.done;
+  int polls = 0;
+  DateTime now = _now;
 
   @override
   Future<List<SmsModemDevice>> listSmsModemDevices() async {
@@ -86,12 +92,15 @@ class _FakeModems implements SmsModemRepository {
   Future<DeviceCommand?> readDeviceCommand(
     String commandId,
     DeviceCommandKind kind,
-  ) async => DeviceCommand(
-    id: commandId,
-    kind: kind,
-    status: DeviceCommandStatus.done,
-    result: 'OK',
-  );
+  ) async {
+    polls++;
+    return DeviceCommand(
+      id: commandId,
+      kind: kind,
+      status: commandStatus,
+      result: commandStatus == DeviceCommandStatus.done ? 'OK' : null,
+    );
+  }
 
   @override
   Never noSuchMethod(Invocation invocation) =>
@@ -102,6 +111,7 @@ Future<_FakeModems> _pump(
   WidgetTester tester, {
   bool owner = true,
   bool canSend = true,
+  bool routeGuessed = false,
   Widget body = const SingleChildScrollView(child: SmsSendingSection()),
 }) async {
   tester.view.physicalSize = const Size(390, 844);
@@ -116,13 +126,14 @@ Future<_FakeModems> _pump(
           if (owner) StaffCapability.configureNotifications,
         }),
         smsModemRepositoryProvider.overrideWithValue(modems),
-        smsRouteClockProvider.overrideWithValue(() => _now),
+        smsRouteClockProvider.overrideWithValue(() => modems.now),
         smsSendingStatusProvider.overrideWith(
           (ref) async => SmsSendingStatus(
             route: SmsRoute.sim,
             canSend: canSend,
             simConfigured: canSend,
             simOffline: false,
+            routeGuessed: routeGuessed,
           ),
         ),
         smsSendingSettingsProvider.overrideWith(
@@ -325,6 +336,65 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     expect(find.text('Restart SIM · Done'), findsOneWidget);
+  });
+
+  testWidgets('a guessed route is not shown as the owner\'s choice', (
+    WidgetTester tester,
+  ) async {
+    await _pump(tester, routeGuessed: true);
+    expect(find.byType(SegmentedButton<SmsRoute>), findsNothing);
+    expect(find.text('Could not read how SMS is sent.'), findsOneWidget);
+    expect(find.text('Try again'), findsOneWidget);
+  });
+
+  testWidgets('a test SMS is followed until it is final, however long', (
+    WidgetTester tester,
+  ) async {
+    final _FakeModems modems = await _pump(tester);
+    modems.commandStatus = DeviceCommandStatus.queued;
+    await tester.tap(_key('sms-actions-d-1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Send test SMS'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '9812345678');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, 'Send test'));
+    await tester.pumpAndSettle();
+    expect(modems.queued, <DeviceCommandKind>[DeviceCommandKind.testSms]);
+
+    for (int i = 0; i < kSmsCommandPollMax; i++) {
+      await tester.pump(kSmsCommandPollInterval);
+    }
+    await tester.pumpAndSettle();
+    expect(find.textContaining('may still send'), findsOneWidget);
+    PopupMenuButton<DeviceCommandKind> menu() =>
+        tester.widget(_key('sms-actions-d-1'));
+    expect(menu().enabled, isFalse);
+
+    // Still asked, but less often.
+    int polls = modems.polls;
+    await tester.pump(kSmsCommandPollInterval);
+    expect(modems.polls, polls);
+    await tester.pump(kSmsCommandSlowPollInterval);
+    expect(modems.polls, greaterThan(polls));
+
+    // Not while the app is in the background, and again once it is back.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    polls = modems.polls;
+    await tester.pump(kSmsCommandSlowPollInterval);
+    expect(modems.polls, polls);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(kSmsCommandSlowPollInterval);
+    expect(modems.polls, greaterThan(polls));
+
+    modems.now = _now.add(kDeviceCommandExpiry + const Duration(seconds: 1));
+    await tester.pump(kSmsCommandSlowPollInterval);
+    await tester.pumpAndSettle();
+    expect(find.text('Test SMS · Expired'), findsOneWidget);
+    expect(menu().enabled, isTrue);
+    polls = modems.polls;
+    await tester.pump(kSmsCommandSlowPollInterval);
+    expect(modems.polls, polls);
   });
 
   testWidgets('restarting the device asks first', (WidgetTester tester) async {

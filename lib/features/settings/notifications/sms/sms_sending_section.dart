@@ -99,7 +99,7 @@ class _SendingState extends ConsumerState<_Sending>
         if (devices == null)
           modems.hasError
               ? _LoadFailed(
-                  error: modems.error!,
+                  message: mapError(modems.error!).message,
                   onRetry: () => ref.invalidate(smsModemDevicesProvider),
                 )
               : const LinearProgressIndicator()
@@ -124,7 +124,9 @@ class _SendingState extends ConsumerState<_Sending>
             SmsModemCard(
               key: ValueKey<String>('sms-modem-${device.id}'),
               device: device,
-              route: status.value?.route,
+              route: (status.value?.routeGuessed ?? true)
+                  ? null
+                  : status.value!.route,
               now: now,
               timezone: (settings.value ?? const SmsSendingSettings()).timezone,
             ),
@@ -145,9 +147,9 @@ class _SendingState extends ConsumerState<_Sending>
 }
 
 class _LoadFailed extends StatelessWidget {
-  const _LoadFailed({required this.error, required this.onRetry});
+  const _LoadFailed({required this.message, required this.onRetry});
 
-  final Object error;
+  final String message;
   final VoidCallback onRetry;
 
   @override
@@ -155,7 +157,7 @@ class _LoadFailed extends StatelessWidget {
     children: <Widget>[
       Expanded(
         child: Text(
-          mapError(error).message,
+          message,
           style: TextStyle(color: Theme.of(context).colorScheme.error),
         ),
       ),
@@ -253,11 +255,16 @@ class _RouteControlState extends ConsumerState<_RouteControl> {
         ),
         if (status == null && widget.status.hasError)
           _LoadFailed(
-            error: widget.status.error!,
+            message: mapError(widget.status.error!).message,
             onRetry: () => ref.invalidate(smsSendingStatusProvider),
           )
         else if (status == null)
           const LinearProgressIndicator()
+        else if (status.routeGuessed)
+          _LoadFailed(
+            message: 'Could not read how SMS is sent.',
+            onRetry: () => ref.invalidate(smsSendingStatusProvider),
+          )
         else ...<Widget>[
           SegmentedButton<SmsRoute>(
             showSelectedIcon: false,

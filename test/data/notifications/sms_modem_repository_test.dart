@@ -119,6 +119,44 @@ void main() {
     });
   });
 
+  test('a fast phone clock does not expire what was just queued', () async {
+    // `created_at` far in the past of this clock is the same thing as a clock
+    // running ahead of the server's.
+    final SmsModemRepository repository = _repository(
+      _CannedHttp(200, <String, Object?>{
+        'id': 'c-1',
+        'status': 'queued',
+        'created_at': '2020-01-01T00:00:00Z',
+      }),
+    );
+
+    final DeviceCommand queued = await repository.queueDeviceCommand(
+      'd-1',
+      DeviceCommandKind.testSms,
+      to: '9812345678',
+      body: 'Hello',
+    );
+    expect(queued.status, DeviceCommandStatus.queued);
+  });
+
+  test('a polled row is not aged by its created_at', () async {
+    final SmsModemRepository repository = _repository(
+      _CannedHttp(200, <Map<String, Object?>>[
+        <String, Object?>{
+          'id': 'c-1',
+          'status': 'queued',
+          'created_at': '2020-01-01T00:00:00Z',
+        },
+      ]),
+    );
+
+    final DeviceCommand? read = await repository.readDeviceCommand(
+      'c-1',
+      DeviceCommandKind.testSms,
+    );
+    expect(read!.status, DeviceCommandStatus.queued);
+  });
+
   test('a refusal keeps the database\'s sentence', () async {
     final SmsModemRepository repository = _repository(
       _CannedHttp(403, <String, Object?>{

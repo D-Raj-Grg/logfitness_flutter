@@ -11,6 +11,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:logfitness_flutter/data/notifications/notification_previews.dart';
 import 'package:logfitness_flutter/data/notifications/notification_provider.dart';
 import 'package:logfitness_flutter/data/notifications/notifications_repository.dart';
 import 'package:logfitness_flutter/data/notifications/sms_route.dart';
@@ -51,7 +52,8 @@ final FutureProvider<bool> memberChatProvider =
           modems: modems,
           simOnline: anySimOnline(modems, ref.read(smsRouteClockProvider)()),
         );
-        return status.route == SmsRoute.sim &&
+        return !status.routeGuessed &&
+            status.route == SmsRoute.sim &&
             status.simConfigured &&
             status.canSend;
       } catch (_) {
@@ -124,11 +126,18 @@ class _MemberMessageButtonState extends ConsumerState<MemberMessageButton> {
     try {
       final bool chat = await read.read();
       if (!mounted) return;
-      switch (messageWayFor(
+      MessageWay way = messageWayFor(
         phone: widget.phone,
         chat: chat,
         canSend: _canSend,
-      )) {
+      );
+      // `phone_send` does not check the opt-out, so it is checked before the
+      // chat opens. The one-way sheet says why, or why it could not tell.
+      if (way == MessageWay.chat && !await _acceptsMessages()) {
+        way = MessageWay.oneWay;
+      }
+      if (!mounted) return;
+      switch (way) {
         case MessageWay.chat:
           await openPhoneThread(
             context,
@@ -148,6 +157,21 @@ class _MemberMessageButtonState extends ConsumerState<MemberMessageButton> {
     } finally {
       read.close();
       _opening = false;
+    }
+  }
+
+  /// False for an opted-out member, and when that cannot be read.
+  Future<bool> _acceptsMessages() async {
+    try {
+      final MemberMessagePreview? preview = await ref
+          .read(notificationsRepositoryProvider)
+          .previewMemberNotification(
+            widget.memberId,
+            NotificationEvent.customMessage,
+          );
+      return preview != null && !preview.optOut;
+    } catch (_) {
+      return false;
     }
   }
 

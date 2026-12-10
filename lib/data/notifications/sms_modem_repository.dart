@@ -82,7 +82,7 @@ enum DeviceCommandStatus {
   picked('Device is on it'),
   done('Done'),
   failed('Failed'),
-  expired('Expired (device never picked it up)');
+  expired('Expired');
 
   const DeviceCommandStatus(this.label);
 
@@ -105,10 +105,13 @@ class DeviceCommand {
     this.createdAt,
   });
 
+  /// [now] ages a queued row by its `created_at`, which compares this phone's
+  /// clock with the server's: only for a row loaded cold. A command this app
+  /// queued is aged with [aged] instead.
   factory DeviceCommand.fromRow(
     Map<String, dynamic> row, {
     required DeviceCommandKind kind,
-    required DateTime now,
+    DateTime? now,
   }) {
     final DateTime? created = DateTime.tryParse(
       (row['created_at'] as String?) ?? '',
@@ -117,6 +120,7 @@ class DeviceCommand {
         DeviceCommandStatus.values.asNameMap()[row['status']] ??
         DeviceCommandStatus.queued;
     if (status == DeviceCommandStatus.queued &&
+        now != null &&
         created != null &&
         now.difference(created) > kDeviceCommandExpiry) {
       status = DeviceCommandStatus.expired;
@@ -138,6 +142,27 @@ class DeviceCommand {
   final DeviceCommandStatus status;
   final String? result;
   final DateTime? createdAt;
+
+  /// This command [age] after this app queued it. The server gives it ten
+  /// minutes to be picked up and ten more to report, and only marks it expired
+  /// when the device next checks in.
+  DeviceCommand aged(Duration age) {
+    final String? reason = switch (status) {
+      DeviceCommandStatus.queued when age > kDeviceCommandExpiry =>
+        'The device did not pick this up within 10 minutes',
+      DeviceCommandStatus.picked when age > kDeviceCommandExpiry * 2 =>
+        'The device did not report a result within 10 minutes',
+      _ => null,
+    };
+    if (reason == null) return this;
+    return DeviceCommand(
+      id: id,
+      kind: kind,
+      status: DeviceCommandStatus.expired,
+      result: result ?? reason,
+      createdAt: createdAt,
+    );
+  }
 }
 
 /// Whether a write could have happened despite [failure]. A database answer
@@ -268,7 +293,7 @@ class SmsModemRepository {
           },
         },
       );
-      return DeviceCommand.fromRow(row, kind: kind, now: DateTime.now());
+      return DeviceCommand.fromRow(row, kind: kind);
     });
   }
 
@@ -283,9 +308,7 @@ class SmsModemRepository {
           .select(DeviceCommand.columns)
           .eq('id', commandId)
           .maybeSingle();
-      return row == null
-          ? null
-          : DeviceCommand.fromRow(row, kind: kind, now: DateTime.now());
+      return row == null ? null : DeviceCommand.fromRow(row, kind: kind);
     });
   }
 }

@@ -216,7 +216,9 @@ class _Gateways extends ConsumerWidget {
     }
 
     final GatewaySettings settings = gateways.requireValue;
-    final SmsRoute? route = sending.value?.route;
+    final SmsRoute? route = (sending.value?.routeGuessed ?? true)
+        ? null
+        : sending.value!.route;
     final Widget rows = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[

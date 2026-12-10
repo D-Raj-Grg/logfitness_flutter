@@ -17,9 +17,11 @@ import 'package:logfitness_flutter/features/settings/notifications/sms/sms_commo
 import 'package:logfitness_flutter/features/settings/notifications/sms/sms_test_dialog.dart';
 import 'package:logfitness_flutter/features/settings/notifications/sms/sms_validation.dart';
 
-/// Every 3 s for up to two minutes, which is two heartbeats.
+/// Every 3 s for two minutes, which is two heartbeats, then slower until the
+/// command is final: the server holds it for ten, and it can still run.
 const Duration kSmsCommandPollInterval = Duration(seconds: 3);
 const int kSmsCommandPollMax = 40;
+const Duration kSmsCommandSlowPollInterval = Duration(seconds: 15);
 
 class SmsModemCard extends ConsumerStatefulWidget {
   const SmsModemCard({
@@ -47,6 +49,7 @@ class _SmsModemCardState extends ConsumerState<SmsModemCard> {
   Timer? _poll;
   bool _polling = false;
   int _attempts = 0;
+  late DateTime _queuedAt;
   bool _detailsOpen = false;
   bool _errorOpen = false;
 
@@ -110,6 +113,7 @@ class _SmsModemCardState extends ConsumerState<SmsModemCard> {
     if (!mounted) return;
     setState(() => _command = queued);
     _attempts = 0;
+    _queuedAt = ref.read(smsRouteClockProvider)();
     _poll = Timer.periodic(kSmsCommandPollInterval, (_) => _tick());
   }
 
@@ -120,31 +124,45 @@ class _SmsModemCardState extends ConsumerState<SmsModemCard> {
     _attempts++;
     DeviceCommand latest = current;
     try {
-      latest =
+      final DeviceCommand read =
           await ref
               .read(smsModemRepositoryProvider)
               .readDeviceCommand(current.id, current.kind) ??
           current;
+      // Only on an answer: a missed poll says nothing about the command.
+      if (!mounted) return;
+      latest = read.aged(
+        ref.read(smsRouteClockProvider)().difference(_queuedAt),
+      );
     } catch (_) {
       // A missed poll is not the command failing; the next tick asks again.
     }
     _polling = false;
     if (!mounted) return;
     setState(() => _command = latest);
-    if (!latest.status.finished && _attempts < kSmsCommandPollMax) return;
+    final String label = latest.kind.label;
+    if (!latest.status.finished) {
+      if (_attempts != kSmsCommandPollMax) return;
+      _poll?.cancel();
+      _poll = Timer.periodic(kSmsCommandSlowPollInterval, (_) => _tick());
+      smsToast(
+        ScaffoldMessenger.of(context),
+        '$label: no result after two minutes. It may still '
+        '${latest.kind == DeviceCommandKind.testSms ? 'send, so do not send another' : 'run'}. '
+        'The result will show here.',
+      );
+      return;
+    }
 
     _poll?.cancel();
     setState(() => _busy = false);
-    final String label = latest.kind.label;
     final String result = latest.result == null ? '' : ' ${latest.result}';
     smsToast(ScaffoldMessenger.of(context), switch (latest.status) {
       DeviceCommandStatus.done => '$label: done.$result',
       DeviceCommandStatus.failed => '$label: failed.$result',
-      DeviceCommandStatus.expired => '$label: the device never picked it up.',
-      DeviceCommandStatus.picked || DeviceCommandStatus.queued =>
-        '$label: still '
-            '${latest.status == DeviceCommandStatus.picked ? 'running' : 'waiting'} '
-            'after two minutes. The result will show here once it reports.',
+      DeviceCommandStatus.expired => '$label: expired.$result',
+      // Not final, so returned above.
+      DeviceCommandStatus.picked || DeviceCommandStatus.queued => label,
     });
     ref.invalidate(smsModemDevicesProvider);
   }

@@ -51,7 +51,7 @@ import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 /// own SIM has no paid gateway and is very much set up. Viber and email are
 /// the gateway rows.
 String? messagingStatusLine(GatewaySettings? settings, SmsSendingStatus? sms) {
-  if (settings == null || sms == null) return null;
+  if (settings == null || sms == null || sms.routeGuessed) return null;
 
   var needsToken = false;
   final List<String> connected = <String>[];
