@@ -52,8 +52,8 @@ Map<String, String> branchNamesOf(AsyncValue<List<Branch>> branches) =>
 
 /// Account -> Staff: the console's Users & Roles, as two tabs. Anyone who may
 /// see the team (`staff.view`) sees both; `staff.edit` unlocks the staff
-/// controls and `roles.manage` (owners) the role editor. Like the console it
-/// opens on Roles for whoever can edit them, and on Staff for everyone else.
+/// controls and `roles.manage` (owners) the role editor. It opens on Staff for
+/// everyone (owner decision 2026-12-10; the console opens an owner on Roles).
 class StaffListScreen extends ConsumerWidget {
   const StaffListScreen({super.key});
 
@@ -64,18 +64,18 @@ class StaffListScreen extends ConsumerWidget {
         .contains(StaffCapability.manageRoles);
     return DefaultTabController(
       length: 2,
-      initialIndex: canManageRoles ? 0 : 1,
       child: Column(
         children: <Widget>[
           const TabBar(
             tabs: <Widget>[
-              Tab(key: ValueKey<String>('staff-tab-roles'), text: 'Roles'),
               Tab(key: ValueKey<String>('staff-tab-staff'), text: 'Staff'),
+              Tab(key: ValueKey<String>('staff-tab-roles'), text: 'Roles'),
             ],
           ),
           Expanded(
             child: TabBarView(
               children: <Widget>[
+                const StaffListTab(),
                 Scaffold(
                   floatingActionButton: canManageRoles
                       ? FloatingActionButton.extended(
@@ -91,7 +91,6 @@ class StaffListScreen extends ConsumerWidget {
                       : null,
                   body: const RolesTab(),
                 ),
-                const StaffListTab(),
               ],
             ),
           ),
