@@ -39,6 +39,10 @@ _FreezeMembershipResult _$FreezeMembershipResultFromJson(
 ) => _FreezeMembershipResult(
   membershipId: json['membership_id'] as String,
   frozenOn: const PlainDateConverter().fromJson(json['frozen_on'] as String),
+  frozenUntil: const NullablePlainDateConverter().fromJson(
+    json['frozen_until'] as String?,
+  ),
+  days: (json['days'] as num?)?.toInt(),
 );
 
 Map<String, dynamic> _$FreezeMembershipResultToJson(
@@ -46,6 +50,10 @@ Map<String, dynamic> _$FreezeMembershipResultToJson(
 ) => <String, dynamic>{
   'membership_id': instance.membershipId,
   'frozen_on': const PlainDateConverter().toJson(instance.frozenOn),
+  'frozen_until': ?const NullablePlainDateConverter().toJson(
+    instance.frozenUntil,
+  ),
+  'days': ?instance.days,
 };
 
 _UnfreezeMembershipResult _$UnfreezeMembershipResultFromJson(

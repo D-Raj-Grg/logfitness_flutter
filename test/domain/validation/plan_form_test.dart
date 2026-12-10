@@ -16,6 +16,7 @@ PlanValidation _validate({
   String sessions = '',
   String price = '1500',
   String fee = '',
+  String freeze = '',
   List<String> branches = const <String>[],
   StaffRole role = StaffRole.owner,
   List<String> mine = const <String>[],
@@ -27,6 +28,7 @@ PlanValidation _validate({
   sessionCount: sessions,
   price: price,
   signupFee: fee,
+  freezeDays: freeze,
   branchIds: branches,
   role: role,
   actorBranchIds: mine,
@@ -101,8 +103,65 @@ void main() {
         'session_count': null,
         'price_paisa': 150050,
         'signup_fee_paisa': 20000,
+        'freeze_days': 0,
         'branch_ids': <String>[],
         'is_active': true,
+      });
+    });
+
+    group('free freeze days', () {
+      test('blank is 0: the plan cannot be frozen', () {
+        // The console coerces an empty box to 0.
+        expect(_validate().values!.freezeDays, 0);
+        expect(_validate(freeze: '  ').values!.freezeDays, 0);
+      });
+
+      test('0 to 30 whole days are taken as typed', () {
+        expect(_validate(freeze: '0').values!.freezeDays, 0);
+        expect(_validate(freeze: '15').values!.freezeDays, 15);
+        expect(_validate(freeze: ' 30 ').values!.freezeDays, 30);
+        expect(_validate(freeze: '7').values!.toRow()['freeze_days'], 7);
+      });
+
+      test('over 30, negative and fractions are refused in the console\'s words',
+          () {
+        expect(
+          _validate(freeze: '31').errors[PlanField.freezeDays],
+          'At most 30 days',
+        );
+        expect(
+          _validate(freeze: '-1').errors[PlanField.freezeDays],
+          'At least 0',
+        );
+        expect(
+          _validate(freeze: '1.5').errors[PlanField.freezeDays],
+          'Whole days only',
+        );
+        expect(
+          _validate(freeze: 'abc').errors[PlanField.freezeDays],
+          'Whole days only',
+        );
+      });
+
+      test('a session pack is never frozen, whatever was typed', () {
+        final r = _validate(
+          type: PlanType.sessionPack,
+          sessions: '10',
+          days: '',
+          freeze: '15',
+        );
+        expect(r.isValid, isTrue);
+        expect(r.values!.freezeDays, 0);
+        // And a stale value in a box the pack does not show is not an error.
+        expect(
+          _validate(
+            type: PlanType.sessionPack,
+            sessions: '10',
+            days: '',
+            freeze: '99',
+          ).isValid,
+          isTrue,
+        );
       });
     });
 
