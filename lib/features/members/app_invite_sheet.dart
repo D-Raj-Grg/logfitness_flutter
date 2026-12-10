@@ -122,7 +122,10 @@ Future<void> showAppInviteSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    showDragHandle: true,
+    // Not draggable: a drag ends in `Navigator.pop`, which `PopScope` does not
+    // see, so a swipe mid-send would lose the result. Cancel closes it.
+    showDragHandle: false,
+    enableDrag: false,
     builder: (BuildContext sheetContext) => AppInviteSheet(
       memberId: memberId,
       initialFormat: format,
@@ -137,7 +140,10 @@ Future<void> showBulkAppInviteSheet(BuildContext context) {
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    showDragHandle: true,
+    // Not draggable: a drag ends in `Navigator.pop`, which `PopScope` does not
+    // see, so a swipe mid-send would lose the result. Cancel closes it.
+    showDragHandle: false,
+    enableDrag: false,
     builder: (BuildContext sheetContext) => const AppInviteSheet.bulk(),
   );
 }
@@ -268,6 +274,10 @@ class _AppInviteSheetState extends ConsumerState<AppInviteSheet> {
 
   Future<void> _send({required String? memberId}) async {
     setState(() => _sendFailure = null);
+    // Read before the await: after the pop this context's Scaffold is gone.
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    final NavigatorState navigator = Navigator.of(context);
+    final ModalRoute<Object?>? route = ModalRoute.of(context);
     final AppInviteController controller = ref.read(
       appInviteControllerProvider.notifier,
     );
@@ -287,17 +297,19 @@ class _AppInviteSheetState extends ConsumerState<AppInviteSheet> {
             format: _format,
             customBody: customBody,
           );
-    if (!mounted) return;
 
     switch (outcome) {
       case AppInviteSucceeded(:final String message):
-        // Read before the pop: after it this context's Scaffold is gone.
-        final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-        await Navigator.of(context).maybePop();
+        // `pop`, not `maybePop`: the `PopScope` below has not rebuilt yet, so
+        // it still refuses, and a sheet left open invites a second send --
+        // a second PIN that kills the first. Only while the sheet is still the
+        // top route, so nothing underneath is ever popped.
+        if (route?.isCurrent ?? false) navigator.pop();
         messenger
           ..hideCurrentSnackBar()
           ..showSnackBar(SnackBar(content: Text(message)));
       case AppInviteFailed(:final AppFailure failure):
+        if (!mounted) return;
         // Kept on the sheet, in the database's own words. A refusal is not
         // something to retry, and nothing was queued either way.
         setState(() => _sendFailure = failure);
@@ -421,7 +433,7 @@ class _AppInviteSheetState extends ConsumerState<AppInviteSheet> {
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(
             Brand.spaceMd,
-            0,
+            Brand.spaceLg,
             Brand.spaceMd,
             Brand.spaceMd,
           ),

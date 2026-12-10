@@ -4,6 +4,8 @@
 // throws from `noSuchMethod` for anything a test did not mean to touch. It
 // records what it was asked, because "Send was not pressed" and "Send was pressed
 // with these arguments" are the facts the invite screens exist to get right.
+import 'dart:async';
+
 import 'package:logfitness_flutter/data/members/app_invite.dart';
 import 'package:logfitness_flutter/data/members/app_invite_repository.dart';
 
@@ -61,6 +63,9 @@ class FakeAppInviteRepository implements AppInviteRepository {
 
   String inviteTo = '98413xxxxx';
   Object? inviteError;
+
+  /// When set, both sends wait for it, as on a real network.
+  Completer<void>? gate;
   final List<RecordedInvite> invites = <RecordedInvite>[];
 
   AppInviteBulkCount Function(
@@ -119,6 +124,7 @@ class FakeAppInviteRepository implements AppInviteRepository {
       format: format,
       customBody: customBody,
     ));
+    await gate?.future;
     if (inviteError != null) {
       throw inviteError!;
     }
@@ -150,6 +156,7 @@ class FakeAppInviteRepository implements AppInviteRepository {
       format: format,
       customBody: customBody,
     ));
+    await gate?.future;
     if (bulkError != null) {
       throw bulkError!;
     }

@@ -7,6 +7,8 @@
 //
 // `Override` is not exported by flutter_riverpod 3.1.0, so override lists stay
 // untyped literals (TASKS.md, Discovered, 2026-09-05).
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -202,6 +204,28 @@ void main() {
       expect(repository.invites.single.format, AppInviteFormat.page);
       expect(find.text('Invite to the app'), findsNothing);
       expect(find.text('Invite queued to 98413xxxxx'), findsOneWidget);
+    });
+
+    testWidgets('a slow send still closes the sheet when it lands', (
+      tester,
+    ) async {
+      repository.gate = Completer<void>();
+      await _open(tester, repository);
+
+      await tester.tap(find.byKey(_send));
+      await tester.pump();
+
+      // Mid-send the barrier does not close it.
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Invite to the app'), findsOneWidget);
+
+      repository.gate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Invite to the app'), findsNothing);
+      expect(find.text('Invite queued to 98413xxxxx'), findsOneWidget);
+      expect(repository.invites, hasLength(1));
     });
 
     testWidgets('a refusal keeps the sheet open with the RPC\'s sentence', (
@@ -487,6 +511,20 @@ void main() {
       await _open(tester, repository, bulk: true);
 
       expect(_sendEnabled(tester), isFalse);
+    });
+
+    testWidgets('a slow bulk send closes the sheet too', (tester) async {
+      repository.gate = Completer<void>();
+      await _open(tester, repository, bulk: true);
+
+      await tester.tap(find.byKey(_send));
+      await tester.pump();
+      repository.gate!.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(_send), findsNothing);
+      expect(find.textContaining('Invites queued for 12'), findsOneWidget);
+      expect(repository.bulks, hasLength(1));
     });
 
     testWidgets('Send runs the bulk invite and summarises the result', (
