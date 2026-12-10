@@ -17,6 +17,14 @@
 // reminder that fits in one English message is usually three Nepali ones
 // (`logfitness_saas/docs/notifications.md` §1). That is the entire reason
 // `smsSegments` exists.
+//
+// **The three invite wordings must keep `{{pin}}`.** `app_invite`,
+// `app_invite_ios` and `app_invite_android` each carry the member's new PIN, and
+// the database refuses a wording where `{{pin}}` touches a letter, a digit or
+// another placeholder (`app_invite_pin_ok`). So those three show the console's
+// hint, turn red while the rule is broken, and cannot be saved until it holds
+// (Task 4.4, deferred from Task 0.1). The placeholder chips drop a token in with
+// a space around it for the same reason.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -26,7 +34,9 @@ import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/notifications/notification_template.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/domain/format/placeholders.dart';
 import 'package:logfitness_flutter/domain/format/sms_segments.dart';
+import 'package:logfitness_flutter/domain/validation/app_invite_pin.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/notifications/notification_labels.dart';
@@ -120,16 +130,8 @@ const Map<NotificationEvent, List<String>> kTemplateVariables =
       NotificationEvent.appInviteAndroid: _kInviteVariables,
     };
 
-const List<String> _kInviteVariables = <String>[
-  'first_name',
-  'member_name',
-  'gym_name',
-  'login_id',
-  'pin',
-  'app_link',
-  'ios_link',
-  'android_link',
-];
+// One list for the editor and the invite sheet, so they cannot drift apart.
+const List<String> _kInviteVariables = kAppInvitePlaceholders;
 
 /// What the rough preview substitutes. `SAMPLE` upstream, verbatim.
 const Map<String, String> kTemplateSampleValues = <String, String>{
@@ -286,10 +288,15 @@ class _TemplateCardState extends ConsumerState<_TemplateCard> {
   }
 
   void _append(String variable) {
-    final String next = '${_body.text}{{$variable}}';
+    // With a space on each side unless one is already there, so a token never
+    // glues onto a word -- `{{pin}}` touching one is refused by the database.
+    final PlaceholderInsertion next = insertPlaceholder(
+      _body.text,
+      '{{$variable}}',
+    );
     _body.value = TextEditingValue(
-      text: next,
-      selection: TextSelection.collapsed(offset: next.length),
+      text: next.text,
+      selection: TextSelection.collapsed(offset: next.cursor),
     );
     setState(() {});
   }
@@ -304,6 +311,9 @@ class _TemplateCardState extends ConsumerState<_TemplateCard> {
     final bool visitor =
         event == NotificationEvent.visitorWelcome ||
         event == NotificationEvent.visitorFollowUp;
+    // The invite wordings are the only ones with a rule about their content.
+    final bool invite = isAppInviteEvent(event);
+    final bool pinOk = !invite || appInvitePinOk(_body.text);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -339,6 +349,22 @@ class _TemplateCardState extends ConsumerState<_TemplateCard> {
               ),
           ],
         ),
+        if (invite) ...<Widget>[
+          const SizedBox(height: Brand.spaceSm),
+          Text(
+            pinOk
+                ? 'Keep {{pin}} in the text: the member needs it to sign in. '
+                      '$kAppInvitePinHint Sent from a member\u2019s page with '
+                      'Invite to the app.'
+                : '$kAppInvitePinMessage $kAppInvitePinHint',
+            key: ValueKey<String>('template-pin-hint-${event.wire}'),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: pinOk
+                  ? theme.colorScheme.onSurfaceVariant
+                  : theme.colorScheme.error,
+            ),
+          ),
+        ],
         const SizedBox(height: Brand.spaceSm),
 
         TextField(
@@ -405,7 +431,10 @@ class _TemplateCardState extends ConsumerState<_TemplateCard> {
           children: <Widget>[
             OutlinedButton(
               key: ValueKey<String>('template-save-${event.wire}'),
-              onPressed: (saving || widget.locale == null)
+              // An invite wording that would lose its PIN is not offered for
+              // saving; the hint above says why, and the save controller
+              // refuses it independently.
+              onPressed: (saving || widget.locale == null || !pinOk)
                   ? null
                   : () => unawaited(_save()),
               child: const Text('Save wording'),

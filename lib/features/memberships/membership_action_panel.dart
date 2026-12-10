@@ -39,6 +39,7 @@ import 'package:logfitness_flutter/data/members/member.dart';
 import 'package:logfitness_flutter/data/members/member_rpc_results.dart';
 import 'package:logfitness_flutter/data/memberships/membership.dart';
 import 'package:logfitness_flutter/data/memberships/membership_rpc_results.dart';
+import 'package:logfitness_flutter/data/payments/invoice.dart';
 import 'package:logfitness_flutter/data/payments/payment.dart';
 import 'package:logfitness_flutter/data/payments/payment_rpc_results.dart';
 import 'package:logfitness_flutter/data/payments/payment_with_collector.dart';
@@ -48,6 +49,9 @@ import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/domain/format/plain_date.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/reason_dialog.dart';
+import 'package:logfitness_flutter/features/documents/document_actions_sheet.dart';
+import 'package:logfitness_flutter/features/documents/document_service.dart';
+import 'package:logfitness_flutter/features/memberships/adjust_price_dialog.dart';
 import 'package:logfitness_flutter/features/memberships/freeze_line.dart';
 import 'package:logfitness_flutter/features/memberships/freeze_sheet.dart';
 import 'package:logfitness_flutter/features/memberships/membership_action_labels.dart';
@@ -61,6 +65,7 @@ const Key freezeActionKey = Key('membership-action-freeze');
 const Key unfreezeActionKey = Key('membership-action-unfreeze');
 const Key cancelActionKey = Key('membership-action-cancel');
 const Key adjustDatesActionKey = Key('membership-action-adjust-dates');
+const Key adjustPriceActionKey = Key('membership-action-adjust-price');
 const Key markLeftActionKey = Key('membership-action-mark-left');
 const Key reactivateActionKey = Key('membership-action-reactivate');
 const Key refundActionKey = Key('membership-action-refund');
@@ -87,6 +92,7 @@ class MembershipActionPanel extends ConsumerWidget {
     required this.member,
     this.membership,
     this.payments = const <PaymentWithCollector>[],
+    this.invoices = const <Invoice>[],
     this.onChanged,
     this.freezeAvailable = 0,
     this.freezeEnabled = true,
@@ -98,6 +104,12 @@ class MembershipActionPanel extends ConsumerWidget {
   final Member member;
   final Membership? membership;
   final List<PaymentWithCollector> payments;
+
+  /// The member's invoices. "Adjust price" works on the one raised for
+  /// [membership] (`invoices.membership_id` is unique, so there is at most
+  /// one) and is not offered without it -- the dialog needs what was billed
+  /// and what has been collected, and the panel does not fetch.
+  final List<Invoice> invoices;
   final VoidCallback? onChanged;
 
   /// Days the current membership may be frozen for right now, from
@@ -169,6 +181,26 @@ class MembershipActionPanel extends ConsumerWidget {
     final MembershipStatus? status = current?.status;
     final bool hasLeft = member.status == MemberStatus.left;
 
+    // The membership's own invoice, for the re-pricing dialog. Mirrors the
+    // console's `canAdjustPrice`: a cancelled membership has nothing to
+    // re-price, a void invoice was never billed, and an invoice already
+    // discounted to nothing has no price left to lower. Same people as
+    // "Adjust the dates" -- both give away something already sold -- and the
+    // RPC refuses everyone else, plus a manager outside the membership's
+    // branch, regardless of what is offered here.
+    final Invoice? currentInvoice = current == null
+        ? null
+        : invoices
+              .where((Invoice row) => row.membershipId == current.id)
+              .firstOrNull;
+    final bool canAdjustPrice =
+        canAdjustDates &&
+        current != null &&
+        status != MembershipStatus.cancelled &&
+        currentInvoice != null &&
+        currentInvoice.status != InvoiceStatus.voided &&
+        currentInvoice.discountPaisa < currentInvoice.subtotalPaisa;
+
     final List<Widget> membershipActions = <Widget>[
       // What a running freeze says about itself, above the one action that
       // ends it: how long it was booked for, how much is left, and when it
@@ -227,6 +259,20 @@ class MembershipActionPanel extends ConsumerWidget {
               'not move.',
           enabled: !busy,
           onTap: () => _adjustDates(context, ref, current),
+        ),
+      if (canAdjustPrice)
+        _ActionTile(
+          actionKey: adjustPriceActionKey,
+          icon: Icons.sell_outlined,
+          title: 'Adjust price',
+          // For a price agreed after the sale. What was billed stays on the
+          // invoice; the discount grows and the total follows it.
+          subtitle:
+              'For a price agreed after the sale. The plan and what it was '
+              'billed at do not change; the discount and the invoice total '
+              'do. It can only come down.',
+          enabled: !busy,
+          onTap: () => _adjustPrice(context, ref, current, currentInvoice),
         ),
       if (canCancel &&
           (status == MembershipStatus.active ||
@@ -508,6 +554,66 @@ class MembershipActionPanel extends ConsumerWidget {
     );
   }
 
+  Future<void> _adjustPrice(
+    BuildContext context,
+    WidgetRef ref,
+    Membership current,
+    Invoice invoice,
+  ) async {
+    final AdjustPriceInput? input = await showAdjustPriceDialog(
+      context,
+      invoice: invoice,
+    );
+    if (input == null || !context.mounted) {
+      return;
+    }
+
+    // The snackbar outlives this panel when the desk moves on, and `ref` does
+    // not, so the Print action reaches its providers through the root
+    // navigator's scope, at the moment it is tapped.
+    final BuildContext rootContext = Navigator.of(
+      context,
+      rootNavigator: true,
+    ).context;
+
+    await _perform<AdjustMembershipDiscountResult>(
+      context,
+      ref,
+      () => ref
+          .read(membershipActionsProvider.notifier)
+          .adjustDiscount(
+            membershipId: current.id,
+            discountPaisa: input.discountPaisa,
+            discountReason: input.discountReason,
+            discountNote: input.discountNote,
+            reason: input.reason,
+          ),
+      // Read back from the RPC, which re-reads the invoice after it has been
+      // settled: a part-paid bill can land exactly on paid.
+      (AdjustMembershipDiscountResult value) =>
+          'Invoice ${value.invoiceNo} is now ${formatMoney(value.totalPaisa)}. '
+          '${value.duePaisa > 0 ? '${formatMoney(value.duePaisa)} still due.' : 'Nothing outstanding.'}',
+      // The member is standing there having just agreed a different number,
+      // so the corrected bill is the thing they should walk out with.
+      followUp: (AdjustMembershipDiscountResult value) => SnackBarAction(
+        label: 'Print invoice',
+        onPressed: () {
+          if (!rootContext.mounted) {
+            return;
+          }
+          showDocumentActionsSheet(
+            rootContext,
+            actions: ProviderScope.containerOf(
+              rootContext,
+            ).read(documentActionsProvider),
+            invoiceId: value.invoiceId,
+            invoiceNo: value.invoiceNo,
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _markLeft(BuildContext context, WidgetRef ref) async {
     final String? reason = await showReasonDialog(
       context,
@@ -653,17 +759,31 @@ class MembershipActionPanel extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     Future<MembershipActionResult<T>> Function() action,
-    String Function(T value) describe,
-  ) async {
+    String Function(T value) describe, {
+    SnackBarAction? Function(T value)? followUp,
+  }) async {
     final MembershipActionResult<T> result = await action();
     if (!context.mounted) {
       return;
     }
     switch (result) {
       case MembershipActionSucceeded<T>(:final T value):
+        final SnackBarAction? next = followUp?.call(value);
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(describe(value))));
+          ..showSnackBar(
+            SnackBar(
+              // Long enough to reach for the action, which is the point of
+              // having one. `persist: false` because a snackbar with an action
+              // otherwise stays up until it is tapped, over the bottom bar.
+              duration: next == null
+                  ? const Duration(seconds: 4)
+                  : const Duration(seconds: 8),
+              persist: false,
+              action: next,
+              content: Text(describe(value)),
+            ),
+          );
         onChanged?.call();
       case MembershipActionFailed<T>(:final failure):
         // Never swallowed, and never softened into "something went wrong".

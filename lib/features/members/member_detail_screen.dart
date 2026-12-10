@@ -262,11 +262,11 @@ class _Header extends ConsumerWidget {
               background: scheme.surfaceContainerHighest,
               foreground: scheme.onSurfaceVariant,
               title: 'App invite pending',
-              // `invited_at` is an instant, so it takes the timezone-aware
+              // An invite time is an instant, so it takes the timezone-aware
               // formatter -- the opposite of the date columns above.
               detail:
-                  'Invited ${formatDate(member.invitedAt!)}, not yet '
-                  'accepted.',
+                  'Invited ${formatDate(member.pendingInviteAt!)}, not yet '
+                  'signed in.',
             ),
           ],
         ],
@@ -935,6 +935,7 @@ class _ActionsTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final memberships = ref.watch(memberMembershipsProvider(profile.member.id));
     final payments = ref.watch(memberPaymentsProvider(profile.member.id));
+    final invoices = ref.watch(memberInvoicesProvider(profile.member.id));
     // The freeze history and the owner's switch only word the Freeze line; a
     // read that has not landed (or failed) must not take the other actions
     // away, so each falls back to "nothing used" and "on". The server refuses
@@ -966,6 +967,8 @@ class _ActionsTab extends ConsumerWidget {
           member: profile.member,
           membership: current,
           payments: payments.value ?? const <PaymentWithCollector>[],
+          // "Adjust price" acts on the current membership's own invoice.
+          invoices: invoices.value ?? const <Invoice>[],
           // `member_overview.freeze_available`: the owner's switch, the
           // allowance copied at sale and "frozen once" are all decided in the
           // database, so a Freeze offered here is one the RPC will take.
@@ -976,6 +979,8 @@ class _ActionsTab extends ConsumerWidget {
             ref.invalidate(memberProfileProvider(profile.member.id));
             ref.invalidate(memberMembershipsProvider(profile.member.id));
             ref.invalidate(memberPaymentsProvider(profile.member.id));
+            // A re-priced invoice has a new total and a new due.
+            ref.invalidate(memberInvoicesProvider(profile.member.id));
             ref.invalidate(memberFreezesProvider(profile.member.id));
           },
         ),

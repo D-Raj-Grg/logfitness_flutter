@@ -37,6 +37,16 @@ _Member _$MemberFromJson(Map<String, dynamic> json) => _Member(
   acceptedAt: json['accepted_at'] == null
       ? null
       : DateTime.parse(json['accepted_at'] as String),
+  appInvitedAt: json['app_invited_at'] == null
+      ? null
+      : DateTime.parse(json['app_invited_at'] as String),
+  appInvitedVia: json['app_invited_via'] as String?,
+  appFirstLoginAt: json['app_first_login_at'] == null
+      ? null
+      : DateTime.parse(json['app_first_login_at'] as String),
+  appLastLoginAt: json['app_last_login_at'] == null
+      ? null
+      : DateTime.parse(json['app_last_login_at'] as String),
   archivedAt: json['archived_at'] == null
       ? null
       : DateTime.parse(json['archived_at'] as String),
@@ -73,6 +83,10 @@ Map<String, dynamic> _$MemberToJson(_Member instance) => <String, dynamic>{
   'invited_by': ?instance.invitedBy,
   'invited_at': ?instance.invitedAt?.toIso8601String(),
   'accepted_at': ?instance.acceptedAt?.toIso8601String(),
+  'app_invited_at': ?instance.appInvitedAt?.toIso8601String(),
+  'app_invited_via': ?instance.appInvitedVia,
+  'app_first_login_at': ?instance.appFirstLoginAt?.toIso8601String(),
+  'app_last_login_at': ?instance.appLastLoginAt?.toIso8601String(),
   'archived_at': ?instance.archivedAt?.toIso8601String(),
   'archived_reason': ?instance.archivedReason,
   'archived_by': ?instance.archivedBy,
