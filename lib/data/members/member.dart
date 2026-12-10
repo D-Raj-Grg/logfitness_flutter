@@ -2,7 +2,9 @@
 // `logfitness_saas/supabase/migrations/20260905120100_members.sql`, plus
 // `20260905150100_member_app_auth.sql` (invite columns),
 // `20260907120000_member_archive.sql` (archive columns) and
-// `20260909140000_notification_schema.sql` (`notifications_opt_out`).
+// `20260909140000_notification_schema.sql` (`notifications_opt_out`) and
+// `20261210050100_app_invite.sql` (`app_invited_at`, `app_invited_via`,
+// `app_first_login_at`, `app_last_login_at`).
 //
 // Verified field-for-field against the live schema on 2026-09-09.
 import 'package:freezed_annotation/freezed_annotation.dart';
@@ -44,6 +46,15 @@ abstract class Member with _$Member {
     String? invitedBy,
     DateTime? invitedAt,
     DateTime? acceptedAt,
+    // Member-app PIN invite (`invite_member_to_app`) and sign-in. `app_invited_*`
+    // is stamped when staff send an invite; the two login instants when the
+    // member signs in with the PIN. `appInvitedVia` is `sms` or `email`. These
+    // are what "Mobile app" on the profile and the list's "On app" / "Invited"
+    // chips read.
+    DateTime? appInvitedAt,
+    String? appInvitedVia,
+    DateTime? appFirstLoginAt,
+    DateTime? appLastLoginAt,
     // Archive. A member with `archived_at` set is hidden from the working
     // list -- a staff search that ignores this column shows people the desk
     // has deliberately put away.

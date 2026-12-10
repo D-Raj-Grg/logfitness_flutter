@@ -692,6 +692,34 @@ Work is on branch `feat/v2`.
       `link_staff_account()`, as the console's `/auth/link` route does. No version bump
       (single 2.0.0 release at the end).
 
+- [x] **4.4 App invites + who is on the app.** A member's Actions tab has the
+      console's "Mobile app" row (Not invited yet / Invited <date> by SMS|email /
+      Signed in to the app <date>; "Invite to the app" → "Send new invite") and
+      "App activity" (each invite and its outcome, sign-ins, and an
+      `app_invited_at` newer than the newest visible invite read as "Sending...",
+      since a queued invite is hidden from staff). The invite sheet picks
+      page / iPhone / Android / custom, SMS or email, shows the database's own
+      preview (PIN masked) with its `problem`, `can_sms` / `can_email` and
+      per-channel problems, warns "Sending makes a new PIN. Their old PIN stops
+      working.", and enables Send only for a preview rendered for what is on screen.
+      Custom text is checked client-side (`appInvitePinOk`, ≤ 480) and by the
+      RPC. The members list carries "On app" / "Invited" chips, a "Member app
+      (active members)" adoption line, and, for owner and manager, "Invite to
+      app" in an overflow beside the search box (bulk head-count: eligible /
+      no mobile or email / invited in the last 7 days / on the app; result
+      `{sent, skipped, failed, first_error}` summarised). The `{{pin}}` rule is
+      also enforced in the template editor for the three invite wordings (hint,
+      red state, Save withheld, controller refusal; deferred from 0.1). New
+      capabilities `inviteToApp` (front desk and up) and `bulkInviteToApp`
+      (owner, manager). `Member` gained the four `app_*` columns and
+      `NotificationMessage` the SIM `delivery_status` / `delivered_at`. Two
+      deliberate differences from the console: no QR of the download link (a
+      member scanning the staff phone's own screen is not a thing, and the stack
+      has no QR package; the link is shown as selectable text), and a bulk
+      failure toast carries `first_error`. The old email-link invitation tile is
+      gone; `MembersRepository.inviteMemberToApp` and `MemberAdmin.inviteToApp`
+      (the `invite_member` RPC) are now unused and can be deleted.
+
 ## Open questions
 
 - [ ] Nepali-language UI at launch, or English-only? (the member shell it bit hardest on is gone; members use the LOG Fitness app)
