@@ -154,6 +154,27 @@ void main() {
     expect(row.daysToExpiry, -12);
   });
 
+  test('last_visit_on is a calendar day, and null for a member never in', () {
+    final MemberOverview came = MemberOverview.fromJson(
+      _row(<String, dynamic>{'last_visit_on': '2026-12-08'}),
+    );
+    expect(came.lastVisitOn, DateTime.utc(2026, 12, 8));
+    expect(came.lastVisitOn!.isUtc, isTrue);
+
+    // A view from before the column existed, and a member with no check-in,
+    // both leave it out or null: neither is an error.
+    expect(
+      MemberOverview.fromJson(_row(<String, dynamic>{})).lastVisitOn,
+      isNull,
+    );
+    expect(
+      MemberOverview.fromJson(
+        _row(<String, dynamic>{'last_visit_on': null}),
+      ).lastVisitOn,
+      isNull,
+    );
+  });
+
   group('paisaFromJson', () {
     // `sum(bigint)` is `numeric` in Postgres, and PostgREST may render that
     // either way. Money stays an int on both paths.

@@ -17,6 +17,7 @@ import 'package:logfitness_flutter/data/attendance/attendance_rpc_results.dart';
 import 'package:logfitness_flutter/data/attendance/in_gym_row.dart';
 import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/features/attendance/attendance_log_controller.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 
 /// The console's `checkOut` refusals and answers, word for word.
@@ -106,7 +107,9 @@ class CheckOutController extends Notifier<Set<String>> {
           .checkOutMember(attendanceId);
 
       if (memberId != null) {
-        ref.invalidate(memberAttendanceProvider(memberId));
+        // The member's Attendance tab and "Who came" both read the paged log,
+        // and a check-out changes the Out time on either.
+        ref.invalidate(attendanceLogProvider);
       }
       // Re-read, and waited for: the roster keeps showing the people still
       // inside while it does, and the row's button stays disabled until the

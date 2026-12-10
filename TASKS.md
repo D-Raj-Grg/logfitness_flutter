@@ -1012,6 +1012,25 @@ Work is on branch `feat/v2`.
       the saved wording; a wording box with unsaved changes is named in the
       sheet. The 2.0 brief put the button on the rule rows; that was
       reversed in fix round 1 (console parity).
+- [x] **Task 2.3 — Collection date range, "Who came", last visit, attendance paging.**
+      `PaymentsRepository.dailyCollection({on, to, branchIds})` sends `p_on` / `p_to` as wire
+      dates and omits whichever is null (`dailyCollectionParams`). The Collection sheet has From
+      / To pickers and Today / Last 7 days / Last 30 days chips (`DayRangeBar`,
+      `CollectionRange`); the chips are measured against the org's today
+      (`todayInOrgTimezone()`), "Today" stays the open default so the database decides the day,
+      and the provider is auto-disposed so a returned-to "Today" is re-read, not replayed. New
+      **Who came** destination (side menu, "Reports and messages", offered with Check-in): the
+      console's `/check-in/history` -- day or range, true total, keyset-paged on
+      `attendance_detail` (`listAttendance` + `AttendanceCursor`, shared `attendanceLogProvider`).
+      Its Out time, like the Attendance tab's, shows only when `track_check_out` is on (Task 2.2);
+      a check-out re-reads this paged log.
+      A member's Attendance tab uses the same paged log and says how many visits there really
+      are (it used to stop at 60). `MemberOverview.lastVisitOn` shows as "Last visit ..." on the
+      member list and profile. Not done, on purpose: the sheet totals are still derived from
+      `daily_collection` rows, so `daily_collection_summary.on_date` (the window's first day,
+      not a per-day breakdown) is unused. Pre-existing and left: `memberAttendanceProvider` /
+      `listForMember` are now unused by any screen. Console's `/check-in/history` takes any staff
+      role; here it follows Check-in (front desk and up) because a trainer's shell is classes only.
 
 ## Open questions
 

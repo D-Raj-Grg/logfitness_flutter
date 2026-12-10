@@ -13,6 +13,7 @@ import 'package:logfitness_flutter/data/attendance/in_gym_row.dart';
 import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/features/attendance/attendance_log_controller.dart';
 import 'package:logfitness_flutter/features/attendance/check_in_controller.dart';
 import 'package:logfitness_flutter/features/attendance/in_gym_controller.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
@@ -73,12 +74,21 @@ class _FakeAttendanceRepository implements AttendanceRepository {
   );
 
   @override
-  Future<List<AttendanceDetail>> listForMember(
-    String memberId, {
-    int limit = 60,
+  Future<AttendanceLogResult> listAttendance({
+    String? memberId,
+    String? branchId,
+    List<String>? branchIds,
+    DateTime? on,
+    DateTime? to,
+    AttendanceCursor? after,
+    int pageSize = 50,
   }) async {
     memberVisitReads++;
-    return const <AttendanceDetail>[];
+    return const AttendanceLogResult(
+      rows: <AttendanceDetail>[],
+      total: 0,
+      hasMore: false,
+    );
   }
 
   @override
@@ -202,15 +212,16 @@ void main() {
       're-reads the member\'s visits when it knows whose they are',
       () async {
         container = build();
-        container.listen<AsyncValue<List<AttendanceDetail>>>(
-          memberAttendanceProvider('m-1'),
+        const AttendanceLogFilter filter = AttendanceLogFilter(memberId: 'm-1');
+        container.listen<AsyncValue<AttendanceLogState>>(
+          attendanceLogProvider(filter),
           (_, _) {},
         );
-        await container.read(memberAttendanceProvider('m-1').future);
+        await container.read(attendanceLogProvider(filter).future);
         expect(attendance.memberVisitReads, 1);
 
         await notifier().checkOut('a-1', memberId: 'm-1');
-        await container.read(memberAttendanceProvider('m-1').future);
+        await container.read(attendanceLogProvider(filter).future);
 
         expect(attendance.memberVisitReads, 2);
       },
