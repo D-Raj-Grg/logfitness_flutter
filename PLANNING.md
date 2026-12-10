@@ -202,6 +202,8 @@ send_announcement_test               cancel_announcement
 
 assign_member_card(p_member_id, p_card_uid, p_replace default false)
 revoke_member_card(p_member_id, p_reason)
+
+handle_renewal_request(p_request_id, p_status, p_note default null)
 ```
 
 The two card RPCs landed with `TASKS.md`'s "RFID cards" (2026-10-12). Both are

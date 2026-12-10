@@ -240,6 +240,8 @@ void main() {
       'visitors',
       'collection',
       'notifications',
+      // Task 4.1 (2026-12-10): member requests, desk and up.
+      'requests',
       'settings',
     });
   });
@@ -282,6 +284,7 @@ void main() {
       'collection',
       'reports',
       'notifications',
+      'requests',
       'settings',
     });
   });
@@ -301,6 +304,7 @@ void main() {
       'collection',
       'reports',
       'notifications',
+      'requests',
       'settings',
     });
   });
@@ -430,6 +434,7 @@ void main() {
       'visitors',
       'collection',
       'check-in',
+      'requests',
       'reports',
       'notifications',
       'settings',

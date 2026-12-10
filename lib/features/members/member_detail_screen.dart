@@ -35,6 +35,7 @@ import 'package:logfitness_flutter/features/notifications/member_messages_tab.da
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/payments/record_payment_screen.dart';
 import 'package:logfitness_flutter/features/payments/renew_membership_screen.dart';
+import 'package:logfitness_flutter/features/requests/member_renewal_requests_panel.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 class MemberDetailScreen extends ConsumerWidget {
@@ -928,6 +929,12 @@ class _ActionsTab extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.all(Brand.spaceMd),
       children: <Widget>[
+        // A renewal asked for on the balance page sits right above the Renew
+        // that answers it (the console's order). Nothing when there is none.
+        MemberRenewalRequestsPanel(
+          memberId: profile.member.id,
+          fullName: profile.overview.fullName,
+        ),
         MembershipActionPanel(
           member: profile.member,
           // The membership the lifecycle actions act on is the current one;

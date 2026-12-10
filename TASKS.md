@@ -693,6 +693,17 @@ Work is on branch `feat/v2`.
       for gym staff. Members, use the LOG Fitness app." The `/link` step now calls
       `link_staff_account()`, as the console's `/auth/link` route does. No version bump
       (single 2.0.0 release at the end).
+- [x] **Task 4.1 — Renewal requests.** A "Requests" destination (Front desk group,
+      side menu only, desk and up via `handleMemberRequests`) lists pending
+      `renewal_requests` with the member's `member_overview` slice, as the console's
+      `/members/requests`: "Typed on the page: …", "asked N×", plan and expiry, Renew,
+      Mark done, Reject with "Note (optional)" (`handle_renewal_request`). The badge
+      counts pending requests in the branch scope; a failed count is no badge. The
+      list is re-read on open, on pull-to-refresh and every 45 s while the
+      destination is on screen and the app is in the foreground. A refusal keeps
+      the database's own sentence (`rpcFailure`) and leaves the row in place. The
+      member profile's Actions tab shows a pending ask as a banner and past asks
+      folded, as `member-renewal-requests.tsx`.
 
 ## Open questions
 

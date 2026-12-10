@@ -35,6 +35,10 @@ void main() {
         // `announcement_branch_scope` bounds a desk to its own branches, and a
         // desk with none is refused outright.
         StaffCapability.sendAnnouncement,
+        // Added 2026-12-10 (Task 4.1). `handle_renewal_request` gates on
+        // `jwt_can_serve_members()` = {owner, manager, front_desk}, and the
+        // console's /members/requests is requireRole of the same three.
+        StaffCapability.handleMemberRequests,
       });
     });
 
@@ -209,6 +213,20 @@ void main() {
       });
       expect(holdersOf(StaffCapability.configureNotifications), <StaffRole>{
         StaffRole.owner,
+      });
+    });
+  });
+
+  group('member requests (2026-12-10)', () {
+    Set<StaffRole> holdersOf(StaffCapability capability) => StaffRole.values
+        .where((role) => capabilitiesFor(role).contains(capability))
+        .toSet();
+
+    test('desk and up handle requests; a trainer does not', () {
+      expect(holdersOf(StaffCapability.handleMemberRequests), <StaffRole>{
+        StaffRole.owner,
+        StaffRole.manager,
+        StaffRole.frontDesk,
       });
     });
   });

@@ -170,6 +170,17 @@ enum StaffCapability {
   /// nav destination — an owner's surface is a manager's surface widened, not
   /// a different set of screens.
   accessAllBranches,
+
+  // --- 2.0 parity programme (appended; ordering above is unchanged) -------
+  /// Close a member's renewal request (Mark done / Reject) and see the
+  /// Requests destination.
+  ///
+  /// Front desk and up, as `handle_renewal_request` says
+  /// (`jwt_can_serve_members()`) and as the console's
+  /// `requireRole('owner', 'manager', 'front_desk')` on `/members/requests`
+  /// says. A branch-scoped caller is still refused outside their branches by
+  /// the RPC itself.
+  handleMemberRequests,
 }
 
 /// "Check-in (scan and manual), collect payment, walk-in signup, renewals,
@@ -184,6 +195,7 @@ const Set<StaffCapability> _frontDesk = <StaffCapability>{
   StaffCapability.recordDeparture,
   StaffCapability.sendMemberMessage,
   StaffCapability.sendAnnouncement,
+  StaffCapability.handleMemberRequests,
 };
 
 /// "Everything front desk can do, plus member management, freezes,

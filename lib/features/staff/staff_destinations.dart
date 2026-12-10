@@ -14,6 +14,8 @@ import 'package:logfitness_flutter/features/notifications/messages_screen.dart';
 import 'package:logfitness_flutter/features/settings/settings_screen.dart';
 import 'package:logfitness_flutter/features/payments/arrears_screen.dart';
 import 'package:logfitness_flutter/features/payments/collection_sheet_screen.dart';
+import 'package:logfitness_flutter/features/requests/requests_controller.dart';
+import 'package:logfitness_flutter/features/requests/requests_screen.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_log_screen.dart';
 
@@ -208,6 +210,20 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     requires: StaffCapability.checkIn,
     builder: _checkInScreen,
   ),
+  // What members asked for from outside the counter: renewals from the card
+  // balance page. Side menu only, by ordering -- declared after every role's
+  // first four -- because the count on its badge is what brings the desk
+  // here, not a tap at thumb reach. The console's `/members/requests`.
+  StaffDestination(
+    id: 'requests',
+    label: 'Requests',
+    icon: Icons.notifications_active_outlined,
+    selectedIcon: Icons.notifications_active,
+    description: 'Renewals members asked for',
+    requires: StaffCapability.handleMemberRequests,
+    builder: _requestsScreen,
+    badge: requestsBadge,
+  ),
   // Settings is the signed-in person's own account and preferences — sign
   // out, app version, theme — not the org administration the console keeps
   // under `/settings`. Branch and staff administration stays on the web
@@ -253,6 +269,10 @@ Widget _reportsScreen() => const ArrearsScreen();
 /// The delivery log, sub-project H's screen. A top-level function rather than
 /// a closure so [staffDestinations] can stay `const`.
 Widget _messagesScreen() => const MessagesScreen();
+
+/// Member requests. A top-level function rather than a closure so
+/// [staffDestinations] can stay `const`.
+Widget _requestsScreen() => const RequestsScreen();
 
 /// How many destinations the bottom bar shows; every other destination is
 /// reached from the side menu, which lists all of them.
