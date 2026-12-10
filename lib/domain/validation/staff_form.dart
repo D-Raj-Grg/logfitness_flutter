@@ -3,8 +3,8 @@
 //
 // Sources, each copied verbatim:
 // - `logfitness_saas/lib/validation/staff.ts` (`inviteStaffSchema`,
-//   `updateStaffAssignmentSchema`),
-// - `logfitness_saas/lib/validation/auth.ts` (`emailSchema`),
+//   `updateStaffAssignmentSchema`, `resetStaffPasswordSchema`),
+// - `logfitness_saas/lib/validation/auth.ts` (`emailSchema`, `passwordSchema`),
 // - `logfitness_saas/lib/roles.ts` (`assignableRoles`).
 //
 // None of this is access control. RLS ("owners and managers invite staff",
@@ -73,6 +73,8 @@ abstract final class StaffField {
   static const String phone = 'phone';
   static const String role = 'role';
   static const String branchIds = 'branchIds';
+  static const String password = 'password';
+  static const String confirm = 'confirm';
 }
 
 /// An invitation that passed [validateInviteStaff], normalised the way the
@@ -166,4 +168,25 @@ StaffFormResult<InviteStaffInput> validateInviteStaff({
       branchIds: List<String>.unmodifiable(branchIds),
     ),
   );
+}
+
+/// `passwordSchema` plus the `confirm` refinement of
+/// `resetStaffPasswordSchema`. Length is counted in characters (code points),
+/// not trimmed, which is how both zod and the `staff-password-reset` Edge
+/// Function count it.
+Map<String, String> validateStaffPassword({
+  required String password,
+  required String confirm,
+}) {
+  final Map<String, String> errors = <String, String>{};
+  final int length = password.runes.length;
+  if (length < 8) {
+    errors[StaffField.password] = 'Password must be at least 8 characters';
+  } else if (length > 72) {
+    errors[StaffField.password] = 'Password must be 72 characters or fewer';
+  }
+  if (password != confirm) {
+    errors[StaffField.confirm] = 'Passwords do not match';
+  }
+  return errors;
 }

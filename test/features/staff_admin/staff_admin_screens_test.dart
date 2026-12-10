@@ -295,6 +295,15 @@ void main() {
       find.text('Activate this person before giving them a card.'),
       findsOneWidget,
     );
+    // Task 3.4: an invited row's password button is "Activate", as on the
+    // console, because setting a password is what creates their account.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('staff-reset-password')),
+        matching: find.text('Activate'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets("a manager sees a peer manager's card read-only", (tester) async {

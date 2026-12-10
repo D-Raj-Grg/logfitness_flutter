@@ -1,6 +1,7 @@
 // One colleague's record: the console's `app/(app)/staff/[id]/page.tsx` on a
 // phone. Who they are, and -- for someone the signed-in person may manage --
-// Edit (role and branches) and Deactivate / Reactivate; then their door card,
+// Edit (role and branches), Reset password / Activate (Task 3.4) and
+// Deactivate / Reactivate; then their door card,
 // last clock-in, and an Attendance tab of their own shifts (Task 3.2).
 //
 // RLS lets every staff role read every staff row, so the console page is the
@@ -26,6 +27,7 @@ import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/reason_dialog.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/staff/staff_identity.dart';
+import 'package:logfitness_flutter/features/staff_admin/reset_password_sheet.dart';
 import 'package:logfitness_flutter/features/staff_admin/staff_admin_controller.dart';
 import 'package:logfitness_flutter/features/staff_admin/staff_assignment_sheet.dart';
 import 'package:logfitness_flutter/features/staff_admin/staff_card_sheet.dart';
@@ -277,6 +279,16 @@ class StaffRecordHeader extends ConsumerWidget {
                   onPressed: busy ? null : () => _edit(context),
                   child: const Text('Edit'),
                 ),
+              if (canEdit)
+                OutlinedButton(
+                  key: const ValueKey<String>('staff-reset-password'),
+                  onPressed: busy ? null : () => _resetPassword(context),
+                  child: Text(
+                    staff.status == StaffStatus.invited
+                        ? 'Activate'
+                        : 'Reset password',
+                  ),
+                ),
               OutlinedButton(
                 key: const ValueKey<String>('staff-status-toggle'),
                 onPressed: busy ? null : () => _toggleStatus(context, ref),
@@ -290,6 +302,16 @@ class StaffRecordHeader extends ConsumerWidget {
           ),
       ],
     );
+  }
+
+  Future<void> _resetPassword(BuildContext context) async {
+    final String? message = await showResetPasswordSheet(context, staff: staff);
+    if (message == null || !context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message), duration: const Duration(seconds: 8)),
+      );
   }
 
   Future<void> _edit(BuildContext context) async {

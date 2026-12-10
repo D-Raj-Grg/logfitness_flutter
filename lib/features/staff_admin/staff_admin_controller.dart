@@ -433,6 +433,56 @@ class StaffAdmin extends Notifier<bool> {
     });
   }
 
+  /// `resetStaffPassword`, through the `staff-password-reset` Edge Function
+  /// (the console uses the service role, which no client holds).
+  ///
+  /// [targetRole] is the record's role, for the console's ceiling: a manager
+  /// may reset front desk and trainers only. The function checks it again,
+  /// with branch scope, against the caller's token.
+  ///
+  /// [password] is passed straight through and never kept: not in state, not
+  /// in the outcome, not in a log.
+  Future<StaffAdminOutcome> resetStaffPassword({
+    required String staffId,
+    required StaffRole targetRole,
+    required String password,
+    required String confirm,
+  }) {
+    final Map<String, String> errors = validateStaffPassword(
+      password: password,
+      confirm: confirm,
+    );
+    if (errors.isNotEmpty) {
+      return Future<StaffAdminOutcome>.value(StaffAdminFailed.fields(errors));
+    }
+    return _run(staffId, (CurrentStaff actor) async {
+      if (staffId == actor.staffId) {
+        return const StaffAdminFailed(
+          AppFailure(
+            FailureKind.invalid,
+            'Change your own password from the sign-in page instead.',
+          ),
+        );
+      }
+      if (!assignableRoles(actor.role).contains(targetRole)) {
+        return const StaffAdminFailed(
+          AppFailure(
+            FailureKind.refused,
+            "You cannot reset that person's password.",
+          ),
+        );
+      }
+      final StaffPasswordReset result = await ref
+          .read(staffRepositoryProvider)
+          .resetStaffPassword(staffId, password);
+      return StaffAdminSucceeded(
+        result.outcome == StaffPasswordResetOutcome.linkedResetEmailSent
+            ? '${result.message} The password you typed was not applied.'
+            : result.message,
+      );
+    });
+  }
+
   /// Runs [action] as the signed-in staff member. Anything thrown becomes a
   /// [StaffAdminFailed] carrying the mapped failure -- the database's own
   /// sentence when it wrote one -- and nothing is swallowed.

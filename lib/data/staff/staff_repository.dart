@@ -17,12 +17,20 @@
 // `auth_user_id` is never written: a pending migration makes it
 // unwritable from clients, and every legitimate writer is a SECURITY DEFINER
 // function. It is read once, to tell a linked row from an unlinked one.
+//
+// `resetStaffPassword` is the one write that is not a table write: the
+// console's action uses the service role (`auth.admin`), which no client may
+// hold, so it goes through the `staff-password-reset` Edge Function instead.
+import 'dart:async';
+import 'dart:io';
+
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:logfitness_flutter/data/repository_guard.dart';
 import 'package:logfitness_flutter/data/staff/staff_member.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 
 part 'staff_repository.g.dart';
@@ -174,6 +182,128 @@ class StaffRepository {
       return rows.length;
     });
   }
+
+  /// Sets [staffId]'s password through the `staff-password-reset` Edge
+  /// Function, which re-checks everything the console's `resetStaffPassword`
+  /// does against the caller's own token. An unlinked row gets an account
+  /// (or is linked to the one that already has its email).
+  ///
+  /// [password] goes in the request body and nowhere else: it is not logged,
+  /// not kept, and the response never contains it.
+  Future<StaffPasswordReset> resetStaffPassword(
+    String staffId,
+    String password,
+  ) async {
+    try {
+      final FunctionResponse response = await _client.functions.invoke(
+        'staff-password-reset',
+        body: <String, dynamic>{'staff_id': staffId, 'password': password},
+      );
+      return parseStaffPasswordReset(response.data);
+    } catch (error, stackTrace) {
+      Error.throwWithStackTrace(mapStaffPasswordResetError(error), stackTrace);
+    }
+  }
+}
+
+/// How `staff-password-reset` answered a successful call.
+enum StaffPasswordResetOutcome {
+  /// The linked account's password was set.
+  passwordChanged('password_changed'),
+
+  /// No account existed; one was created with this password and linked.
+  accountCreated('account_created'),
+
+  /// An account with that email already existed and was not made by this
+  /// gym: it was linked and sent a reset email. The typed password was NOT
+  /// applied.
+  linkedResetEmailSent('linked_reset_email_sent'),
+
+  /// An outcome this build does not know; [StaffPasswordReset.message] is
+  /// still the server's sentence.
+  unknown('');
+
+  const StaffPasswordResetOutcome(this.wire);
+
+  final String wire;
+
+  static StaffPasswordResetOutcome fromWire(Object? value) =>
+      StaffPasswordResetOutcome.values.firstWhere(
+        (StaffPasswordResetOutcome o) => o.wire == value && o != unknown,
+        orElse: () => StaffPasswordResetOutcome.unknown,
+      );
+}
+
+/// A successful password reset: what happened, and the console's sentence
+/// for it, to show as-is.
+class StaffPasswordReset {
+  const StaffPasswordReset(this.outcome, this.message);
+
+  final StaffPasswordResetOutcome outcome;
+  final String message;
+}
+
+/// Shown when the function cannot be reached at all: not deployed yet
+/// (404 with no JSON `error`), or no connection.
+const String kPasswordResetUnavailable =
+    'Password resets are not available yet. Use the web console.';
+
+/// Reads a 2xx body from `staff-password-reset`.
+StaffPasswordReset parseStaffPasswordReset(Object? data) {
+  final Map<dynamic, dynamic> body = data is Map ? data : const {};
+  final Object? message = body['message'];
+  return StaffPasswordReset(
+    StaffPasswordResetOutcome.fromWire(body['outcome']),
+    message is String && message.isNotEmpty
+        ? message
+        : 'Password changed. They can sign in with it straight away.',
+  );
+}
+
+/// Turns anything `staff-password-reset` threw into an [AppFailure].
+///
+/// The function always answers a failure with JSON `{error}` -- a sentence
+/// safe to show -- and that sentence is used as written. A response with no
+/// `error` did not come from the function: a 404 then means it is not
+/// deployed, and a gateway 401 has `{code, message}`; both are keyed on the
+/// status, as the function's contract asks. Nothing here can contain the
+/// password: the request body is never part of any of these.
+AppFailure mapStaffPasswordResetError(Object error) {
+  if (error is FunctionException) {
+    final Object? details = error.details;
+    final Object? sentence = details is Map ? details['error'] : null;
+    if (sentence is String && sentence.isNotEmpty) {
+      final FailureKind kind = switch (error.status) {
+        401 => FailureKind.unauthenticated,
+        403 => FailureKind.refused,
+        404 => FailureKind.notFound,
+        409 => FailureKind.duplicate,
+        400 || 422 => FailureKind.invalid,
+        _ => FailureKind.unknown,
+      };
+      return AppFailure(kind, sentence, code: 'http_${error.status}');
+    }
+    return switch (error.status) {
+      0 ||
+      404 => const AppFailure(FailureKind.unknown, kPasswordResetUnavailable),
+      401 => const AppFailure(
+        FailureKind.unauthenticated,
+        'Your session has expired. Sign in again to continue.',
+      ),
+      _ => AppFailure(
+        FailureKind.unknown,
+        'Something went wrong',
+        code: 'http_${error.status}',
+      ),
+    };
+  }
+  if (error is SocketException ||
+      error is HttpException ||
+      error is TimeoutException ||
+      error.runtimeType.toString() == 'ClientException') {
+    return const AppFailure(FailureKind.offline, kPasswordResetUnavailable);
+  }
+  return mapError(error);
 }
 
 @riverpod

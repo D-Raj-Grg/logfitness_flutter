@@ -722,6 +722,17 @@ Work is on branch `feat/v2`.
       whom is the console page's `canManageCard`. Not ported: the console's Check-ins,
       Payments and Trainer tabs, and its filtering of scans already live for someone (the
       RPC refuses those with its own sentence).
+- [x] **Task 3.4 (app half) — Staff password reset.** "Reset password" (or "Activate" for
+      an invited row) on the staff record, for rows `assignableRoles()` covers, opens
+      `reset_password_sheet.dart` (console copy; password typed twice and compared
+      locally). `StaffRepository.resetStaffPassword` calls
+      `functions.invoke('staff-password-reset', {staff_id, password})` and shows the
+      response's `message`; `linked_reset_email_sent` adds "The password you typed was not
+      applied." Failures use the function's JSON `error` as written; a 404 with no `error`
+      (function not deployed), or no connection, reads "Password resets are not available
+      yet. Use the web console." The password is never kept, logged or echoed.
+      **The function is not deployed yet** (saas branch `feat/staff-password-reset`), so
+      until it is, every reset shows that sentence.
 
 ## Open questions
 
