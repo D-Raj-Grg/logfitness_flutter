@@ -1,0 +1,360 @@
+// The staff administration actions: invite, status, role and branches.
+//
+// A port of `logfitness_saas/app/(app)/staff/actions.ts` -- same checks in
+// the same order, same sentences. Every check here is a statement of the
+// rule, not the enforcement of it: RLS and the `guard_staff_assignment` /
+// `validate_staff_branches` triggers refuse independently, and when they do
+// the refusal reaches the screen through [StaffAdminFailed], never a silent
+// no-op (see `staff_capabilities.dart`).
+//
+// Declared with a manual `Notifier`/`Provider` rather than `@riverpod`, the
+// same choice `member_admin_controller.dart` makes.
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:logfitness_flutter/data/auth/current_staff.dart';
+import 'package:logfitness_flutter/data/notifications/notification_template.dart';
+import 'package:logfitness_flutter/data/notifications/notifications_repository.dart';
+import 'package:logfitness_flutter/data/staff/staff_member.dart';
+import 'package:logfitness_flutter/data/staff/staff_repository.dart';
+import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/domain/validation/staff_form.dart';
+import 'package:logfitness_flutter/features/staff/staff_identity.dart';
+
+/// The result of one staff administration write.
+sealed class StaffAdminOutcome {
+  const StaffAdminOutcome();
+}
+
+class StaffAdminSucceeded extends StaffAdminOutcome {
+  const StaffAdminSucceeded(this.message);
+
+  /// The console's success sentence.
+  final String message;
+}
+
+class StaffAdminFailed extends StaffAdminOutcome {
+  const StaffAdminFailed(this.failure, {this.fieldErrors = const {}});
+
+  /// A failure for a form with sentences next to fields. [failure]'s message
+  /// is the first of them, for a caller that has nowhere to put a field
+  /// error.
+  StaffAdminFailed.fields(Map<String, String> errors)
+    : this(
+        AppFailure(FailureKind.invalid, errors.values.first),
+        fieldErrors: errors,
+      );
+
+  final AppFailure failure;
+
+  /// Keyed by [StaffField]. Empty when the failure belongs to the whole form.
+  final Map<String, String> fieldErrors;
+}
+
+/// Everyone on the team, for the staff list.
+final staffListProvider = FutureProvider.autoDispose<List<StaffMember>>((ref) {
+  return ref.watch(staffRepositoryProvider).listStaff();
+});
+
+/// One colleague, for their record. `null` when there is no such row.
+final staffMemberProvider = FutureProvider.autoDispose
+    .family<StaffMember?, String>((ref, String id) {
+      return ref.watch(staffRepositoryProvider).getStaff(id);
+    });
+
+class StaffAdmin extends Notifier<bool> {
+  @override
+  bool build() => false; // true while a write is in flight
+
+  /// `inviteStaff`: the row, then the invitation email.
+  ///
+  /// The email is best effort exactly as upstream: an invitation that was
+  /// created is never rolled back because a message could not be sent, and
+  /// the success sentence says which of the two happened -- read back from
+  /// the queued row, because a gym with no email gateway gets a `skipped`
+  /// row and "an email is on its way" would then be untrue.
+  Future<StaffAdminOutcome> inviteStaff({
+    required String fullName,
+    required String email,
+    required String phone,
+    required StaffRole role,
+    required List<String> branchIds,
+  }) {
+    return _run(null, (CurrentStaff actor) async {
+      final StaffFormResult<InviteStaffInput> parsed = validateInviteStaff(
+        fullName: fullName,
+        email: email,
+        phone: phone,
+        role: role,
+        branchIds: branchIds,
+      );
+      if (!parsed.isValid) return StaffAdminFailed.fields(parsed.fieldErrors);
+      final InviteStaffInput input = parsed.value!;
+
+      // RLS stops a manager creating an owner but permits another manager;
+      // the product rule is narrower, so it is stated here as upstream.
+      if (!assignableRoles(actor.role).contains(input.role)) {
+        return StaffAdminFailed.fields(const <String, String>{
+          StaffField.role: 'You cannot give someone that role.',
+        });
+      }
+
+      final String invitedId;
+      try {
+        invitedId = await ref
+            .read(staffRepositoryProvider)
+            .inviteStaff(
+              orgId: actor.orgId,
+              fullName: input.fullName,
+              email: input.email,
+              phone: input.phone,
+              role: input.role,
+              branchIds: input.branchIds,
+              invitedBy: actor.staffId,
+            );
+      } on AppFailure catch (failure) {
+        if (failure.code == '23505') {
+          return StaffAdminFailed(
+            AppFailure(
+              FailureKind.duplicate,
+              'Someone with that email address is already on your team.',
+              cause: failure,
+              code: failure.code,
+            ),
+          );
+        }
+        rethrow;
+      }
+
+      final bool emailed = await _sendInvite(actor, input, invitedId);
+      ref.invalidate(staffListProvider);
+
+      return StaffAdminSucceeded(
+        emailed
+            ? '${input.fullName} was invited and an email is on its way to '
+                  '${input.email}.'
+            : '${input.fullName} was invited. They can sign up with '
+                  '${input.email} to get in.',
+      );
+    });
+  }
+
+  /// Queues the `staff_invite` email and says whether it is really queued.
+  /// Never throws: the person is on the team either way.
+  Future<bool> _sendInvite(
+    CurrentStaff actor,
+    InviteStaffInput input,
+    String invitedId,
+  ) async {
+    try {
+      final NotificationsRepository notifications = ref.read(
+        notificationsRepositoryProvider,
+      );
+      final NotificationTemplatePreview? template = await notifications
+          .previewNotificationTemplate(
+            actor.orgId,
+            NotificationEvent.staffInvite,
+            NotificationChannel.email,
+            'en',
+          );
+
+      final Map<String, String> vars = <String, String>{
+        'member_name': input.fullName,
+        'name': input.fullName,
+        'gym_name': actor.orgName,
+        'email': input.email,
+      };
+      String fill(String? text) => (text ?? '').replaceAllMapped(
+        RegExp(r'\{\{([a-z_]+)\}\}'),
+        (Match match) => vars[match.group(1)] ?? '',
+      );
+
+      final String subject = fill(template?.subject);
+      final String messageId = await notifications.enqueueNotification(
+        channel: NotificationChannel.email,
+        event: NotificationEvent.staffInvite,
+        to: input.email,
+        subject: subject.isEmpty
+            ? 'You have been invited to ${actor.orgName}'
+            : subject,
+        body: fill(template?.body),
+        staffId: invitedId,
+        dedupeKey: 'staff_invite:$invitedId',
+      );
+
+      final NotificationStatus? status = await notifications.notificationStatus(
+        messageId,
+      );
+      return status == NotificationStatus.queued;
+    } on Object {
+      return false;
+    }
+  }
+
+  /// `setStaffStatus`. Reactivating someone who never signed up puts them
+  /// back to "awaiting signup", not "active": an active row with no account
+  /// behind it looks fine and then cannot be linked or given a password.
+  Future<StaffAdminOutcome> setStaffStatus(String staffId, StaffStatus status) {
+    return _run(staffId, (CurrentStaff actor) async {
+      if (staffId == actor.staffId) {
+        return const StaffAdminFailed(
+          AppFailure(FailureKind.invalid, 'You cannot change your own status.'),
+        );
+      }
+
+      final StaffRepository repository = ref.read(staffRepositoryProvider);
+      final StaffStatusTarget? target = await repository.readStatusTarget(
+        staffId,
+      );
+      if (target == null) {
+        return const StaffAdminFailed(
+          AppFailure(
+            FailureKind.notFound,
+            'That staff member could not be found.',
+          ),
+        );
+      }
+      if (target.role == StaffRole.owner && actor.role != StaffRole.owner) {
+        return const StaffAdminFailed(
+          AppFailure(
+            FailureKind.refused,
+            'Only an owner can change another owner.',
+          ),
+        );
+      }
+
+      final StaffStatus next = status == StaffStatus.active && !target.linked
+          ? StaffStatus.invited
+          : status;
+      final int changed = await repository.setStaffStatus(staffId, next);
+      if (changed == 0) {
+        return const StaffAdminFailed(
+          AppFailure(
+            FailureKind.refused,
+            'That staff member could not be updated.',
+          ),
+        );
+      }
+      return const StaffAdminSucceeded('Updated.');
+    });
+  }
+
+  /// `updateStaffAssignment`: role and branches.
+  Future<StaffAdminOutcome> updateStaffAssignment(
+    String staffId, {
+    required StaffRole role,
+    required List<String> branchIds,
+  }) {
+    return _run(staffId, (CurrentStaff actor) async {
+      // The same ceiling inviteStaff applies.
+      if (!assignableRoles(actor.role).contains(role)) {
+        return StaffAdminFailed.fields(const <String, String>{
+          StaffField.role: 'You cannot give someone that role.',
+        });
+      }
+
+      if (staffId == actor.staffId) {
+        return const StaffAdminFailed(
+          AppFailure(
+            FailureKind.invalid,
+            'You cannot change your own role or branches here.',
+          ),
+        );
+      }
+
+      // A manager may only assign branches they cover themselves.
+      if (actor.role != StaffRole.owner &&
+          branchIds.any((String id) => !actor.branchIds.contains(id))) {
+        return StaffAdminFailed.fields(const <String, String>{
+          StaffField.branchIds: 'You can only assign branches you work at.',
+        });
+      }
+
+      // Read first: none of the checks above look at the target's current
+      // role, and an RLS-filtered update is zero rows, not an error.
+      final StaffRepository repository = ref.read(staffRepositoryProvider);
+      final StaffRole? current = await repository.readRole(staffId);
+      if (current == null) {
+        return const StaffAdminFailed(
+          AppFailure(
+            FailureKind.notFound,
+            'That staff member could not be found.',
+          ),
+        );
+      }
+      if (current == StaffRole.owner && actor.role != StaffRole.owner) {
+        return const StaffAdminFailed(
+          AppFailure(
+            FailureKind.refused,
+            'Only an owner can change another owner.',
+          ),
+        );
+      }
+      if (current == StaffRole.manager && actor.role != StaffRole.owner) {
+        return const StaffAdminFailed(
+          AppFailure(
+            FailureKind.refused,
+            'You cannot reassign another manager.',
+          ),
+        );
+      }
+
+      final int changed = await repository.updateStaffAssignment(
+        staffId,
+        role: role,
+        branchIds: branchIds,
+      );
+      if (changed == 0) {
+        return const StaffAdminFailed(
+          AppFailure(
+            FailureKind.refused,
+            'That staff member could not be updated.',
+          ),
+        );
+      }
+      return const StaffAdminSucceeded(
+        'Saved. It takes effect the next time they sign in.',
+      );
+    });
+  }
+
+  /// Runs [action] as the signed-in staff member. Anything thrown becomes a
+  /// [StaffAdminFailed] carrying the mapped failure -- the database's own
+  /// sentence when it wrote one -- and nothing is swallowed.
+  Future<StaffAdminOutcome> _run(
+    String? staffId,
+    Future<StaffAdminOutcome> Function(CurrentStaff actor) action,
+  ) async {
+    if (state) {
+      return const StaffAdminFailed(
+        AppFailure(FailureKind.invalid, 'That change is already saving.'),
+      );
+    }
+
+    state = true;
+    try {
+      final CurrentStaff? actor = await ref.read(staffDisplayProvider.future);
+      if (actor == null) {
+        return const StaffAdminFailed(
+          AppFailure(
+            FailureKind.unauthenticated,
+            'Your session has expired. Sign in again to continue.',
+          ),
+        );
+      }
+      final StaffAdminOutcome outcome = await action(actor);
+      if (outcome is StaffAdminSucceeded && staffId != null) {
+        ref
+          ..invalidate(staffListProvider)
+          ..invalidate(staffMemberProvider(staffId));
+      }
+      return outcome;
+    } catch (error, stackTrace) {
+      return StaffAdminFailed(mapError(error, stackTrace));
+    } finally {
+      state = false;
+    }
+  }
+}
+
+final staffAdminProvider = NotifierProvider<StaffAdmin, bool>(StaffAdmin.new);

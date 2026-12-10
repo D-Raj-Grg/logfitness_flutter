@@ -1,0 +1,68 @@
+// Mirrors one `public.staff` row as the staff administration screens read it:
+// the colleague an owner or manager is looking at, not the signed-in person
+// (that is `current_staff.dart`, read through the `current_staff()` RPC).
+//
+// The columns are exactly the ones the console's `lib/db/staff.ts` selects.
+// `listStaff` reads fewer of them than `getStaff`, so the three it leaves out
+// are nullable here rather than defaulted into something that looks real.
+//
+// `auth_user_id` is deliberately absent. Nothing on these screens needs the
+// account id, and a pending migration
+// (`20261210060000_staff_auth_user_id_not_client_writable.sql`) makes it
+// unwritable from any client: this app must never send it.
+import 'package:freezed_annotation/freezed_annotation.dart';
+
+import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+
+part 'staff_member.freezed.dart';
+part 'staff_member.g.dart';
+
+/// `staff.status`. `invited` means the row exists but nobody has signed up
+/// with its email yet.
+enum StaffStatus {
+  @JsonValue('invited')
+  invited('invited'),
+  @JsonValue('active')
+  active('active'),
+  @JsonValue('inactive')
+  inactive('inactive');
+
+  const StaffStatus(this.wire);
+
+  final String wire;
+
+  String toDb() => wire;
+
+  /// The console's `STATUS_LABELS` (`components/staff/staff-table.tsx`).
+  String get label => switch (this) {
+    StaffStatus.invited => 'Awaiting signup',
+    StaffStatus.active => 'Active',
+    StaffStatus.inactive => 'Deactivated',
+  };
+}
+
+@freezed
+abstract class StaffMember with _$StaffMember {
+  @JsonSerializable(fieldRename: FieldRename.snake)
+  const factory StaffMember({
+    required String id,
+    required String fullName,
+    required String email,
+    String? phone,
+    required StaffRole role,
+
+    /// Empty for an owner: owners work at every branch.
+    @Default(<String>[]) List<String> branchIds,
+    required StaffStatus status,
+
+    /// Not read by `listStaff`.
+    DateTime? invitedAt,
+    DateTime? acceptedAt,
+
+    /// Not read by `listStaff`.
+    DateTime? createdAt,
+  }) = _StaffMember;
+
+  factory StaffMember.fromJson(Map<String, dynamic> json) =>
+      _$StaffMemberFromJson(json);
+}

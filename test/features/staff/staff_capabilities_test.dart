@@ -212,4 +212,13 @@ void main() {
       });
     });
   });
+
+  test('manageStaff is owner and manager, as /staff requireRole', () {
+    expect(
+      StaffRole.values
+          .where((role) => capabilitiesFor(role).contains(StaffCapability.manageStaff))
+          .toSet(),
+      <StaffRole>{StaffRole.owner, StaffRole.manager},
+    );
+  });
 }

@@ -693,6 +693,21 @@ Work is on branch `feat/v2`.
       for gym staff. Members, use the LOG Fitness app." The `/link` step now calls
       `link_staff_account()`, as the console's `/auth/link` route does. No version bump
       (single 2.0.0 release at the end).
+- [x] **Task 3.3 — Staff administration (invite, status, role and branch assignment).**
+      Owner decision 2026-12-10: staff administration moves into the app (CLAUDE.md
+      "Scope discipline", PLANNING.md updated; creating branches stays console-only).
+      Account -> Staff (drawer-only, `manageStaff`: owner and manager) lists every
+      colleague; a record shows details plus Edit (role and branches,
+      `staff_assignment_sheet.dart`) and Deactivate / Reactivate. Invite
+      (`invite_staff_sheet.dart`) is an RLS insert into `staff` (`status: invited`,
+      `invited_by`) then the `staff_invite` email through `enqueue_notification` with
+      dedupe key `staff_invite:<id>`, reading the message back to choose between the
+      console's two success sentences. `StaffRepository` mirrors `lib/db/staff.ts` plus the
+      writes of `actions.ts`; `staff_admin_controller.dart` ports the actions' checks and
+      copy; `staff_form.dart` ports `inviteStaffSchema` and `assignableRoles()`. Never
+      writes `staff.auth_user_id`. Differences from the console: status and assignment
+      writes chain `.select('id')` (zero rows is "could not be updated", not success)
+      instead of the console's redundant `org_id` filter.
 
 ## Open questions
 
