@@ -52,3 +52,14 @@ String dayCount(int days) {
   final int magnitude = days.abs();
   return '$magnitude ${magnitude == 1 ? 'day' : 'days'}';
 }
+
+/// How a freeze ended, in the console's words
+/// (`FREEZE_ENDED_LABELS` in `member-history-tabs.tsx`). `ended_by` is a text
+/// column with a `check` list rather than a Postgres enum, so a value a newer
+/// backend adds, or null, reads as `--` instead of failing the row.
+String freezeEndedLabel(String? endedBy) => switch (endedBy) {
+  'auto' => 'Auto',
+  'staff' => 'Unfrozen early',
+  'cancelled' => 'Cancelled',
+  _ => '--',
+};

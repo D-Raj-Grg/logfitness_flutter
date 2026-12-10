@@ -314,7 +314,12 @@ as int,
 mixin _$FreezeMembershipResult {
 
  String get membershipId;/// `org_today(org_id)`, not the device's today. A `date`.
-@PlainDateConverter() DateTime get frozenOn;
+@PlainDateConverter() DateTime get frozenOn;/// The day the membership resumes on its own. Always present from
+/// `20261209120000_freeze_seven_days.sql` on; null only in the shape the
+/// function had before it, which the console's own type still allows.
+@NullablePlainDateConverter() DateTime? get frozenUntil;/// `frozen_until - frozen_on`, computed in Postgres. Read it rather than
+/// recomputing it from this phone's clock.
+ int? get days;
 /// Create a copy of FreezeMembershipResult
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -327,16 +332,16 @@ $FreezeMembershipResultCopyWith<FreezeMembershipResult> get copyWith => _$Freeze
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is FreezeMembershipResult&&(identical(other.membershipId, membershipId) || other.membershipId == membershipId)&&(identical(other.frozenOn, frozenOn) || other.frozenOn == frozenOn));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is FreezeMembershipResult&&(identical(other.membershipId, membershipId) || other.membershipId == membershipId)&&(identical(other.frozenOn, frozenOn) || other.frozenOn == frozenOn)&&(identical(other.frozenUntil, frozenUntil) || other.frozenUntil == frozenUntil)&&(identical(other.days, days) || other.days == days));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,membershipId,frozenOn);
+int get hashCode => Object.hash(runtimeType,membershipId,frozenOn,frozenUntil,days);
 
 @override
 String toString() {
-  return 'FreezeMembershipResult(membershipId: $membershipId, frozenOn: $frozenOn)';
+  return 'FreezeMembershipResult(membershipId: $membershipId, frozenOn: $frozenOn, frozenUntil: $frozenUntil, days: $days)';
 }
 
 
@@ -347,7 +352,7 @@ abstract mixin class $FreezeMembershipResultCopyWith<$Res>  {
   factory $FreezeMembershipResultCopyWith(FreezeMembershipResult value, $Res Function(FreezeMembershipResult) _then) = _$FreezeMembershipResultCopyWithImpl;
 @useResult
 $Res call({
- String membershipId,@PlainDateConverter() DateTime frozenOn
+ String membershipId,@PlainDateConverter() DateTime frozenOn,@NullablePlainDateConverter() DateTime? frozenUntil, int? days
 });
 
 
@@ -364,11 +369,13 @@ class _$FreezeMembershipResultCopyWithImpl<$Res>
 
 /// Create a copy of FreezeMembershipResult
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? membershipId = null,Object? frozenOn = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? membershipId = null,Object? frozenOn = null,Object? frozenUntil = freezed,Object? days = freezed,}) {
   return _then(_self.copyWith(
 membershipId: null == membershipId ? _self.membershipId : membershipId // ignore: cast_nullable_to_non_nullable
 as String,frozenOn: null == frozenOn ? _self.frozenOn : frozenOn // ignore: cast_nullable_to_non_nullable
-as DateTime,
+as DateTime,frozenUntil: freezed == frozenUntil ? _self.frozenUntil : frozenUntil // ignore: cast_nullable_to_non_nullable
+as DateTime?,days: freezed == days ? _self.days : days // ignore: cast_nullable_to_non_nullable
+as int?,
   ));
 }
 
@@ -453,10 +460,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String membershipId, @PlainDateConverter()  DateTime frozenOn)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String membershipId, @PlainDateConverter()  DateTime frozenOn, @NullablePlainDateConverter()  DateTime? frozenUntil,  int? days)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _FreezeMembershipResult() when $default != null:
-return $default(_that.membershipId,_that.frozenOn);case _:
+return $default(_that.membershipId,_that.frozenOn,_that.frozenUntil,_that.days);case _:
   return orElse();
 
 }
@@ -474,10 +481,10 @@ return $default(_that.membershipId,_that.frozenOn);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String membershipId, @PlainDateConverter()  DateTime frozenOn)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String membershipId, @PlainDateConverter()  DateTime frozenOn, @NullablePlainDateConverter()  DateTime? frozenUntil,  int? days)  $default,) {final _that = this;
 switch (_that) {
 case _FreezeMembershipResult():
-return $default(_that.membershipId,_that.frozenOn);case _:
+return $default(_that.membershipId,_that.frozenOn,_that.frozenUntil,_that.days);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -494,10 +501,10 @@ return $default(_that.membershipId,_that.frozenOn);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String membershipId, @PlainDateConverter()  DateTime frozenOn)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String membershipId, @PlainDateConverter()  DateTime frozenOn, @NullablePlainDateConverter()  DateTime? frozenUntil,  int? days)?  $default,) {final _that = this;
 switch (_that) {
 case _FreezeMembershipResult() when $default != null:
-return $default(_that.membershipId,_that.frozenOn);case _:
+return $default(_that.membershipId,_that.frozenOn,_that.frozenUntil,_that.days);case _:
   return null;
 
 }
@@ -509,12 +516,19 @@ return $default(_that.membershipId,_that.frozenOn);case _:
 
 @JsonSerializable(fieldRename: FieldRename.snake)
 class _FreezeMembershipResult implements FreezeMembershipResult {
-  const _FreezeMembershipResult({required this.membershipId, @PlainDateConverter() required this.frozenOn});
+  const _FreezeMembershipResult({required this.membershipId, @PlainDateConverter() required this.frozenOn, @NullablePlainDateConverter() this.frozenUntil, this.days});
   factory _FreezeMembershipResult.fromJson(Map<String, dynamic> json) => _$FreezeMembershipResultFromJson(json);
 
 @override final  String membershipId;
 /// `org_today(org_id)`, not the device's today. A `date`.
 @override@PlainDateConverter() final  DateTime frozenOn;
+/// The day the membership resumes on its own. Always present from
+/// `20261209120000_freeze_seven_days.sql` on; null only in the shape the
+/// function had before it, which the console's own type still allows.
+@override@NullablePlainDateConverter() final  DateTime? frozenUntil;
+/// `frozen_until - frozen_on`, computed in Postgres. Read it rather than
+/// recomputing it from this phone's clock.
+@override final  int? days;
 
 /// Create a copy of FreezeMembershipResult
 /// with the given fields replaced by the non-null parameter values.
@@ -529,16 +543,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _FreezeMembershipResult&&(identical(other.membershipId, membershipId) || other.membershipId == membershipId)&&(identical(other.frozenOn, frozenOn) || other.frozenOn == frozenOn));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _FreezeMembershipResult&&(identical(other.membershipId, membershipId) || other.membershipId == membershipId)&&(identical(other.frozenOn, frozenOn) || other.frozenOn == frozenOn)&&(identical(other.frozenUntil, frozenUntil) || other.frozenUntil == frozenUntil)&&(identical(other.days, days) || other.days == days));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,membershipId,frozenOn);
+int get hashCode => Object.hash(runtimeType,membershipId,frozenOn,frozenUntil,days);
 
 @override
 String toString() {
-  return 'FreezeMembershipResult(membershipId: $membershipId, frozenOn: $frozenOn)';
+  return 'FreezeMembershipResult(membershipId: $membershipId, frozenOn: $frozenOn, frozenUntil: $frozenUntil, days: $days)';
 }
 
 
@@ -549,7 +563,7 @@ abstract mixin class _$FreezeMembershipResultCopyWith<$Res> implements $FreezeMe
   factory _$FreezeMembershipResultCopyWith(_FreezeMembershipResult value, $Res Function(_FreezeMembershipResult) _then) = __$FreezeMembershipResultCopyWithImpl;
 @override @useResult
 $Res call({
- String membershipId,@PlainDateConverter() DateTime frozenOn
+ String membershipId,@PlainDateConverter() DateTime frozenOn,@NullablePlainDateConverter() DateTime? frozenUntil, int? days
 });
 
 
@@ -566,11 +580,13 @@ class __$FreezeMembershipResultCopyWithImpl<$Res>
 
 /// Create a copy of FreezeMembershipResult
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? membershipId = null,Object? frozenOn = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? membershipId = null,Object? frozenOn = null,Object? frozenUntil = freezed,Object? days = freezed,}) {
   return _then(_FreezeMembershipResult(
 membershipId: null == membershipId ? _self.membershipId : membershipId // ignore: cast_nullable_to_non_nullable
 as String,frozenOn: null == frozenOn ? _self.frozenOn : frozenOn // ignore: cast_nullable_to_non_nullable
-as DateTime,
+as DateTime,frozenUntil: freezed == frozenUntil ? _self.frozenUntil : frozenUntil // ignore: cast_nullable_to_non_nullable
+as DateTime?,days: freezed == days ? _self.days : days // ignore: cast_nullable_to_non_nullable
+as int?,
   ));
 }
 

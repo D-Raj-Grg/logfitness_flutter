@@ -51,7 +51,11 @@ _MemberOverview _$MemberOverviewFromJson(Map<String, dynamic> json) =>
       archivedAt: json['archived_at'] == null
           ? null
           : DateTime.parse(json['archived_at'] as String),
+      lastVisitOn: const NullablePlainDateConverter().fromJson(
+        json['last_visit_on'] as String?,
+      ),
       cardNo: (json['card_no'] as num?)?.toInt(),
+      freezeAvailable: (json['freeze_available'] as num?)?.toInt(),
     );
 
 Map<String, dynamic> _$MemberOverviewToJson(
@@ -88,7 +92,11 @@ Map<String, dynamic> _$MemberOverviewToJson(
   ),
   'has_membership_history': instance.hasMembershipHistory,
   'archived_at': ?instance.archivedAt?.toIso8601String(),
+  'last_visit_on': ?const NullablePlainDateConverter().toJson(
+    instance.lastVisitOn,
+  ),
   'card_no': ?instance.cardNo,
+  'freeze_available': ?instance.freezeAvailable,
 };
 
 const _$MemberStatusEnumMap = {

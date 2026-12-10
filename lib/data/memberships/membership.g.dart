@@ -27,7 +27,11 @@ _Membership _$MembershipFromJson(Map<String, dynamic> json) => _Membership(
   frozenOn: const NullablePlainDateConverter().fromJson(
     json['frozen_on'] as String?,
   ),
+  frozenUntil: const NullablePlainDateConverter().fromJson(
+    json['frozen_until'] as String?,
+  ),
   frozenDays: (json['frozen_days'] as num).toInt(),
+  freezeDays: (json['freeze_days'] as num?)?.toInt() ?? 0,
   cancelledAt: json['cancelled_at'] == null
       ? null
       : DateTime.parse(json['cancelled_at'] as String),
@@ -58,7 +62,11 @@ Map<String, dynamic> _$MembershipToJson(
   'signup_fee_paisa': instance.signupFeePaisa,
   'status': _$MembershipStatusEnumMap[instance.status]!,
   'frozen_on': ?const NullablePlainDateConverter().toJson(instance.frozenOn),
+  'frozen_until': ?const NullablePlainDateConverter().toJson(
+    instance.frozenUntil,
+  ),
   'frozen_days': instance.frozenDays,
+  'freeze_days': instance.freezeDays,
   'cancelled_at': ?instance.cancelledAt?.toIso8601String(),
   'cancel_reason': ?instance.cancelReason,
   'previous_membership_id': ?instance.previousMembershipId,
