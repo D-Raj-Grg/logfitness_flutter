@@ -966,6 +966,25 @@ Work is on branch `feat/v2`.
       "Auto-send is on…" sentence is on the PIN resets tab (`getPinResetAutoSms`).
       `rpcFailure` moved to `features/common`.
 
+- [x] **5.1 Gym schedule.** Settings -> Gym schedule (owner and manager,
+      `StaffCapability.manageGymSchedule`): weekly days off through
+      `set_org_setting('weekly_off', [..])` and one-off holidays through
+      `add_org_holiday` / `remove_org_holiday`, in the console's sentences
+      (`OrgScheduleRepository`, `ScheduleScreen`, `holiday_form.dart`). The
+      attendance calendar that reads them is the LOG Fitness app's.
+
+- [x] **5.2 Send now.** "Send now" beside "Save wording" in the wording editor of
+      Settings -> Notifications, one per message, for the renewal reminder,
+      dues reminder, birthday greeting and visitor follow-up (owner only, the
+      card's own gate), as the console places it: a sheet that counts who
+      would be texted and who is left out (reminded in the last 3 days, no
+      usable number), shows one message as it will read, can try it on one
+      number first, and then queues it (`previewSendNow` /
+      `sendNotificationNow`, `SendNowSheet`, `SendNowController`). It sends
+      the saved wording; a wording box with unsaved changes is named in the
+      sheet. The 2.0 brief put the button on the rule rows; that was
+      reversed in fix round 1 (console parity).
+
 ## Open questions
 
 - [ ] Nepali-language UI at launch, or English-only? (the member shell it bit hardest on is gone; members use the LOG Fitness app)

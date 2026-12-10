@@ -108,6 +108,16 @@ enum StaffCapability {
   /// own branches (`canScopePlan`), which RLS enforces independently.
   managePlans,
 
+  /// The gym's closed days: weekly days off and one-off holidays (Settings ->
+  /// Gym schedule).
+  ///
+  /// Owner and manager, matching the console's `requireRole('owner',
+  /// 'manager')` on `/settings/schedule`. The database says the same:
+  /// `add_org_holiday` and `remove_org_holiday` admit those two roles, and
+  /// `set_org_setting` admits a manager for the one key `weekly_off` while
+  /// every other key stays owner-only.
+  manageGymSchedule,
+
   /// Send one member or one walk-in a message by hand.
   ///
   /// Front desk and up, and not a guess: `member_message_target` gates on
@@ -328,6 +338,7 @@ const Set<StaffCapability> _manager = <StaffCapability>{
   StaffCapability.viewBranchReports,
   StaffCapability.viewNotificationLog,
   StaffCapability.managePlans,
+  StaffCapability.manageGymSchedule,
   StaffCapability.bulkInviteToApp,
   StaffCapability.manageStaff,
   StaffCapability.manageStaffCards,

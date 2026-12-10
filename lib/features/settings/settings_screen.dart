@@ -37,6 +37,7 @@ import 'package:logfitness_flutter/features/settings/letterhead/letterhead_scree
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_controllers.dart';
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_screen.dart';
 import 'package:logfitness_flutter/features/settings/preferences/preferences_screen.dart';
+import 'package:logfitness_flutter/features/settings/schedule/schedule_screen.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// What each mode is called on screen. "System" rather than "Automatic",
@@ -82,6 +83,11 @@ class SettingsScreen extends ConsumerWidget {
     // Owner only: pricing the gym. Every seller reads the catalogue to quote a
     // sale; only the owner writes it.
     final bool canManageFees = caps.contains(StaffCapability.manageFees);
+    // Owner and manager: the closed days. A manager may set the one org
+    // setting this needs (`weekly_off`), so the row is not owner-only.
+    final bool canManageSchedule = caps.contains(
+      StaffCapability.manageGymSchedule,
+    );
 
     // Only read for an owner: the provider's rows are owner-only in RLS.
     final String? messagingStatus = canConfigureNotifications
@@ -96,7 +102,7 @@ class SettingsScreen extends ConsumerWidget {
         Brand.spaceMd,
       ),
       children: <Widget>[
-        if (canManageOrgProfile || canViewCatalogue)
+        if (canManageOrgProfile || canViewCatalogue || canManageSchedule)
           _Section(
             title: 'Gym profile',
             children: <Widget>[
@@ -116,6 +122,14 @@ class SettingsScreen extends ConsumerWidget {
                   title: 'Branches',
                   subtitle: 'Address, phone and status (view only)',
                   builder: (_) => const BranchesScreen(),
+                ),
+              if (canManageSchedule)
+                _NavRow(
+                  key: const ValueKey<String>('settings-schedule'),
+                  icon: Icons.event_busy_outlined,
+                  title: 'Gym schedule',
+                  subtitle: 'Weekly days off and holidays',
+                  builder: (_) => const ScheduleScreen(),
                 ),
             ],
           ),
