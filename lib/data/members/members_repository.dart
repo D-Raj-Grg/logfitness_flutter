@@ -361,14 +361,6 @@ class MembersRepository {
     });
   }
 
-  /// Invites a member to the mobile app. Mirrors the console's
-  /// `inviteMemberToApp`.
-  ///
-  /// A single RPC, not a column update, because `invite_member()` also decides
-  /// -- under the caller's own RLS -- whether this member may still be invited
-  /// and who gets credited as the inviter. It reads the staff id off the
-  /// claims (`20260905150500_invite_member_reads_the_staff_id_claim.sql`) and
-  /// returns the member id it invited.
   /// Points a member row at an uploaded photo, or clears it.
   ///
   /// A plain update rather than an RPC: it touches one column on one table and
@@ -387,22 +379,6 @@ class MembersRepository {
           .from(_table)
           .update(<String, dynamic>{'photo_path': path})
           .eq('id', memberId);
-    });
-  }
-
-  Future<String> inviteMemberToApp({
-    required String memberId,
-    required String email,
-  }) {
-    return guardFailures(() async {
-      final String invited = await _client.rpc<String>(
-        'invite_member',
-        params: <String, dynamic>{
-          'p_member_id': memberId,
-          'p_email': email,
-        },
-      );
-      return invited;
     });
   }
 

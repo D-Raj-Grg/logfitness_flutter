@@ -19,6 +19,7 @@ import 'package:logfitness_flutter/data/notifications/notification_provider.dart
 import 'package:logfitness_flutter/data/notifications/notifications_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/domain/validation/app_invite_pin.dart';
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_controllers.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 
@@ -222,6 +223,21 @@ class NotificationSettingsActions extends _$NotificationSettingsActions {
           FailureKind.invalid,
           'The message cannot be empty',
         );
+      }
+      // The three invite wordings carry the member's new PIN, so each must keep
+      // `{{pin}}` where the database's scrub can find it (console:
+      // `notificationTemplateFormSchema`). The editor greys Save out for the
+      // same reason; this is the check that does not depend on the widget.
+      if (isAppInviteEvent(event)) {
+        if (!appInvitePinOk(trimmed)) {
+          throw const AppFailure(FailureKind.invalid, kAppInvitePinMessage);
+        }
+        if (subject != null && subject.contains('{{pin}}')) {
+          throw const AppFailure(
+            FailureKind.invalid,
+            kAppInvitePinSubjectMessage,
+          );
+        }
       }
 
       await _repository.upsertNotificationTemplate(

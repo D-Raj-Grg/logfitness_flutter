@@ -262,11 +262,11 @@ class _Header extends ConsumerWidget {
               background: scheme.surfaceContainerHighest,
               foreground: scheme.onSurfaceVariant,
               title: 'App invite pending',
-              // `invited_at` is an instant, so it takes the timezone-aware
+              // An invite time is an instant, so it takes the timezone-aware
               // formatter -- the opposite of the date columns above.
               detail:
-                  'Invited ${formatDate(member.invitedAt!)}, not yet '
-                  'accepted.',
+                  'Invited ${formatDate(member.pendingInviteAt!)}, not yet '
+                  'signed in.',
             ),
           ],
         ],
