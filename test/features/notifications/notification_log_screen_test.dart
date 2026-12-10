@@ -452,6 +452,10 @@ void main() {
         await _pump(
           tester,
           repository,
+          capabilities: const <StaffCapability>{
+            StaffCapability.viewNotificationLog,
+            StaffCapability.managePins,
+          },
           onSendNewPin: (NotificationMessage message) async {
             asked.add(message.id);
             return const NotificationActionSucceeded(
@@ -493,6 +497,10 @@ void main() {
                 _row('n-1', status: NotificationStatus.cancelled, event: event),
               ],
             ),
+            capabilities: const <StaffCapability>{
+              StaffCapability.viewNotificationLog,
+              StaffCapability.inviteToApp,
+            },
             onSendNewPin: (NotificationMessage message) async =>
                 const NotificationActionSucceeded('Sent.'),
           );
@@ -526,6 +534,10 @@ void main() {
               ),
             ],
           ),
+          capabilities: const <StaffCapability>{
+            StaffCapability.viewNotificationLog,
+            StaffCapability.managePins,
+          },
           onSendNewPin: (NotificationMessage message) async =>
               const NotificationActionFailed(
                 AppFailure(FailureKind.refused, 'Only an owner or manager.'),
