@@ -249,7 +249,24 @@ void main() {
       expect((result as VisitorActionSucceeded).visitorId, 'v-new');
       expect(repository.insertCallCount, 1);
       // The log is the screen behind the action, so it is stale afterwards.
+      await container.read(visitorListProvider.future);
       expect(repository.listCalls.length, greaterThan(callsBefore));
+    });
+
+    test('a saved walk-in stays saved when the re-read fails', () async {
+      await container.read(visitorListProvider.future);
+      repository.listError = const SocketExceptionStub();
+
+      final result =
+          await container.read(visitorActionsProvider.notifier).log(
+                orgId: 'org-1',
+                branchId: 'branch-1',
+                fullName: 'Anjali Shrestha',
+                phone: '9800000000',
+              );
+
+      expect(result, isA<VisitorActionSucceeded>());
+      expect(repository.insertCallCount, 1);
     });
 
     test('a database refusal comes back as a refusal, not a generic error',

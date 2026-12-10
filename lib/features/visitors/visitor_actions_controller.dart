@@ -7,6 +7,8 @@
 // this controller exists to make sure something is holding it when it arrives.
 //
 // Widgets call controllers; controllers call repositories (PLANNING.md §6).
+import 'dart:async';
+
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import 'package:logfitness_flutter/data/visitors/visitors_repository.dart';
@@ -185,24 +187,26 @@ class VisitorActions extends _$VisitorActions {
     }
 
     state = true;
+    final String? id;
     try {
-      final id = await action();
-      // The log is the screen behind every one of these actions, so it is
-      // always stale afterwards -- and so is the count of bookings still `new`,
-      // which every status move changes.
-      ref.invalidate(newAppBookingsCountProvider);
-      await ref.read(visitorListProvider.notifier).refresh();
-      return VisitorActionSucceeded(id);
+      id = await action();
     } catch (error, stackTrace) {
       return VisitorActionFailed(mapError(error, stackTrace));
     } finally {
       state = false;
     }
+    // The log is the screen behind every one of these actions, so it is always
+    // stale afterwards -- and so is the count of bookings still `new`, which
+    // every status move changes. Not awaited: the write has landed, so a
+    // re-read that fails or hangs must not report the save as failed and get
+    // the same walk-in logged twice. The list shows its own failure.
+    unawaited(_refreshQuietly());
+    return VisitorActionSucceeded(id);
   }
 
-  /// A re-read the person did not ask for, after a refusal that proved the
-  /// screen stale. Failing to do it is not worth a second message on top of
-  /// the one already being shown.
+  /// A re-read the person did not ask for, after a write or after a refusal
+  /// that proved the screen stale. Failing to do it is not worth a second
+  /// message on top of the outcome already being reported.
   Future<void> _refreshQuietly() async {
     try {
       ref.invalidate(newAppBookingsCountProvider);

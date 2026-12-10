@@ -167,6 +167,7 @@ void main() {
 
       expect(result, isA<VisitorActionSucceeded>());
       expect(repository.arrivedCalls, <String>['v-1']);
+      await container.read(visitorListProvider.future);
       expect(repository.listCalls.length, greaterThan(listCalls));
       // Arriving moves new to contacted, so the badge has to drop.
       expect(await container.read(newAppBookingsCountProvider.future), 1);
