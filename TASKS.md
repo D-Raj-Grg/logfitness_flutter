@@ -389,6 +389,11 @@ Shipped by sub-projects C, D and E; ticked 2026-09-11 against the code.
 
 <!-- Format: - [ ] **YYYY-MM-DD** What was found and what to do about it -->
 
+- [x] **2026-12-10** Polish pass on Members, Visitors, Check-in, Collection, Reports and the
+      shell (`features/common/motion.dart`, `skeleton.dart`, `list_kit.dart`). `flutter analyze`
+      clean; **tests not run and nothing seen on a device**.
+- [ ] **2026-12-10** `CheckInSearch.search` has no request ordering: a slow answer for an
+      earlier keystroke can overwrite a later one. Drop answers that are not for the latest term.
 - [x] **2026-10-07** (green again at the 2.0 baseline, 2026-12-10; for its expected state now see "2.0 testing phase") `test/features/staff/staff_capabilities_test.dart` "owner: manager capability, widened to every branch" fails (expected vs actual capability set); not touched by the Settings/More redesign, likely a concurrent edit to `staff_capabilities.dart`. Check which side is stale.
 - [ ] **2026-09-12** Two deliberate deviations from the console in the
       notification settings, both recorded so a reviewer does not read them as

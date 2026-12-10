@@ -313,8 +313,9 @@ class CollapsingFab extends StatelessWidget {
         return FloatingActionButton.extended(
           heroTag: heroTag,
           onPressed: onPressed,
-          // Names the button once the words are gone.
-          tooltip: open ? null : label,
+          // Names the button once the words are gone. Always set: adding it
+          // only when folded would rebuild the button and lose the animation.
+          tooltip: label,
           // The gap travels with the label, and the sides are equal, so the
           // folded button is a square one.
           extendedIconLabelSpacing: 0,
