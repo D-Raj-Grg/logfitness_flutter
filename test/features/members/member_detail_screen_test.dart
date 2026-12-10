@@ -365,6 +365,59 @@ Future<void> _pump(WidgetTester tester, List<dynamic> overrides) async {
 }
 
 void main() {
+  group('scrolling', () {
+    testWidgets('the header scrolls away and only the tab bar stays', (
+      WidgetTester tester,
+    ) async {
+      await _pump(
+        tester,
+        _overrides(
+          members: _FakeMembersRepository(),
+          memberships: _FakeMembershipsRepository(
+            memberships: <Membership>[
+              for (int i = 0; i < 20; i++) _membership(id: 'ms-$i'),
+            ],
+          ),
+        ),
+      );
+      final Finder renew = find.byKey(
+        const ValueKey<String>('member-detail-renew'),
+      );
+      final double barTop = tester.getTopLeft(find.byType(TabBar)).dy;
+      expect(renew.hitTestable(), findsOneWidget);
+
+      await tester.drag(find.byType(TabBarView), const Offset(0, -600));
+      await tester.pumpAndSettle();
+
+      expect(renew.hitTestable(), findsNothing);
+      final double pinned = tester.getTopLeft(find.byType(TabBar)).dy;
+      expect(pinned, lessThan(barTop));
+      expect(pinned, tester.getBottomLeft(find.byType(AppBar)).dy);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a pull on a tab, empty or not, reads it again', (
+      WidgetTester tester,
+    ) async {
+      final memberships = _FakeMembershipsRepository();
+      await _pump(
+        tester,
+        _overrides(members: _FakeMembersRepository(), memberships: memberships),
+      );
+      expect(find.text('No memberships yet.'), findsOneWidget);
+
+      memberships.memberships = <Membership>[_membership()];
+      await tester.fling(
+        find.text('No memberships yet.'),
+        const Offset(0, 400),
+        1000,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Monthly'), findsOneWidget);
+    });
+  });
+
   group('MemberDetailScreen', () {
     testWidgets('the header says who this is and where they belong', (
       WidgetTester tester,

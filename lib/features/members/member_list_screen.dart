@@ -32,18 +32,20 @@ import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/last_visit.dart';
 import 'package:logfitness_flutter/data/photos/member_photos_repository.dart';
+import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/members/widgets/member_avatar.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/list_filter_menu.dart';
 import 'package:logfitness_flutter/features/common/list_kit.dart';
 import 'package:logfitness_flutter/features/common/motion.dart';
+import 'package:logfitness_flutter/features/common/search_view.dart';
 import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/members/app_invite_controller.dart';
 import 'package:logfitness_flutter/features/members/app_invite_sheet.dart';
-import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/members/member_labels.dart';
 import 'package:logfitness_flutter/features/members/member_list_controller.dart';
-import 'package:logfitness_flutter/features/notifications/member_message_sheet.dart';
+import 'package:logfitness_flutter/features/members/member_row_menu.dart';
+import 'package:logfitness_flutter/features/members/member_search.dart';
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/staff_add_actions.dart';
@@ -91,6 +93,16 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
 
+  final SearchDebounce _debounce = SearchDebounce();
+
+  /// Skeleton rows from the first keystroke, and the unsearched rows back the
+  /// moment the box is emptied.
+  final SearchView<MemberListState> _view = SearchView<MemberListState>();
+
+  /// The term on its way: what the box asks for, which for one typed letter is
+  /// still the unsearched list.
+  String _typed = '';
+
   @override
   void initState() {
     super.initState();
@@ -99,6 +111,7 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
 
   @override
   void dispose() {
+    _debounce.cancel();
     _scroll
       ..removeListener(_onScroll)
       ..dispose();
@@ -108,6 +121,11 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
 
   void _onScroll() {
     if (!_scroll.hasClients) {
+      return;
+    }
+    // Told to slow down: only the snackbar's Retry asks again.
+    final failure = ref.read(memberListProvider).value?.appendFailure;
+    if (failure?.kind == FailureKind.rateLimited) {
       return;
     }
     final double remaining =
@@ -120,8 +138,21 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
     }
   }
 
-  /// A new question starts at the top. The old rows stay on screen while it is
-  /// answered, so the list would otherwise keep their scroll position.
+  void _onTyped(String value) {
+    final String term = liveSearchTerm(value);
+    setState(() => _typed = term);
+    _debounce.run(term, ref.read(memberQueryProvider.notifier).setQuery);
+  }
+
+  /// Asks now: the search key, and the ways of emptying the box.
+  void _ask(String term) {
+    _debounce.cancel();
+    setState(() => _typed = term);
+    ref.read(memberQueryProvider.notifier).setQuery(term);
+  }
+
+  /// A new question starts at the top. The old rows stay on screen while a
+  /// filter or sort is answered, so the list would otherwise keep their scroll position.
   void _toTop() {
     if (_scroll.hasClients) {
       _scroll.jumpTo(0);
@@ -134,9 +165,19 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
     ref.listen(memberSortProvider, (_, _) => _toTop());
     ref.listen(branchScopeProvider, (_, _) => _toTop());
     final MemberListQuery query = ref.watch(memberQueryProvider);
-    final AsyncValue<MemberListState> listing = ref.watch(memberListProvider);
+    final AsyncValue<MemberListState> read = ref.watch(memberListProvider);
     final MemberSort sort = ref.watch(memberSortProvider);
-    final bool filtered = query.status != null || sort != MemberSort.name;
+    final bool filtered = query.status != null || sort != kDefaultMemberSort;
+    final AsyncValue<MemberListState> listing = _view.resolve(
+      value: read,
+      typed: _typed,
+      applied: query.q,
+      scope: (
+        query.status,
+        sort,
+        ref.watch(branchScopeProvider).effectiveBranchIds?.join(','),
+      ),
+    );
     // UX only. Role gating hides a button; RLS is what refuses, and its
     // refusal is always rendered (CLAUDE.md, "Role gates the shell, RLS gates
     // the data").
@@ -144,13 +185,6 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
       staffCapabilitiesProvider,
     );
     final bool canRegister = canAddMember(capabilities);
-    // The desk's real path: chase this month's dues straight off the list,
-    // without opening a record it does not need to read. Same gate as the
-    // profile's own action, and `member_message_target` refuses a trainer
-    // independently.
-    final bool canSendMessage = capabilities.contains(
-      StaffCapability.sendMemberMessage,
-    );
     // Owner and manager, as the RPCs themselves say. UX only.
     final bool canBulkInvite = capabilities.contains(
       StaffCapability.bulkInviteToApp,
@@ -203,9 +237,9 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
             // The console's placeholder, and the three things the
             // repository's `or()` actually matches on.
             hintText: 'Phone, name, or member code',
-            onSubmitted: (String value) =>
-                ref.read(memberQueryProvider.notifier).setQuery(value),
-            onClear: () => ref.read(memberQueryProvider.notifier).setQuery(''),
+            onChanged: _onTyped,
+            onSubmitted: (String value) => _ask(value.trim()),
+            onClear: () => _ask(''),
             trailing: _FilterButton(
               active: filtered,
               onInviteToApp: canBulkInvite
@@ -221,13 +255,13 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
                     label: <String>[
                       if (query.status != null)
                         memberListFilterLabel(query.status),
-                      if (sort != MemberSort.name) sort.label,
+                      if (sort != kDefaultMemberSort) sort.label,
                     ].join(' · '),
                     onRemoved: () {
                       ref.read(memberQueryProvider.notifier).setStatus(null);
                       ref
                           .read(memberSortProvider.notifier)
-                          .set(MemberSort.name);
+                          .set(kDefaultMemberSort);
                     },
                   ),
           ),
@@ -289,6 +323,8 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
                   );
                   return ListView.separated(
                     controller: _scroll,
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: EdgeInsets.only(
                       bottom:
@@ -303,15 +339,9 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
                     ),
                     itemBuilder: (BuildContext context, int index) {
                       if (index >= state.rows.length) {
-                        return const Padding(
-                          padding: EdgeInsets.all(Brand.spaceMd),
-                          child: Center(
-                            child: SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          ),
+                        return const SkeletonRows(
+                          count: 1,
+                          leading: _avatarSize,
                         );
                       }
                       final MemberOverview row = state.rows[index];
@@ -319,19 +349,8 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
                         member: row,
                         photoUrl: photoUrls[row.photoPath],
                         appState: appState[row.id],
-                        onTap: () => Navigator.of(context).push<void>(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                MemberDetailScreen(memberId: row.id),
-                          ),
-                        ),
-                        onSendMessage: !canSendMessage
-                            ? null
-                            : () => showMemberMessageSheet(
-                                context,
-                                memberId: row.id,
-                                fullName: row.fullName,
-                              ),
+                        onTap: () => openMemberProfile(context, row.id),
+                        menu: MemberRowMenu(member: row),
                       );
                     },
                   );
@@ -346,9 +365,8 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
 
   void _clearFilters() {
     _search.clear();
-    ref.read(memberQueryProvider.notifier)
-      ..setQuery('')
-      ..setStatus(null);
+    _ask('');
+    ref.read(memberQueryProvider.notifier).setStatus(null);
   }
 
   /// Re-reads the "On app" / "Invited" chips and the adoption line. Both stay
@@ -555,7 +573,7 @@ class MemberTile extends StatelessWidget {
     required this.member,
     this.photoUrl,
     this.onTap,
-    this.onSendMessage,
+    this.menu,
     this.today,
     this.appState,
     super.key,
@@ -577,10 +595,8 @@ class MemberTile extends StatelessWidget {
   final String? photoUrl;
   final VoidCallback? onTap;
 
-  /// Texting a member is a one-tap action from the list, for the same reason
-  /// dialling a walk-in is (`visitor_tile.dart`): the desk works the list, not
-  /// the record. Null hides it -- the capability is checked by the caller.
-  final VoidCallback? onSendMessage;
+  /// The row's three-dot actions ([MemberRowMenu]), at the right edge.
+  final Widget? menu;
 
   @override
   Widget build(BuildContext context) {
@@ -637,9 +653,9 @@ class MemberTile extends StatelessWidget {
         padding: EdgeInsets.fromLTRB(
           Brand.spaceMd,
           kListRowVerticalPadding,
-          // The 24 px glyph sits 12 px inside its 48 px button, so this puts
-          // it on the 16 px gutter.
-          onSendMessage == null ? Brand.spaceMd : Brand.spaceXs,
+          // The dots are a narrow glyph in the middle of their button, which
+          // is gutter enough.
+          menu == null ? Brand.spaceMd : 0,
           kListRowVerticalPadding,
         ),
         child: Row(
@@ -745,14 +761,7 @@ class MemberTile extends StatelessWidget {
                 },
               ),
             ),
-            if (onSendMessage != null)
-              IconButton(
-                key: ValueKey<String>('member-send-sms-${member.id}'),
-                onPressed: onSendMessage,
-                icon: const Icon(Icons.sms_outlined),
-                tooltip: 'Send ${member.fullName} an SMS',
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-              ),
+            ?menu,
           ],
         ),
       ),

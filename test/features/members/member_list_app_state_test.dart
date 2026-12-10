@@ -247,10 +247,7 @@ void main() {
       // m-1 and m-2 are both on the app now, and nobody is merely invited.
       expect(find.text('On app'), findsNWidgets(2));
       expect(find.text('Invited'), findsNothing);
-      expect(
-        find.textContaining('131 on app · 3 invited · '),
-        findsOneWidget,
-      );
+      expect(find.textContaining('131 on app · 3 invited · '), findsOneWidget);
     });
 
     testWidgets('coming back to Members re-reads them; leaving does not', (

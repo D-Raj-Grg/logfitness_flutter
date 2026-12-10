@@ -42,6 +42,8 @@ class MemberQuery extends Notifier<MemberListQuery> {
   }
 
   void setQuery(String q) {
+    // The same term again is not a new question.
+    if (q.trim() == state.q) return;
     state = MemberListQuery(
       q: q.trim(),
       status: state.status,
@@ -54,10 +56,13 @@ final memberQueryProvider = NotifierProvider<MemberQuery, MemberListQuery>(
   MemberQuery.new,
 );
 
+/// The order the list opens in. Anything else wears the filter dot and chip.
+const MemberSort kDefaultMemberSort = MemberSort.newest;
+
 /// The order the list is in.
 class MemberSortChoice extends Notifier<MemberSort> {
   @override
-  MemberSort build() => MemberSort.name;
+  MemberSort build() => kDefaultMemberSort;
 
   void set(MemberSort sort) => state = sort;
 }
@@ -153,6 +158,34 @@ class MemberList extends AsyncNotifier<MemberListState> {
       total: result.total,
       page: result.page,
       pageSize: result.pageSize,
+    );
+  }
+
+  /// Re-reads one row after something was done to that member, keeping the
+  /// pages and the scroll position. A member who has left this list (gone,
+  /// archived or restored) re-reads the whole of it.
+  Future<void> refreshRow(String memberId) async {
+    final int generation = _generation;
+    MemberOverview? row;
+    try {
+      row = await ref
+          .read(membersRepositoryProvider)
+          .fetchOverviewById(memberId);
+    } catch (_) {
+      // Re-reading the list shows the failure, with its own retry.
+      row = null;
+    }
+    if (!ref.mounted || generation != _generation || state.isLoading) return;
+    final MemberListState? current = state.value;
+    final int at =
+        current?.rows.indexWhere((MemberOverview m) => m.id == memberId) ?? -1;
+    if (current == null || at < 0) return;
+    if (row == null || row.isArchived != current.rows[at].isArchived) {
+      ref.invalidateSelf();
+      return;
+    }
+    state = AsyncValue<MemberListState>.data(
+      current.copyWith(rows: <MemberOverview>[...current.rows]..[at] = row),
     );
   }
 

@@ -39,6 +39,7 @@ import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/format/placeholders.dart';
 import 'package:logfitness_flutter/domain/format/sms_segments.dart';
 import 'package:logfitness_flutter/domain/validation/app_invite_pin.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/members/app_invite_controller.dart';
 
 /// The six dots the preview shows where the PIN will be.
@@ -985,18 +986,17 @@ class _PreviewCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: Brand.spaceXs),
-          Opacity(
-            opacity: dimmed ? 0.6 : 1,
-            child: Text(
-              preview != null
-                  ? preview.body
-                  : loading
-                  ? 'Loading...'
-                  : emptyText,
-              key: const ValueKey<String>('app-invite-preview-body'),
-              style: theme.textTheme.bodyMedium,
+          if (preview == null && loading)
+            const SkeletonRows(count: 1, horizontalPadding: 0)
+          else
+            Opacity(
+              opacity: dimmed ? 0.6 : 1,
+              child: Text(
+                preview != null ? preview.body : emptyText,
+                key: const ValueKey<String>('app-invite-preview-body'),
+                style: theme.textTheme.bodyMedium,
+              ),
             ),
-          ),
           if (preview != null &&
               channel == AppInviteChannel.sms &&
               segments != null) ...<Widget>[

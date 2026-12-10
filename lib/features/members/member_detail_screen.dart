@@ -5,6 +5,8 @@
 // tabs are the history behind those answers: what was sold, what was billed,
 // what was collected, when they came in, and what the gym has told them.
 //
+// The header scrolls away with the content; only the tab bar stays put.
+//
 // A widget that builds a PostgREST query is a review failure (PLANNING.md §6):
 // every read here goes through `member_detail_controller.dart`.
 import 'package:flutter/material.dart';
@@ -25,6 +27,7 @@ import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/last_visit.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/documents/document_actions_sheet.dart';
 import 'package:logfitness_flutter/features/documents/document_service.dart';
 import 'package:logfitness_flutter/data/attendance/attendance_detail.dart';
@@ -39,6 +42,8 @@ import 'package:logfitness_flutter/features/memberships/membership_action_panel.
 import 'package:logfitness_flutter/features/members/member_detail_controller.dart';
 import 'package:logfitness_flutter/features/members/member_freezes_tab.dart';
 import 'package:logfitness_flutter/features/members/widgets/member_avatar.dart';
+import 'package:logfitness_flutter/features/members/widgets/member_skeletons.dart';
+import 'package:logfitness_flutter/features/members/widgets/member_tab_view.dart';
 import 'package:logfitness_flutter/features/members/member_labels.dart';
 import 'package:logfitness_flutter/features/notifications/member_message_sheet.dart';
 import 'package:logfitness_flutter/features/notifications/member_messages_tab.dart';
@@ -48,10 +53,38 @@ import 'package:logfitness_flutter/features/payments/renew_membership_screen.dar
 import 'package:logfitness_flutter/features/requests/member_renewal_requests_panel.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
+/// Where the Actions tab sits, for callers that open the profile on it.
+const int kMemberActionsTab = 6;
+
 class MemberDetailScreen extends ConsumerWidget {
-  const MemberDetailScreen({required this.memberId, super.key});
+  const MemberDetailScreen({
+    required this.memberId,
+    this.initialTab = 0,
+    super.key,
+  });
 
   final String memberId;
+  final int initialTab;
+
+  static const TabBar _tabs = TabBar(
+    isScrollable: true,
+    tabAlignment: TabAlignment.start,
+    // Tighter than the default, so more whole labels fit a phone and the
+    // first one lines up with the page's gutter.
+    padding: EdgeInsets.symmetric(horizontal: Brand.spaceXs),
+    labelPadding: EdgeInsets.symmetric(
+      horizontal: Brand.spaceSm + Brand.spaceXs,
+    ),
+    tabs: <Widget>[
+      Tab(text: 'Memberships'),
+      Tab(text: 'Invoices'),
+      Tab(text: 'Payments'),
+      Tab(text: 'Attendance'),
+      Tab(text: 'Freezes'),
+      Tab(text: 'Messages'),
+      Tab(text: 'Actions'),
+    ],
+  );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -71,7 +104,8 @@ class MemberDetailScreen extends ConsumerWidget {
       // Freezes and Messages sit after Attendance and before Actions: they are
       // history, like the four before them, and Actions stays last because it
       // is the only tab that changes anything.
-      length: 7,
+      length: _tabs.tabs.length,
+      initialIndex: initialTab,
       child: Scaffold(
         appBar: AppBar(
           // The name is the first line of the header below; saying it twice
@@ -93,62 +127,82 @@ class MemberDetailScreen extends ConsumerWidget {
                 ),
               ),
           ],
-          bottom: const TabBar(
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            tabs: <Widget>[
-              Tab(text: 'Memberships'),
-              Tab(text: 'Invoices'),
-              Tab(text: 'Payments'),
-              Tab(text: 'Attendance'),
-              Tab(text: 'Freezes'),
-              Tab(text: 'Messages'),
-              Tab(text: 'Actions'),
-            ],
-          ),
         ),
-        body: AsyncValueView<MemberProfile?>(
-          value: profile,
-          onRetry: () => ref.invalidate(memberProfileProvider(memberId)),
-          // A member the policy will not disclose and a member who does not
-          // exist read identically here, which is what RLS means.
-          isEmpty: (MemberProfile? value) => value == null,
-          emptyMessage: 'That member is not available to this account.',
-          data: (MemberProfile? value) {
-            final MemberProfile loaded = value!;
-            return Column(
-              children: <Widget>[
-                // Capped, and scrollable inside the cap, so a large text size
-                // on a narrow phone shrinks the tabs rather than overflowing.
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: MediaQuery.sizeOf(context).height * 0.5,
-                  ),
-                  child: SingleChildScrollView(child: _Header(profile: loaded)),
-                ),
-                Expanded(
-                  child: TabBarView(
-                    children: <Widget>[
-                      _MembershipsTab(memberId: memberId),
-                      _InvoicesTab(memberId: memberId),
-                      _PaymentsTab(memberId: memberId),
-                      _AttendanceTab(memberId: memberId),
-                      MemberFreezesTab(memberId: memberId),
-                      MemberMessagesTab(
-                        memberId: memberId,
-                        memberName: loaded.overview.fullName,
-                      ),
-                      _ActionsTab(profile: loaded),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
+        body: _body(context, ref, profile),
       ),
     );
   }
+
+  Widget _body(
+    BuildContext context,
+    WidgetRef ref,
+    AsyncValue<MemberProfile?> profile,
+  ) {
+    return AsyncValueView<MemberProfile?>(
+      value: profile,
+      onRetry: () => ref.invalidate(memberProfileProvider(memberId)),
+      // A profile already on screen stays while it is read again, so a pull or
+      // a renewal does not blank the page and lose the tab.
+      skeleton: const MemberDetailSkeleton(),
+      // A member the policy will not disclose and a member who does not exist
+      // read identically here, which is what RLS means.
+      isEmpty: (MemberProfile? value) => value == null,
+      emptyMessage: 'That member is not available to this account.',
+      data: (MemberProfile? value) {
+        final MemberProfile loaded = value!;
+        return NestedScrollView(
+          headerSliverBuilder: (BuildContext context, bool _) => <Widget>[
+            SliverToBoxAdapter(child: _Header(profile: loaded)),
+            SliverOverlapAbsorber(
+              handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+              sliver: const SliverPersistentHeader(
+                pinned: true,
+                delegate: _PinnedTabBar(_tabs),
+              ),
+            ),
+          ],
+          // The pinned bar lies over the top of the body, so the tabs start
+          // below it.
+          body: Padding(
+            padding: EdgeInsets.only(top: _tabs.preferredSize.height),
+            child: TabBarView(
+              children: <Widget>[
+                _MembershipsTab(memberId: memberId),
+                _InvoicesTab(memberId: memberId),
+                _PaymentsTab(memberId: memberId),
+                _AttendanceTab(memberId: memberId),
+                MemberFreezesTab(memberId: memberId),
+                MemberMessagesTab(
+                  memberId: memberId,
+                  memberName: loaded.overview.fullName,
+                ),
+                _ActionsTab(profile: loaded),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _PinnedTabBar extends SliverPersistentHeaderDelegate {
+  const _PinnedTabBar(this.tabBar);
+
+  final TabBar tabBar;
+
+  @override
+  double get minExtent => tabBar.preferredSize.height;
+
+  @override
+  double get maxExtent => tabBar.preferredSize.height;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlaps) =>
+      Material(color: Theme.of(context).colorScheme.surface, child: tabBar);
+
+  @override
+  bool shouldRebuild(_PinnedTabBar oldDelegate) => tabBar != oldDelegate.tabBar;
 }
 
 const List<FontFeature> _tabular = <FontFeature>[FontFeature.tabularFigures()];
@@ -688,10 +742,25 @@ class _Callout extends StatelessWidget {
   }
 }
 
+/// A pull on any tab re-reads the header with it.
+Future<void> _pull(
+  WidgetRef ref,
+  String memberId,
+  Future<Object?> Function() reread,
+) async {
+  ref.invalidate(memberProfileProvider(memberId));
+  try {
+    await reread();
+  } catch (_) {
+    // The tab shows its own failure, with its own retry.
+  }
+}
+
 Widget _historyList<T>(
   List<T> rows,
   Widget Function(BuildContext context, T row) build,
 ) => ListView.separated(
+  physics: const AlwaysScrollableScrollPhysics(),
   itemCount: rows.length,
   separatorBuilder: (_, _) => const Divider(height: 1),
   itemBuilder: (BuildContext context, int index) => build(context, rows[index]),
@@ -709,9 +778,14 @@ class _MembershipsTab extends ConsumerWidget {
     );
     final Map<String, String> branchNames = ref.watch(branchNamesProvider);
 
-    return AsyncValueView<List<Membership>>(
+    return MemberTabView<List<Membership>>(
       value: rows,
       onRetry: () => ref.invalidate(memberMembershipsProvider(memberId)),
+      onRefresh: () => _pull(
+        ref,
+        memberId,
+        () => ref.refresh(memberMembershipsProvider(memberId).future),
+      ),
       isEmpty: (List<Membership> value) => value.isEmpty,
       emptyMessage: 'No memberships yet.',
       data: (List<Membership> value) => _historyList<Membership>(value, (
@@ -779,9 +853,14 @@ class _InvoicesTab extends ConsumerWidget {
       memberInvoicesProvider(memberId),
     );
 
-    return AsyncValueView<List<Invoice>>(
+    return MemberTabView<List<Invoice>>(
       value: rows,
       onRetry: () => ref.invalidate(memberInvoicesProvider(memberId)),
+      onRefresh: () => _pull(
+        ref,
+        memberId,
+        () => ref.refresh(memberInvoicesProvider(memberId).future),
+      ),
       isEmpty: (List<Invoice> value) => value.isEmpty,
       emptyMessage: 'No invoices. One is raised when a plan is assigned.',
       data: (List<Invoice> value) =>
@@ -845,9 +924,14 @@ class _PaymentsTab extends ConsumerWidget {
       memberPaymentsProvider(memberId),
     );
 
-    return AsyncValueView<List<PaymentWithCollector>>(
+    return MemberTabView<List<PaymentWithCollector>>(
       value: rows,
       onRetry: () => ref.invalidate(memberPaymentsProvider(memberId)),
+      onRefresh: () => _pull(
+        ref,
+        memberId,
+        () => ref.refresh(memberPaymentsProvider(memberId).future),
+      ),
       isEmpty: (List<PaymentWithCollector> value) => value.isEmpty,
       emptyMessage: 'No payments recorded.',
       data: (List<PaymentWithCollector> value) => _historyList<PaymentWithCollector>(
@@ -948,12 +1032,18 @@ class _AttendanceTab extends ConsumerWidget {
       }
     });
 
-    return AsyncValueView<AttendanceLogState>(
+    return MemberTabView<AttendanceLogState>(
       value: visits,
       onRetry: () => ref.invalidate(attendanceLogProvider(filter)),
+      onRefresh: () => _pull(
+        ref,
+        memberId,
+        () => ref.refresh(attendanceLogProvider(filter).future),
+      ),
       isEmpty: (AttendanceLogState state) => state.rows.isEmpty,
       emptyMessage: 'No visits recorded.',
       data: (AttendanceLogState state) => ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
         // Heading, the rows, then the foot.
         itemCount: state.rows.length + 2,
         itemBuilder: (BuildContext context, int index) {
@@ -1068,47 +1158,67 @@ class _ActionsTab extends ConsumerWidget {
     }
     current ??= rows.firstOrNull;
 
-    return ListView(
-      padding: const EdgeInsets.all(Brand.spaceMd),
-      children: <Widget>[
-        // A renewal asked for on the balance page sits right above the Renew
-        // that answers it (the console's order). Nothing when there is none.
-        MemberRenewalRequestsPanel(
-          memberId: profile.member.id,
-          fullName: profile.overview.fullName,
-        ),
-        MembershipActionPanel(
-          member: profile.member,
-          membership: current,
-          payments: payments.value ?? const <PaymentWithCollector>[],
-          // "Adjust price" acts on the current membership's own invoice.
-          invoices: invoices.value ?? const <Invoice>[],
-          // `member_overview.freeze_available`: the owner's switch, the
-          // allowance copied at sale and "frozen once" are all decided in the
-          // database, so a Freeze offered here is one the RPC will take.
-          freezeAvailable: profile.overview.freezeAvailable ?? 0,
-          freezeEnabled: freezeEnabled,
-          freezeUsed: freezeUsedFor(current, freezes),
-          onChanged: () {
-            ref.invalidate(memberProfileProvider(profile.member.id));
-            ref.invalidate(memberMembershipsProvider(profile.member.id));
-            ref.invalidate(memberPaymentsProvider(profile.member.id));
-            // A re-priced invoice has a new total and a new due.
-            ref.invalidate(memberInvoicesProvider(profile.member.id));
-            ref.invalidate(memberFreezesProvider(profile.member.id));
-          },
-        ),
-        MemberAdminPanel(
-          member: profile.member,
-          cardNo: profile.overview.cardNo,
-        ),
-        // The member's LOG Fitness app PIN; nothing for a trainer.
-        MemberPinTile(
-          memberId: profile.member.id,
-          fullName: profile.overview.fullName,
-          phone: profile.overview.phone,
-        ),
-      ],
+    final String id = profile.member.id;
+    return RefreshIndicator(
+      onRefresh: () async {
+        ref
+          ..invalidate(memberPaymentsProvider(id))
+          ..invalidate(memberInvoicesProvider(id))
+          ..invalidate(memberFreezesProvider(id));
+        await _pull(
+          ref,
+          id,
+          () => ref.refresh(memberMembershipsProvider(id).future),
+        );
+      },
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(Brand.spaceMd),
+        children: <Widget>[
+          // A renewal asked for on the balance page sits right above the Renew
+          // that answers it (the console's order). Nothing when there is none.
+          MemberRenewalRequestsPanel(
+            memberId: profile.member.id,
+            fullName: profile.overview.fullName,
+          ),
+          // Which actions there are depends on the membership, so none are
+          // offered until it has been read.
+          if (!memberships.hasValue && !memberships.hasError)
+            const SkeletonRows(count: 3, horizontalPadding: 0)
+          else
+            MembershipActionPanel(
+              member: profile.member,
+              membership: current,
+              payments: payments.value ?? const <PaymentWithCollector>[],
+              // "Adjust price" acts on the current membership's own invoice.
+              invoices: invoices.value ?? const <Invoice>[],
+              // `member_overview.freeze_available`: the owner's switch, the
+              // allowance copied at sale and "frozen once" are all decided in the
+              // database, so a Freeze offered here is one the RPC will take.
+              freezeAvailable: profile.overview.freezeAvailable ?? 0,
+              freezeEnabled: freezeEnabled,
+              freezeUsed: freezeUsedFor(current, freezes),
+              onChanged: () {
+                ref.invalidate(memberProfileProvider(profile.member.id));
+                ref.invalidate(memberMembershipsProvider(profile.member.id));
+                ref.invalidate(memberPaymentsProvider(profile.member.id));
+                // A re-priced invoice has a new total and a new due.
+                ref.invalidate(memberInvoicesProvider(profile.member.id));
+                ref.invalidate(memberFreezesProvider(profile.member.id));
+              },
+            ),
+          MemberAdminPanel(
+            member: profile.member,
+            cardNo: profile.overview.cardNo,
+          ),
+          // The member's LOG Fitness app PIN; nothing for a trainer.
+          MemberPinTile(
+            memberId: profile.member.id,
+            fullName: profile.overview.fullName,
+            phone: profile.overview.phone,
+          ),
+        ],
+      ),
     );
   }
 }

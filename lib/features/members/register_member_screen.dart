@@ -20,6 +20,7 @@ import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/domain/format/plan_pricing.dart';
 import 'package:logfitness_flutter/domain/validation/phone_number.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/payment_status_choice.dart';
 import 'package:logfitness_flutter/features/common/picker_field.dart';
@@ -507,10 +508,7 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
     if (!feeSetup.hasValue) {
       return <Widget>[
         feeSetup.when(
-          loading: () => const Padding(
-            padding: EdgeInsets.all(Brand.spaceMd),
-            child: LinearProgressIndicator(),
-          ),
+          loading: () => const SkeletonRows(count: 2, horizontalPadding: 0),
           error: (Object error, StackTrace stackTrace) {
             final AppFailure failure = mapError(error, stackTrace);
             return FormProblem(
@@ -526,10 +524,7 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
     }
     return <Widget>[
       plans.when(
-        loading: () => const Padding(
-          padding: EdgeInsets.all(Brand.spaceMd),
-          child: LinearProgressIndicator(),
-        ),
+        loading: () => const SkeletonRows(count: 2, horizontalPadding: 0),
         // A plan list that failed to load must not look like a gym with no
         // plans — that would push the desk into registering without a sale.
         error: (Object error, StackTrace stackTrace) => FormProblem(

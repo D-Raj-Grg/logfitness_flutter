@@ -27,6 +27,8 @@ import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/plain_date.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/members/member_detail_controller.dart';
+import 'package:logfitness_flutter/features/members/widgets/member_tab_view.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/memberships/freeze_line.dart';
 import 'package:logfitness_flutter/features/memberships/membership_action_labels.dart';
 
@@ -53,15 +55,32 @@ class MemberFreezesTab extends ConsumerWidget {
         const <Membership>[];
     final DateTime gymToday = plainDate(today ?? todayInOrgTimezone());
 
-    return AsyncValueView<List<MembershipFreeze>>(
+    return MemberTabView<List<MembershipFreeze>>(
       value: freezes,
       onRetry: () => ref.invalidate(memberFreezesProvider(memberId)),
+      onRefresh: () async {
+        ref
+          ..invalidate(memberProfileProvider(memberId))
+          ..invalidate(memberMembershipsProvider(memberId));
+        try {
+          final _ = await ref.refresh(memberFreezesProvider(memberId).future);
+        } catch (_) {
+          // The tab shows its own failure, with its own retry.
+        }
+      },
+      skeleton: const Column(
+        children: <Widget>[
+          SkeletonBlocks(count: 1, height: 152),
+          SkeletonRows(count: 3),
+        ],
+      ),
       // The summary is worth showing with nothing under it ("Not frozen"), so
       // an empty list is handled below rather than replacing the tab.
       isEmpty: (List<MembershipFreeze> rows) => false,
       data: (List<MembershipFreeze> rows) {
         final int rowDays = freezeRowsDays(rows, gymToday);
         return ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(Brand.spaceMd),
           children: <Widget>[
             _Summary(

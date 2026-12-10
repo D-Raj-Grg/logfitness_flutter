@@ -42,6 +42,7 @@ import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/picker_field.dart';
 import 'package:logfitness_flutter/features/members/member_detail_controller.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/notifications/notification_labels.dart';
 import 'package:logfitness_flutter/features/notifications/send_message_controller.dart';
 import 'package:logfitness_flutter/features/phone/member_chat.dart';
@@ -117,6 +118,10 @@ class _MemberMessageSheetState extends ConsumerState<MemberMessageSheet> {
   /// never overwrites what the desk has edited.
   NotificationEvent? _prefilledFor;
 
+  /// The last preview read, for the header. The number and the opt-out are the
+  /// member's, not the reason's, so they hold while another reason is read.
+  MemberMessagePreview? _recipient;
+
   @override
   void initState() {
     super.initState();
@@ -138,7 +143,6 @@ class _MemberMessageSheetState extends ConsumerState<MemberMessageSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
     final AsyncValue<MemberMessagePreview?> preview = ref.watch(
       memberMessagePreviewProvider(widget.memberId, _event),
     );
@@ -152,6 +156,12 @@ class _MemberMessageSheetState extends ConsumerState<MemberMessageSheet> {
                 ?.overview
                 .hasDues ==
             false;
+
+    if (preview.hasError) {
+      _recipient = null;
+    } else if (!preview.isLoading) {
+      _recipient = preview.value;
+    }
 
     // Re-fill when the reason changes, and only then. Deferred to after the
     // frame because writing a controller during build is how a "setState
@@ -180,14 +190,7 @@ class _MemberMessageSheetState extends ConsumerState<MemberMessageSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Text('Send an SMS', style: theme.textTheme.titleLarge),
-            const SizedBox(height: Brand.spaceXs),
-            Text(
-              'To ${widget.fullName}, now.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
+            _Header(fullName: widget.fullName, recipient: _recipient),
             const SizedBox(height: Brand.spaceMd),
 
             PickerField<NotificationEvent>(
@@ -220,6 +223,12 @@ class _MemberMessageSheetState extends ConsumerState<MemberMessageSheet> {
               value: preview,
               onRetry: () => ref.invalidate(
                 memberMessagePreviewProvider(widget.memberId, _event),
+              ),
+              // The message box and Send, before the wording arrives.
+              skeleton: const SkeletonBlocks(
+                count: 2,
+                height: 110,
+                padding: EdgeInsets.zero,
               ),
               // Absent and hidden by RLS are the same answer from outside.
               isEmpty: (MemberMessagePreview? value) => value == null,
@@ -297,8 +306,6 @@ class _Editor extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        _ChatOrNotice(preview: preview),
-
         // Recipient, length and cost on one line. Segments rather than
         // characters is the number that turns into money, and "(Nepali)" is
         // the explanation for why 80 characters just became two messages.
@@ -360,39 +367,62 @@ class _Editor extends StatelessWidget {
   }
 }
 
-/// The way into a two-way chat when there is one, and otherwise the plain fact
-/// that this send is one-way. Nothing while that is still being asked.
-class _ChatOrNotice extends ConsumerWidget {
-  const _ChatOrNotice({required this.preview});
+/// The title and who it goes to, with the way into a two-way chat at the right
+/// when there is one, and otherwise the plain fact that this send is one-way.
+/// Neither while that is still being asked.
+class _Header extends ConsumerWidget {
+  const _Header({required this.fullName, required this.recipient});
 
-  final MemberMessagePreview preview;
+  final String fullName;
+  final MemberMessagePreview? recipient;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final bool? chat = ref.watch(memberChatProvider).value;
-    if (chat == null) return const SizedBox.shrink();
-    final String? number = normaliseMsisdn(preview.toAddress);
+    final ThemeData theme = Theme.of(context);
+    final TextStyle? muted = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final bool? chat = recipient == null
+        ? null
+        : ref.watch(memberChatProvider).value;
+    final String? number = normaliseMsisdn(recipient?.toAddress);
     // An opted-out member is not offered a way round the refusal below.
-    if (chat && number != null && !preview.optOut) {
-      return Container(
-        alignment: Alignment.centerLeft,
-        padding: const EdgeInsets.only(bottom: Brand.spaceSm),
-        child: OutlinedButton.icon(
-          key: const ValueKey<String>('member-message-chat'),
-          onPressed: () {
-            final NavigatorState navigator = Navigator.of(context)..pop();
-            navigator.push<void>(phoneThreadRoute(number, fromMember: true));
-          },
-          icon: const Icon(Icons.forum_outlined),
-          label: const Text('Chat'),
+    final bool canChat =
+        chat == true && number != null && recipient?.optOut == false;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text('Send an SMS', style: theme.textTheme.titleLarge),
+              const SizedBox(height: Brand.spaceXs),
+              Text('To $fullName, now.', style: muted),
+              if (chat != null && !canChat)
+                Text(
+                  'Replies will not appear here.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+            ],
+          ),
         ),
-      );
-    }
-    return Text(
-      'Replies will not appear here.',
-      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
-      ),
+        if (canChat) ...<Widget>[
+          const SizedBox(width: Brand.spaceSm),
+          OutlinedButton.icon(
+            key: const ValueKey<String>('member-message-chat'),
+            onPressed: () {
+              final NavigatorState navigator = Navigator.of(context)..pop();
+              navigator.push<void>(phoneThreadRoute(number, fromMember: true));
+            },
+            icon: const Icon(Icons.forum_outlined),
+            label: const Text('Chat'),
+          ),
+        ],
+      ],
     );
   }
 }
