@@ -14,8 +14,8 @@
 // the one `org_id` written is the insert's own column, which the insert
 // policy checks against the caller.
 //
-// `auth_user_id` is never written: a pending migration makes it
-// unwritable from clients, and every legitimate writer is a SECURITY DEFINER
+// `auth_user_id` is never written: an applied migration
+// (`20261210060000`) makes it unwritable from clients, and every legitimate writer is a SECURITY DEFINER
 // function. It is read once, to tell a linked row from an unlinked one.
 //
 // `resetStaffPassword` is the one write that is not a table write: the

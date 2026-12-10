@@ -411,6 +411,15 @@ class StaffAdmin extends Notifier<bool> {
           ),
         );
       }
+      // The console's branching (`actions.ts`): the base role lives in their
+      // session claims, so a change there waits for a fresh sign-in. A
+      // different role on the same base only changes the permission set,
+      // which get_my_permissions() reads on every request.
+      if (role == current) {
+        return const StaffAdminSucceeded(
+          'Saved. Their new permissions apply on their next page load.',
+        );
+      }
       return const StaffAdminSucceeded(
         'Saved. It takes effect the next time they sign in.',
       );

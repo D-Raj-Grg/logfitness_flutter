@@ -164,7 +164,8 @@ class _StaffAssignmentSheetState extends ConsumerState<StaffAssignmentSheet> {
             ],
             const SizedBox(height: Brand.spaceMd),
             Text(
-              'A role change takes effect the next time they sign in.',
+              'Permissions follow the role on their next page load. A change '
+              'of base role takes full effect the next time they sign in.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

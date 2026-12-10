@@ -7,9 +7,9 @@
 // are nullable here rather than defaulted into something that looks real.
 //
 // `auth_user_id` is deliberately absent. Nothing on these screens needs the
-// account id, and a pending migration
-// (`20261210060000_staff_auth_user_id_not_client_writable.sql`) makes it
-// unwritable from any client: this app must never send it.
+// account id, and the migration
+// `20261210060000_staff_auth_user_id_not_client_writable.sql` (applied) makes
+// it unwritable from any client: this app must never send it.
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';

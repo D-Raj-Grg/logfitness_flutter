@@ -731,8 +731,8 @@ Work is on branch `feat/v2`.
       applied." Failures use the function's JSON `error` as written; a 404 with no `error`
       (function not deployed), or no connection, reads "Password resets are not available
       yet. Use the web console." The password is never kept, logged or echoed.
-      **The function is not deployed yet** (saas branch `feat/staff-password-reset`), so
-      until it is, every reset shows that sentence.
+      The function is deployed (ACTIVE) and the `auth_user_id` lock is applied; the
+      "not available yet" sentence stays as the fallback for a gateway 404 or no connection.
 - [x] **Staff admin follows per-gym roles (saas `feat/staff-permissions`, live 2026-12-10).**
       The invite and edit role pickers offer the gym's `staff_roles` (built-in under
       "Default roles", custom under "Custom roles" with their base role), filtered by

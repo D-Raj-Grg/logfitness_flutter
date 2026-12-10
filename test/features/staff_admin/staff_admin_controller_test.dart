@@ -478,6 +478,36 @@ void main() {
       expect(staff.assignmentWrites, isEmpty);
     });
 
+    test('a different base role waits for their next sign-in', () async {
+      boot(_actor(StaffRole.owner));
+      staff.role = StaffRole.frontDesk;
+      final StaffAdminOutcome outcome = await admin().updateStaffAssignment(
+        'x',
+        roleId: _roleIdFor(StaffRole.trainer),
+        role: StaffRole.trainer,
+        branchIds: const <String>[_branchA],
+      );
+      expect(
+        (outcome as StaffAdminSucceeded).message,
+        'Saved. It takes effect the next time they sign in.',
+      );
+    });
+
+    test('a role on the same base applies on their next page load', () async {
+      boot(_actor(StaffRole.owner));
+      staff.role = StaffRole.frontDesk;
+      final StaffAdminOutcome outcome = await admin().updateStaffAssignment(
+        'x',
+        roleId: 'r-senior-fd',
+        role: StaffRole.frontDesk,
+        branchIds: const <String>[_branchA],
+      );
+      expect(
+        (outcome as StaffAdminSucceeded).message,
+        'Saved. Their new permissions apply on their next page load.',
+      );
+    });
+
     test('saved, and zero rows is a refusal', () async {
       boot(_actor(StaffRole.owner));
       StaffAdminOutcome outcome = await admin().updateStaffAssignment(
