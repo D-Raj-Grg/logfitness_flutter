@@ -234,17 +234,19 @@ class _FakeOrgsRepository implements OrgsRepository {
       throw UnimplementedError('${invocation.memberName} is not faked');
 }
 
-AttendanceDetail _visit({bool isOverride = false}) => AttendanceDetail(
-  id: 'a-1',
-  memberId: 'm-1',
-  orgId: 'org-1',
-  branchId: 'branch-1',
-  branchName: 'Thamel',
-  attendedOn: DateTime.utc(2026, 9, 9),
-  checkedInAt: DateTime.utc(2026, 9, 9, 0, 45),
-  isOverride: isOverride,
-  overrideReason: isOverride ? 'Manager waved through' : null,
-);
+AttendanceDetail _visit({bool isOverride = false, DateTime? checkedOutAt}) =>
+    AttendanceDetail(
+      id: 'a-1',
+      memberId: 'm-1',
+      orgId: 'org-1',
+      branchId: 'branch-1',
+      branchName: 'Thamel',
+      attendedOn: DateTime.utc(2026, 9, 9),
+      checkedInAt: DateTime.utc(2026, 9, 9, 0, 45),
+      checkedOutAt: checkedOutAt,
+      isOverride: isOverride,
+      overrideReason: isOverride ? 'Manager waved through' : null,
+    );
 
 List<dynamic> _overrides({
   required _FakeMembersRepository members,
@@ -618,6 +620,54 @@ void main() {
       // The visit itself is still there, with its branch and time.
       expect(find.text('09 Sep 2026'), findsOneWidget);
       expect(find.textContaining('Thamel'), findsWidgets);
+    });
+  });
+
+  group('a visit that has ended', () {
+    Future<void> openAttendance(
+      WidgetTester tester, {
+      required bool trackCheckOut,
+    }) async {
+      await _pump(
+        tester,
+        _overrides(
+          members: _FakeMembersRepository(),
+          attendance: _FakeAttendanceRepository(
+            rows: <AttendanceDetail>[
+              // In at 00:45 UTC (06:30 in Kathmandu), out at 02:00 (07:45).
+              _visit(checkedOutAt: DateTime.utc(2026, 9, 9, 2)),
+            ],
+          ),
+          trackCheckOut: trackCheckOut,
+        ),
+      );
+      await tester.tap(find.text('Attendance'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('shows when they left and how long they stayed', (
+      WidgetTester tester,
+    ) async {
+      await openAttendance(tester, trackCheckOut: true);
+
+      // The console's Out and Duration columns, on the gym's own clock.
+      expect(
+        find.text('Thamel · 06:30 · out 07:45 · 1 hr 15 min'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('still inside'), findsNothing);
+    });
+
+    testWidgets('is just a visit when the gym does not record check-out', (
+      WidgetTester tester,
+    ) async {
+      await openAttendance(tester, trackCheckOut: false);
+
+      // A visit someone closed anyway (a card reader, an old setting) does not
+      // bring the Out and Duration columns back for a gym that hid them.
+      expect(find.text('Thamel · 06:30'), findsOneWidget);
+      expect(find.textContaining('out 07:45'), findsNothing);
+      expect(find.textContaining('1 hr 15 min'), findsNothing);
     });
   });
 }
