@@ -127,19 +127,25 @@ void main() {
   });
 
   test('the names carry the timing, as on the console', () {
-    expect(notificationRuleTitle(_rule(offsetDays: 7)), 'Plan ends in 7 days');
-    expect(notificationRuleTitle(_rule(offsetDays: 1)), 'Plan ends tomorrow');
+    expect(
+      notificationRuleTitle(_rule(offsetDays: 7)),
+      'Renewal reminder (7 days before)',
+    );
+    expect(
+      notificationRuleTitle(_rule(offsetDays: 1)),
+      'Renewal reminder (1 day before)',
+    );
     expect(
       notificationRuleTitle(
         _rule(event: NotificationEvent.duesReminder, offsetDays: 0),
       ),
-      'Payment due',
+      'Dues reminder',
     );
     expect(
       notificationRuleTitle(
         _rule(event: NotificationEvent.duesReminder, offsetDays: 3),
       ),
-      'Payment overdue by 3 days',
+      'Dues reminder (3 days overdue)',
     );
     expect(
       notificationRuleTitle(
@@ -169,7 +175,7 @@ void main() {
     );
 
     expect(find.text('Payments'), findsOne);
-    expect(find.text('10:00 · over Rs 0 · every 7 days'), findsOne);
+    expect(find.text('10:00 · every 7 days'), findsOne);
     expect(_key('rule-enabled-dues'), findsOne);
     expect(_key('rule-time-dues'), findsNothing);
     expect(_key('rule-min-amount-dues'), findsNothing);
@@ -216,7 +222,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(_switch(tester, 'r').value, isTrue);
-    expect(find.text('Plan ends in 7 days: Only an owner can.'), findsOne);
+    expect(
+      find.text('Renewal reminder (7 days before): Only an owner can.'),
+      findsOne,
+    );
   });
 
   testWidgets('an immediate rule offers no hour', (WidgetTester tester) async {
@@ -324,7 +333,7 @@ void main() {
 
     await type('rule-min-amount-r', '10000001');
     expect(shown('rule-min-amount-r'), '2500');
-    expect(find.text('Payment due: That is too large'), findsOne);
+    expect(find.text('Dues reminder: That is too large'), findsOne);
 
     // Blank is not "no minimum".
     await type('rule-min-amount-r', '');

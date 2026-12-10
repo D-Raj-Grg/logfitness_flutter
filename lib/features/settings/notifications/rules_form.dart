@@ -1,7 +1,7 @@
 // Which automatic messages go out, to whom, and when.
 //
 // Port of `logfitness_saas/components/notifications/rules-form.tsx`: the same
-// groups, names and descriptions, and the same saving -- a switch or a time
+// groups and descriptions, and the same saving -- a switch or a time
 // saves as it changes, a number saves when the owner leaves the field, and a
 // write that fails puts back what was there. T-7 and T-1 are not two events but
 // two rows of one `renewal_reminder` with different `offset_days`, so the name
@@ -26,33 +26,24 @@ import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
+import 'package:logfitness_flutter/features/notifications/notification_labels.dart';
 import 'package:logfitness_flutter/features/settings/notifications/disclosure.dart';
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_actions.dart';
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_controllers.dart';
 
-/// What the member receives. `ruleCopy().title` upstream, verbatim.
-String notificationRuleTitle(NotificationRule rule) => switch (rule.event) {
-  NotificationEvent.renewalReminder =>
-    rule.offsetDays == 1
-        ? 'Plan ends tomorrow'
-        : 'Plan ends in ${rule.offsetDays} days',
-  NotificationEvent.duesReminder =>
-    rule.offsetDays == 0
-        ? 'Payment due'
-        : 'Payment overdue by ${rule.offsetDays} days',
-  NotificationEvent.paymentReceived => 'Payment receipt',
-  NotificationEvent.duesCleared => 'Dues cleared',
-  NotificationEvent.memberWelcome => 'New member welcome',
-  NotificationEvent.membershipRenewed => 'Renewal confirmation',
-  NotificationEvent.birthdayGreeting => 'Birthday wish',
-  NotificationEvent.visitorWelcome => 'Visitor welcome',
-  NotificationEvent.visitorFollowUp =>
-    rule.offsetDays == 1
-        ? 'Visitor follow-up (1 day after)'
-        : 'Visitor follow-up (${rule.offsetDays} days after)',
-  NotificationEvent.unknown => 'Other',
-  _ => rule.event.wire.replaceAll('_', ' '),
-};
+/// The message's name, the same one the Wording tab and the log use, with the
+/// day count where two rules share an event.
+String notificationRuleTitle(NotificationRule rule) {
+  final String name = notificationEventLabel(rule.event);
+  final int days = rule.offsetDays;
+  final String span = days == 1 ? '1 day' : '$days days';
+  return switch (rule.event) {
+    NotificationEvent.renewalReminder => '$name ($span before)',
+    NotificationEvent.duesReminder when days != 0 => '$name ($span overdue)',
+    NotificationEvent.visitorFollowUp => '$name ($span after)',
+    _ => name,
+  };
+}
 
 /// When it goes out. `ruleCopy().when` upstream, verbatim.
 String notificationRuleDescription(
@@ -132,7 +123,8 @@ String _ruleSummary(
   required int repeatAfterDays,
 }) => <String>[
   rule.isImmediate ? 'Within a minute' : sendAtToWire(sendAt),
-  if (rule.hasMinAmount) 'over Rs ${paisaToRupeesField(minAmountPaisa)}',
+  if (rule.hasMinAmount && minAmountPaisa > 0)
+    'over Rs ${paisaToRupeesField(minAmountPaisa)}',
   if (rule.hasRepeat) 'every $repeatAfterDays days',
 ].join(' · ');
 

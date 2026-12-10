@@ -86,8 +86,8 @@ List<({String label, String text})> quickTexts(String? gym) {
   return <({String label, String text})>[
     (label: 'Visit reception', text: 'Please visit the reception.$sign'),
     (
-      label: 'Plan ending',
-      text: 'Your plan is ending soon. Please renew at the reception.$sign',
+      label: 'Renew plan',
+      text: 'Please renew your membership at the reception.$sign',
     ),
   ];
 }

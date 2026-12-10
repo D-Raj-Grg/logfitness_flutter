@@ -252,7 +252,7 @@ class _ModemSettingsState extends ConsumerState<_ModemSettings> {
     String? helper,
     TextInputType keyboard = TextInputType.number,
   }) => Padding(
-    padding: const EdgeInsets.only(top: Brand.spaceSm),
+    padding: const EdgeInsets.only(top: Brand.spaceMd),
     child: TextField(
       key: ValueKey<String>('sms-$name-${widget.device.id}'),
       controller: _fields[index],

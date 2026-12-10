@@ -45,7 +45,13 @@ class SmsModemCard extends ConsumerStatefulWidget {
 
 class _SmsModemCardState extends ConsumerState<SmsModemCard> {
   DeviceCommand? _command;
+
+  /// Every action off: one is being queued, or one other than a test SMS runs.
   bool _busy = false;
+
+  /// The test SMS still pending, which keeps only "Send test SMS" off.
+  DeviceCommand? _test;
+  late DateTime _testQueuedAt;
   Timer? _poll;
   bool _polling = false;
   int _attempts = 0;
@@ -68,7 +74,7 @@ class _SmsModemCardState extends ConsumerState<SmsModemCard> {
   }
 
   Future<void> _choose(DeviceCommandKind kind) async {
-    if (_busy) return;
+    if (_busy || (kind == DeviceCommandKind.testSms && _test != null)) return;
     String? to;
     String? body;
     if (kind == DeviceCommandKind.testSms) {
@@ -93,6 +99,7 @@ class _SmsModemCardState extends ConsumerState<SmsModemCard> {
   Future<void> _run(DeviceCommandKind kind, {String? to, String? body}) async {
     if (_busy) return;
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    _poll?.cancel();
     setState(() {
       _busy = true;
       _command = null;
@@ -113,7 +120,9 @@ class _SmsModemCardState extends ConsumerState<SmsModemCard> {
             : '${kind.label}: ${failure.message}',
       );
       if (!mounted) return;
-      if (mayHaveRun && kind == DeviceCommandKind.testSms) {
+      if (_test != null) {
+        _follow(_test!, since: _testQueuedAt);
+      } else if (mayHaveRun && kind == DeviceCommandKind.testSms) {
         await _resume();
       } else {
         setState(() => _busy = false);
@@ -145,14 +154,19 @@ class _SmsModemCardState extends ConsumerState<SmsModemCard> {
     }
   }
 
-  /// Polls [command] until it is final, with the actions off meanwhile.
-  void _follow(DeviceCommand command) {
+  /// Polls [command] until it is final.
+  void _follow(DeviceCommand command, {DateTime? since}) {
+    final bool test = command.kind == DeviceCommandKind.testSms;
+    _queuedAt = since ?? ref.read(smsRouteClockProvider)();
+    if (test) {
+      _test = command;
+      _testQueuedAt = _queuedAt;
+    }
     setState(() {
-      _busy = true;
+      _busy = !test;
       _command = command;
     });
     _attempts = 0;
-    _queuedAt = ref.read(smsRouteClockProvider)();
     _poll?.cancel();
     _poll = Timer.periodic(kSmsCommandPollInterval, (_) => _tick());
   }
@@ -178,7 +192,8 @@ class _SmsModemCardState extends ConsumerState<SmsModemCard> {
       // A missed poll is not the command failing; the next tick asks again.
     }
     _polling = false;
-    if (!mounted) return;
+    // Another action may have been chosen while this one was being read.
+    if (!mounted || _command?.id != current.id) return;
     setState(() => _command = latest);
     final String label = latest.kind.label;
     if (!latest.status.finished) {
@@ -195,6 +210,7 @@ class _SmsModemCardState extends ConsumerState<SmsModemCard> {
     }
 
     _poll?.cancel();
+    if (latest.kind == DeviceCommandKind.testSms) _test = null;
     setState(() => _busy = false);
     final String result = latest.result == null ? '' : ' ${latest.result}';
     smsToast(ScaffoldMessenger.of(context), switch (latest.status) {
@@ -205,6 +221,8 @@ class _SmsModemCardState extends ConsumerState<SmsModemCard> {
       DeviceCommandStatus.picked || DeviceCommandStatus.queued => label,
     });
     ref.invalidate(smsModemDevicesProvider);
+    // Back to the test SMS that this one was chosen over.
+    if (_test != null) _follow(_test!, since: _testQueuedAt);
   }
 
   String _seen(DateTime? value) {
@@ -261,7 +279,7 @@ class _SmsModemCardState extends ConsumerState<SmsModemCard> {
                     ],
                   ),
                 ),
-                if (reported) _SignalBars(csq: modem!.csq),
+                if (reported && online) _SignalBars(csq: modem!.csq),
                 _menu(modem),
               ],
             ),
@@ -339,9 +357,10 @@ class _SmsModemCardState extends ConsumerState<SmsModemCard> {
                     : 'Check balance (set a balance code first)',
               ),
             ),
-            const PopupMenuItem<DeviceCommandKind>(
+            PopupMenuItem<DeviceCommandKind>(
               value: DeviceCommandKind.testSms,
-              child: Text('Send test SMS'),
+              enabled: _test == null,
+              child: const Text('Send test SMS'),
             ),
             const PopupMenuItem<DeviceCommandKind>(
               value: DeviceCommandKind.restartSim,
@@ -359,6 +378,7 @@ class _SmsModemCardState extends ConsumerState<SmsModemCard> {
   Widget _lastError(SmsModemStatus modem) {
     final ThemeData theme = Theme.of(context);
     final String error = modem.lastError!;
+    final bool advice = isSmsNetworkRefusal(error);
     return InkWell(
       onTap: () => setState(() => _errorOpen = !_errorOpen),
       child: Padding(
@@ -366,16 +386,29 @@ class _SmsModemCardState extends ConsumerState<SmsModemCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Text(
-              'Last error: $error',
-              maxLines: _errorOpen ? null : 1,
-              overflow: _errorOpen ? null : TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.error,
-              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    'Last error: $error',
+                    maxLines: _errorOpen ? null : 1,
+                    overflow: _errorOpen ? null : TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                ),
+                if (advice)
+                  Icon(
+                    _errorOpen ? Icons.expand_less : Icons.expand_more,
+                    size: 18,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+              ],
             ),
             Reveal(
-              child: _errorOpen && isSmsNetworkRefusal(error)
+              child: _errorOpen && advice
                   ? Text(
                       smsNetworkRefusalHelp(modem.networkPauseMin),
                       style: theme.textTheme.bodySmall,

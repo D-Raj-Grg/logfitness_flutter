@@ -31,6 +31,10 @@ class _FakeModems implements SmsModemRepository {
   int polls = 0;
   DateTime now = _now;
 
+  /// What a poll finds for a test SMS, when it differs from [commandStatus].
+  DeviceCommandStatus? testStatus;
+  Duration seenAgo = const Duration(seconds: 20);
+
   /// The test SMS the server still holds, and whether queueing loses its reply.
   DeviceCommand? pending;
   Completer<void>? pendingGate;
@@ -55,7 +59,7 @@ class _FakeModems implements SmsModemRepository {
           deviceId: 'd-1',
           enabled: true,
           paused: false,
-          lastSeenAt: _now.subtract(const Duration(seconds: 20)),
+          lastSeenAt: _now.subtract(seenAgo),
           simState: 'READY',
           regState: 'home',
           csq: 18,
@@ -116,11 +120,14 @@ class _FakeModems implements SmsModemRepository {
     DeviceCommandKind kind,
   ) async {
     polls++;
+    final DeviceCommandStatus status = kind == DeviceCommandKind.testSms
+        ? testStatus ?? commandStatus
+        : commandStatus;
     return DeviceCommand(
       id: commandId,
       kind: kind,
-      status: commandStatus,
-      result: commandStatus == DeviceCommandStatus.done ? 'OK' : null,
+      status: status,
+      result: status == DeviceCommandStatus.done ? 'OK' : null,
     );
   }
 
@@ -171,6 +178,20 @@ Future<_FakeModems> _pump(
 }
 
 Finder _key(String key) => find.byKey(ValueKey<String>(key));
+
+/// Opens the SIM actions, reads "Send test SMS" and closes them again.
+Future<bool> _canSendTest(WidgetTester tester) async {
+  await tester.tap(_key('sms-actions-d-1'));
+  await tester.pumpAndSettle();
+  final bool enabled = tester
+      .widget<PopupMenuItem<DeviceCommandKind>>(
+        find.widgetWithText(PopupMenuItem<DeviceCommandKind>, 'Send test SMS'),
+      )
+      .enabled;
+  await tester.tapAt(const Offset(5, 5));
+  await tester.pumpAndSettle();
+  return enabled;
+}
 
 class _KeptPage extends StatefulWidget {
   const _KeptPage();
@@ -390,9 +411,7 @@ void main() {
     }
     await tester.pumpAndSettle();
     expect(find.textContaining('may still send'), findsOneWidget);
-    PopupMenuButton<DeviceCommandKind> menu() =>
-        tester.widget(_key('sms-actions-d-1'));
-    expect(menu().enabled, isFalse);
+    expect(await _canSendTest(tester), isFalse);
 
     // Still asked, but less often.
     int polls = modems.polls;
@@ -414,7 +433,7 @@ void main() {
     await tester.pump(kSmsCommandSlowPollInterval);
     await tester.pumpAndSettle();
     expect(find.text('Test SMS · Expired'), findsOneWidget);
-    expect(menu().enabled, isTrue);
+    expect(await _canSendTest(tester), isTrue);
     polls = modems.polls;
     await tester.pump(kSmsCommandSlowPollInterval);
     expect(modems.polls, polls);
@@ -439,13 +458,13 @@ void main() {
     fake.pendingGate!.complete();
     await tester.pumpAndSettle();
     expect(find.text('Test SMS · Waiting for the device'), findsOneWidget);
-    expect(menu().enabled, isFalse);
+    expect(await _canSendTest(tester), isFalse);
 
     fake.commandStatus = DeviceCommandStatus.done;
     await tester.pump(kSmsCommandPollInterval);
     await tester.pumpAndSettle();
     expect(find.text('Test SMS · Done'), findsOneWidget);
-    expect(menu().enabled, isTrue);
+    expect(await _canSendTest(tester), isTrue);
   });
 
   testWidgets('a lost reply follows the test SMS that did get queued', (
@@ -465,12 +484,65 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Test SMS · Waiting for the device'), findsOneWidget);
-    expect(
-      tester
-          .widget<PopupMenuButton<DeviceCommandKind>>(_key('sms-actions-d-1'))
-          .enabled,
-      isFalse,
+    expect(await _canSendTest(tester), isFalse);
+  });
+
+  testWidgets('a waiting test SMS leaves the other actions on', (
+    WidgetTester tester,
+  ) async {
+    final _FakeModems fake = _FakeModems()
+      ..testStatus = DeviceCommandStatus.queued
+      ..pending = const DeviceCommand(
+        id: 'c-test',
+        kind: DeviceCommandKind.testSms,
+        status: DeviceCommandStatus.queued,
+      );
+    await _pump(tester, fake: fake);
+
+    await tester.tap(_key('sms-actions-d-1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Restart SIM'));
+    await tester.pumpAndSettle();
+    expect(fake.queued, <DeviceCommandKind>[DeviceCommandKind.restartSim]);
+
+    // The restart finishes, and the test SMS is followed again.
+    await tester.pump(kSmsCommandPollInterval);
+    await tester.pumpAndSettle();
+    expect(find.text('Test SMS · Waiting for the device'), findsOneWidget);
+    expect(await _canSendTest(tester), isFalse);
+
+    fake.testStatus = DeviceCommandStatus.done;
+    await tester.pump(kSmsCommandPollInterval);
+    await tester.pumpAndSettle();
+    expect(await _canSendTest(tester), isTrue);
+  });
+
+  testWidgets('signal bars only while online, a chevron where there is help', (
+    WidgetTester tester,
+  ) async {
+    final Finder bars = find.byWidgetPredicate(
+      (Widget w) =>
+          w is Semantics && (w.properties.label ?? '').endsWith('of 4 bars'),
     );
+    await _pump(tester);
+    expect(bars, findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.ancestor(
+          of: find.textContaining('Last error'),
+          matching: find.byType(Row),
+        ),
+        matching: find.byIcon(Icons.expand_more),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _pump(
+      tester,
+      fake: _FakeModems()..seenAgo = const Duration(hours: 1),
+    );
+    expect(bars, findsNothing);
   });
 
   testWidgets('restarting the device asks first', (WidgetTester tester) async {

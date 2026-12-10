@@ -292,7 +292,7 @@ class _DeviceCardState extends ConsumerState<DeviceCard> {
                         Text(
                           '${widget.branchName} · Last seen '
                           '${seen == null ? 'Never' : formatDateTime(seen)}',
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: muted,
                         ),
@@ -308,6 +308,10 @@ class _DeviceCardState extends ConsumerState<DeviceCard> {
                     foreground: device.isActive
                         ? scheme.onPrimaryContainer
                         : scheme.onSurfaceVariant,
+                  ),
+                  Icon(
+                    _expanded ? Icons.expand_less : Icons.expand_more,
+                    color: scheme.onSurfaceVariant,
                   ),
                   PopupMenuButton<_DeviceAction>(
                     key: ValueKey<String>('device-menu-${device.id}'),
