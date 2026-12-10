@@ -51,4 +51,45 @@ void main() {
     expect(ok.notificationLocale, 'ne');
     expect(OrgPreferences.fromSettings(null).notificationLocale, 'en');
   });
+
+  group('freeze_enabled', () {
+    test('missing key means ON', () {
+      // A gym that never saved the setting keeps today's behaviour.
+      expect(freezeEnabledFromSettings(<String, dynamic>{}), isTrue);
+      expect(freezeEnabledFromSettings(null), isTrue);
+      expect(OrgPreferences.fromSettings(<String, dynamic>{}).freezeEnabled, isTrue);
+    });
+
+    test('only a stored false turns it off', () {
+      expect(
+        freezeEnabledFromSettings(<String, dynamic>{'freeze_enabled': false}),
+        isFalse,
+      );
+      expect(
+        freezeEnabledFromSettings(<String, dynamic>{'freeze_enabled': true}),
+        isTrue,
+      );
+      // Junk is not "off": the RPC reads `= 'false'::jsonb` and nothing else.
+      for (final Object? junk in <Object?>['false', 0, null, 'no']) {
+        expect(
+          freezeEnabledFromSettings(<String, dynamic>{'freeze_enabled': junk}),
+          isTrue,
+          reason: '$junk',
+        );
+      }
+    });
+
+    test('rides through validation unchanged', () {
+      expect(
+        validatePreferences(
+          cancellationWindow: '60',
+          notificationLocale: 'en',
+          freezeEnabled: false,
+        ).values!.freezeEnabled,
+        isFalse,
+      );
+      // Defaults to on, so existing callers keep their behaviour.
+      expect(v('60').values!.freezeEnabled, isTrue);
+    });
+  });
 }

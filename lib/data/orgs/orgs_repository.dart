@@ -21,6 +21,7 @@ import 'package:logfitness_flutter/data/orgs/org_profile.dart';
 import 'package:logfitness_flutter/data/repository_guard.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/validation/org_letterhead.dart';
+import 'package:logfitness_flutter/domain/validation/org_preferences.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 
 part 'orgs_repository.g.dart';
@@ -63,6 +64,25 @@ class OrgsRepository {
           .maybeSingle();
       final Object? value = row?['standard_signup_fee_paisa'];
       return value is int ? value : 0;
+    });
+  }
+
+  /// May the desk freeze memberships? On unless the owner turned it off -- no
+  /// stored value means on. Mirrors the console's `getFreezeEnabled`.
+  ///
+  /// `freeze_membership` refuses on its own when it is off; this only decides
+  /// whether a Freeze action is offered, and what the plan line says about it.
+  /// A row RLS hides reads as on, the same as an unset key: the server's
+  /// refusal is the rule, and a hidden button must not be the thing that
+  /// stands in for it.
+  Future<bool> getFreezeEnabled(String orgId) {
+    return guardFailures(() async {
+      final Map<String, dynamic>? row = await _client
+          .from(_table)
+          .select('settings')
+          .eq('id', orgId)
+          .maybeSingle();
+      return freezeEnabledFromSettings(row?['settings']);
     });
   }
 

@@ -48,6 +48,7 @@ import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/domain/format/plain_date.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/reason_dialog.dart';
+import 'package:logfitness_flutter/features/memberships/freeze_line.dart';
 import 'package:logfitness_flutter/features/memberships/membership_action_labels.dart';
 import 'package:logfitness_flutter/features/memberships/membership_actions_controller.dart';
 import 'package:logfitness_flutter/features/memberships/refund_payment_screen.dart';
@@ -57,6 +58,9 @@ import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 /// offering a front desk something PLANNING.md §4 does not give them.
 const Key freezeActionKey = Key('membership-action-freeze');
 const Key unfreezeActionKey = Key('membership-action-unfreeze');
+const Key frozenStatusKey = Key('membership-frozen-status');
+const Key freezeNotesKey = Key('membership-freeze-notes');
+const Key freezeSubmitKey = Key('membership-freeze-submit');
 const Key cancelActionKey = Key('membership-action-cancel');
 const Key adjustDatesActionKey = Key('membership-action-adjust-dates');
 const Key markLeftActionKey = Key('membership-action-mark-left');
@@ -86,6 +90,10 @@ class MembershipActionPanel extends ConsumerWidget {
     this.membership,
     this.payments = const <PaymentWithCollector>[],
     this.onChanged,
+    this.freezeAvailable = 0,
+    this.freezeEnabled = true,
+    this.freezeUsed,
+    this.today,
     super.key,
   });
 
@@ -93,6 +101,28 @@ class MembershipActionPanel extends ConsumerWidget {
   final Membership? membership;
   final List<PaymentWithCollector> payments;
   final VoidCallback? onChanged;
+
+  /// Days the current membership may be frozen for right now, from
+  /// `member_overview.freeze_available` (`membership_freeze_allowance`): 0 when
+  /// the gym has switched freezing off, the plan carries no freeze days, the
+  /// membership has been frozen once already, or it is not `active`. One
+  /// definition shared with the RPC, so a Freeze this does not offer is one
+  /// the RPC would refuse anyway. Defaults to 0 -- nothing is offered until
+  /// the host says so.
+  final int freezeAvailable;
+
+  /// The owner's Settings switch (`orgs.settings.freeze_enabled`, on unless
+  /// switched off), for the Freeze line's wording only. [freezeAvailable]
+  /// already folds it in.
+  final bool freezeEnabled;
+
+  /// The freeze this membership already used, if any, for the "Used: ..." line.
+  final FreezeUsed? freezeUsed;
+
+  /// The gym's today, for the freeze preview. Null means
+  /// `todayInOrgTimezone()`; a test passes one so it does not depend on the
+  /// clock it happens to run on.
+  final DateTime? today;
 
   /// Only a real payment can be corrected. A refund or a reversal is already
   /// a correction, and correcting one of those is a second original entry's
@@ -142,16 +172,35 @@ class MembershipActionPanel extends ConsumerWidget {
     final bool hasLeft = member.status == MemberStatus.left;
 
     final List<Widget> membershipActions = <Widget>[
-      if (canFreeze && status == MembershipStatus.active)
+      // What a running freeze says about itself, above the one action that
+      // ends it: how long it was booked for, how much is left, and when it
+      // resumes -- the console's "Days left" and "Resumes" rows.
+      if (canFreeze && status == MembershipStatus.frozen)
+        _FrozenStatus(membership: current!, today: today),
+      // The Freeze line is shown on every time-plan membership that could
+      // still be frozen, and the tile is only live when the server would
+      // allow it. When it is not, the subtitle is the console's reason
+      // ("Turned off", "Not on this plan", "Used: ...") rather than a button
+      // that vanishes without a word. A session pack has no freeze at all, so
+      // nothing is drawn for it, as on the console.
+      if (canFreeze &&
+          current != null &&
+          current.planType == PlanType.time &&
+          (status == MembershipStatus.active ||
+              status == MembershipStatus.upcoming))
         _ActionTile(
           actionKey: freezeActionKey,
           icon: Icons.pause_circle_outline,
           title: 'Freeze membership',
-          subtitle:
-              'The end date stops moving until it is unfrozen. The days '
-              'paused are added back on at the end.',
-          enabled: !busy,
-          onTap: () => _freeze(context, ref, current!),
+          subtitle: freezeLine(
+            orgEnabled: freezeEnabled,
+            m: current,
+            alreadyFrozen: freezeUsed != null,
+            used: freezeUsed,
+          ),
+          enabled:
+              !busy && status == MembershipStatus.active && freezeAvailable > 0,
+          onTap: () => _freeze(context, ref, current),
         ),
       if (canFreeze && status == MembershipStatus.frozen)
         _ActionTile(
@@ -303,20 +352,16 @@ class MembershipActionPanel extends ConsumerWidget {
     WidgetRef ref,
     Membership current,
   ) async {
-    // `freeze_membership` takes a note, not a date range: it stamps the start
-    // from `org_today` and measures the elapsed days at unfreeze. There is no
-    // end date to ask for, so the form does not invent one.
-    final String? notes = await showReasonDialog(
-      context,
-      title: 'Freeze this membership?',
-      body:
-          'The end date stops moving from today until it is unfrozen, and '
-          'the days paused are added back on at the end. Nothing is charged '
-          'and nothing is refunded.',
-      fieldLabel: 'Note',
-      hint: 'Travelling, injury, medical leave…',
-      confirmLabel: 'Freeze',
-      required: false,
+    // Captured once, so the date the sheet previews is the date that is
+    // booked even if the sheet is left open across midnight.
+    final DateTime gymToday = today ?? todayInOrgTimezone();
+    final String? notes = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (BuildContext sheetContext) =>
+          _FreezeSheet(membership: current, today: gymToday),
     );
     if (notes == null || !context.mounted) {
       return;
@@ -327,12 +372,18 @@ class MembershipActionPanel extends ConsumerWidget {
       ref,
       () => ref
           .read(membershipActionsProvider.notifier)
-          .freeze(current.id, notes: notes.isEmpty ? null : notes),
-      // `frozenOn` is the gym's own today, stamped by the function. Read back
-      // rather than assumed, because this phone's date is not it.
-      (FreezeMembershipResult value) =>
-          'Frozen from ${formatPlainDate(value.frozenOn)}. '
-          'The clock stops until it is unfrozen.',
+          .freeze(current, notes: notes, today: gymToday),
+      // The length and the resume date are read back from the RPC rather than
+      // assumed: the function checked them against the gym's own calendar.
+      (FreezeMembershipResult value) {
+        final int? days = value.days;
+        final DateTime? until = value.frozenUntil;
+        if (days == null || until == null) {
+          return 'Frozen from ${formatPlainDate(value.frozenOn)}.';
+        }
+        return 'Membership frozen for ${dayCount(days)}. It unfreezes on '
+            'its own on ${formatPlainDate(until)}.';
+      },
     );
   }
 
@@ -341,10 +392,15 @@ class MembershipActionPanel extends ConsumerWidget {
     WidgetRef ref,
     Membership current,
   ) async {
+    final DateTime? booked = current.frozenUntil;
     final bool confirmed = await _confirm(
       context,
       title: 'Unfreeze this membership?',
       body:
+          // A booked freeze would end by itself; say so, so the desk knows
+          // what unfreezing early is cutting short.
+          '${booked == null ? '' : 'It is booked to unfreeze on its own on '
+                    '${formatPlainDate(booked)}. '}'
           'The membership becomes active again from today, and the end date '
           'moves out by however long the freeze lasted. The exact number of '
           'days is worked out by the gym’s own calendar, not this phone.',
@@ -787,6 +843,218 @@ Future<bool> _confirm(
     ),
   );
   return answer ?? false;
+}
+
+// --- freeze ---------------------------------------------------------------
+
+/// The one line a frozen membership owes the desk: how long it was booked
+/// for, how much is left, and when it resumes. The console's "Days left" and
+/// "Resumes" rows of the Current plan card.
+class _FrozenStatus extends StatelessWidget {
+  const _FrozenStatus({required this.membership, required this.today});
+
+  final Membership membership;
+  final DateTime? today;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final DateTime? until = membership.frozenUntil;
+    return ListTile(
+      key: frozenStatusKey,
+      leading: Icon(Icons.ac_unit, color: theme.colorScheme.primary),
+      title: Text(
+        frozenDaysLine(membership, today ?? todayInOrgTimezone()),
+        style: theme.textTheme.titleSmall,
+      ),
+      subtitle: Text(
+        until == null
+            // An old freeze, from before a freeze carried a resume date. The
+            // sweep will not touch it; only staff end it.
+            ? 'No end date, unfreeze by hand'
+            : 'Resumes ${formatPlainDate(until)}',
+        style: theme.textTheme.bodySmall,
+      ),
+    );
+  }
+}
+
+/// The answers actually given for a freeze, one tap each. The console's
+/// `ReasonField` presets, in its order.
+const List<String> _freezeNotePresets = <String>[
+  'Travelling',
+  'Injury',
+  'Medical leave',
+  'Exams',
+];
+
+/// The freeze sheet: a fixed length, not a picked one.
+///
+/// A freeze is booked for the plan's free freeze days capped at 7, once per
+/// membership, so there is nothing to choose except the note. What the sheet
+/// is for is saying exactly what will happen before the desk agrees: the
+/// resume date, and how far the end date moves -- the console's `FreezeForm`
+/// summary, copied. A sheet and not an `AlertDialog` for the same reason the
+/// message sheet is: a note field and a keyboard do not fit in a dialog.
+///
+/// Pops the note (possibly empty) when the desk confirms, or nothing when
+/// they back out. Empty versus null is the difference between "freeze with no
+/// note" and "did not freeze".
+class _FreezeSheet extends StatefulWidget {
+  const _FreezeSheet({required this.membership, required this.today});
+
+  final Membership membership;
+
+  /// The gym's today.
+  final DateTime today;
+
+  @override
+  State<_FreezeSheet> createState() => _FreezeSheetState();
+}
+
+class _FreezeSheetState extends State<_FreezeSheet> {
+  final TextEditingController _notes = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    // The chips show which preset is in the box, so they rebuild with it.
+    _notes.addListener(_onNotesChanged);
+  }
+
+  @override
+  void dispose() {
+    _notes
+      ..removeListener(_onNotesChanged)
+      ..dispose();
+    super.dispose();
+  }
+
+  void _onNotesChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Tapping the preset that is already in the box clears it, so a mis-tap
+  /// costs one tap rather than a text selection at the counter.
+  void _togglePreset(String preset) {
+    _notes.text = _notes.text.trim() == preset ? '' : preset;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final int days = freezeLength(widget.membership);
+    final String unit = days == 1 ? 'day' : 'days';
+    final DateTime resumes = freezeResumeDate(today: widget.today, days: days);
+    final DateTime? end = widget.membership.endDate;
+    final String current = _notes.text.trim();
+
+    return Padding(
+      // The keyboard's height, so the note and the button stay above it.
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(
+          Brand.spaceMd,
+          0,
+          Brand.spaceMd,
+          Brand.spaceMd,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text('Freeze membership', style: theme.textTheme.titleLarge),
+            const SizedBox(height: Brand.spaceXs),
+            Text(
+              'Pauses the membership for $days $unit, once per membership. It '
+              'unfreezes on its own and the days are added to the end date.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: Brand.spaceMd),
+            Container(
+              padding: const EdgeInsets.all(Brand.spaceMd),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(Brand.radiusMedium),
+                border: Border.all(color: scheme.outlineVariant),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: <Widget>[
+                      Text('$days', style: theme.textTheme.headlineMedium),
+                      const SizedBox(width: Brand.spaceSm),
+                      Text('$unit frozen', style: theme.textTheme.titleSmall),
+                    ],
+                  ),
+                  Text(
+                    'Active again ${formatPlainDate(resumes)}.'
+                    '${end == null ? '' : ' End date moves '
+                              '${formatPlainDate(end)} → '
+                              '${formatPlainDate(end.add(Duration(days: days)))}.'}',
+                    key: const Key('membership-freeze-preview'),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: Brand.spaceMd),
+            Text('Notes (optional)', style: theme.textTheme.labelLarge),
+            const SizedBox(height: Brand.spaceSm),
+            Wrap(
+              spacing: Brand.spaceSm,
+              runSpacing: Brand.spaceSm,
+              children: <Widget>[
+                for (final String preset in _freezeNotePresets)
+                  ChoiceChip(
+                    label: Text(preset),
+                    selected: current == preset,
+                    onSelected: (_) => _togglePreset(preset),
+                  ),
+              ],
+            ),
+            const SizedBox(height: Brand.spaceSm),
+            TextField(
+              key: freezeNotesKey,
+              controller: _notes,
+              minLines: 2,
+              maxLines: 4,
+              maxLength: 2000,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                hintText: 'Pick one above, or write your own',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            Text(
+              'It unfreezes on its own after $days $unit. A membership can be '
+              'frozen only once; unfreezing early credits only the days '
+              'actually paused.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: Brand.spaceMd),
+            FilledButton(
+              key: freezeSubmitKey,
+              onPressed: () => Navigator.of(context).pop(_notes.text.trim()),
+              child: Text('Freeze $days $unit'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 // --- adjust dates ----------------------------------------------------------

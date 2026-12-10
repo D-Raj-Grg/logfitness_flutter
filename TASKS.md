@@ -664,6 +664,21 @@ Work is on branch `feat/v2`.
       was unreadable for any owner whose gym had sent one. The three invite
       wordings join `kEditableTemplateEvents`, as in the console. PLANNING.md
       §3/§5 record the exception to "unknown fails loudly".
+- [x] **2.1 Freeze: 7-day cap, plan perk, on/off switch, resume date.** A freeze
+      is booked for `min(7, the plan's free freeze days)` from the gym's today
+      (`todayInOrgTimezone()`, never the device date) and sent as
+      `p_frozen_until`; the sheet previews "Active again …" and the end date
+      moving, with the console's note presets. The Freeze tile on the Actions
+      tab is driven by `member_overview.freeze_available` and, when it cannot be
+      used, says why in the console's `freezeLine()` words ("Turned off", "Not on
+      this plan", "Used: …", "N days, once it starts"); a running freeze shows
+      "Frozen N days, M left" and "Resumes …". New Freezes tab on the member
+      profile (`membership_freezes`). Plan form gains "Free freeze days" (0–30,
+      time plans only); Preferences gains the owner's "Allow freezing
+      memberships" switch (`freeze_enabled` via `set_org_setting`, missing key =
+      on). The member list rows have no Freeze action in this app (only SMS), so
+      there was no row menu to gate. Not done: the plans list's "N-day freeze"
+      column (console `planFreeze`), since the brief names only the form.
 
 ## Open questions
 

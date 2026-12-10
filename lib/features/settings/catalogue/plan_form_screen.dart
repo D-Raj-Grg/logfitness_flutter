@@ -45,6 +45,7 @@ class _PlanFormScreenState extends ConsumerState<PlanFormScreen> {
   late final TextEditingController _price;
   late final TextEditingController _fee;
   late final TextEditingController _days;
+  late final TextEditingController _freezeDays;
   late final TextEditingController _sessions;
 
   late PlanType _type;
@@ -70,6 +71,7 @@ class _PlanFormScreenState extends ConsumerState<PlanFormScreen> {
           : fromPaisa(p.signupFeePaisa),
     );
     _days = TextEditingController(text: p?.durationDays?.toString() ?? '');
+    _freezeDays = TextEditingController(text: '${p?.freezeDays ?? 0}');
     _sessions = TextEditingController(text: p?.sessionCount?.toString() ?? '');
     _type = p?.planType ?? PlanType.time;
     _branchIds = <String>{...?p?.branchIds};
@@ -95,6 +97,7 @@ class _PlanFormScreenState extends ConsumerState<PlanFormScreen> {
     _price.dispose();
     _fee.dispose();
     _days.dispose();
+    _freezeDays.dispose();
     _sessions.dispose();
     super.dispose();
   }
@@ -133,6 +136,7 @@ class _PlanFormScreenState extends ConsumerState<PlanFormScreen> {
       sessionCount: _sessions.text,
       price: _price.text,
       signupFee: _fee.text,
+      freezeDays: _freezeDays.text,
       branchIds: _branchIds.toList(),
       role: role,
       actorBranchIds: claims.branchIds,
@@ -368,6 +372,22 @@ class _PlanFormScreenState extends ConsumerState<PlanFormScreen> {
                   : null,
             ),
           ),
+          if (!isPack) ...<Widget>[
+            const SizedBox(height: Brand.spaceMd),
+            TextField(
+              key: const ValueKey<String>('plan-freeze-days'),
+              controller: _freezeDays,
+              enabled: !_saving,
+              keyboardType: TextInputType.number,
+              decoration: _decoration(
+                'Free freeze days',
+                PlanField.freezeDays,
+                helper:
+                    '0 means this plan cannot be frozen. A member can freeze '
+                    'once, for at most 7 days.',
+              ),
+            ),
+          ],
           const SizedBox(height: Brand.spaceLg),
           const _SectionTitle('Where it is sold'),
           Text(
