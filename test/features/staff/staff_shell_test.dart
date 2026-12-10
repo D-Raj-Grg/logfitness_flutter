@@ -27,6 +27,8 @@ import 'package:logfitness_flutter/data/auth/auth_repository.dart';
 import 'package:logfitness_flutter/data/auth/current_staff.dart';
 import 'package:logfitness_flutter/data/branches/branch.dart';
 import 'package:logfitness_flutter/data/branches/branches_repository.dart';
+import 'package:logfitness_flutter/data/dashboard/dashboard_models.dart';
+import 'package:logfitness_flutter/data/dashboard/dashboard_repository.dart';
 import 'package:logfitness_flutter/data/members/member_list_query.dart';
 import 'package:logfitness_flutter/data/members/members_repository.dart';
 import 'package:logfitness_flutter/data/phone/phone_models.dart';
@@ -43,7 +45,7 @@ import 'package:logfitness_flutter/features/staff/staff_shell.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_log_screen.dart';
 import 'package:logfitness_flutter/supabase/app_claims.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide Snapshot;
 
 import '../phone/phone_fakes.dart';
 import 'badge_test_fakes.dart';
@@ -83,6 +85,23 @@ class _FakeAuthRepository implements AuthRepository {
   @override
   Future<UserResponse> updatePassword(String password) =>
       throw UnimplementedError();
+}
+
+/// An empty dashboard: the shell lands on it.
+class _FakeDashboardRepository implements DashboardRepository {
+  @override
+  Future<Snapshot> snapshot(List<String>? branchIds) async =>
+      const Snapshot(<SnapshotRow>[]);
+
+  @override
+  Future<DashboardToday?> today(List<String>? branchIds) async => null;
+
+  @override
+  Future<ReportsOverview?> overview(List<String>? branchIds) async => null;
+
+  @override
+  Future<List<ActivityEntry>> latestActivity(List<String>? branchIds) async =>
+      const <ActivityEntry>[];
 }
 
 /// An empty member list. Members is the screen the shell lands on, so without
@@ -236,6 +255,9 @@ Future<_FakeAuthRepository> _pumpShell(
         claimsProvider.overrideWithValue(claims),
         branchNamesProvider.overrideWithValue(branchNames),
         authRepositoryProvider.overrideWithValue(repository),
+        dashboardRepositoryProvider.overrideWithValue(
+          _FakeDashboardRepository(),
+        ),
         membersRepositoryProvider.overrideWithValue(_FakeMembersRepository()),
         // The Phone entry's badge reads unread counts whenever the menu is
         // open, so a fake stands in or the read would go looking for a client.
@@ -330,6 +352,7 @@ void main() {
     // `sendAnnouncement` alone (`requiresAny`) and the screen behind it shows
     // the announcements tab only -- see `messages_screen.dart`.
     expect(await _offeredDestinations(tester), <String>{
+      'dashboard',
       'check-in',
       'cards',
       'members',
@@ -348,6 +371,7 @@ void main() {
     await _pumpShell(tester, StaffRole.trainer);
 
     expect(await _offeredDestinations(tester), <String>{
+      'dashboard',
       'visitors',
       'check-in',
       'settings',
@@ -378,6 +402,7 @@ void main() {
     // owner-and-manager, matching the console's requireRole on /notifications.
     // A front desk's set below is deliberately unchanged by it.
     expect(await _offeredDestinations(tester), <String>{
+      'dashboard',
       'check-in',
       'cards',
       'members',
@@ -402,6 +427,7 @@ void main() {
     // owner-and-manager, matching the console's requireRole on /notifications.
     // A front desk's set below is deliberately unchanged by it.
     expect(await _offeredDestinations(tester), <String>{
+      'dashboard',
       'check-in',
       'cards',
       'members',
@@ -420,28 +446,31 @@ void main() {
   testWidgets(
     'the bar is the first four visible destinations, never check-in',
     (tester) async {
-      // These are the same four tabs each role had before the side menu
-      // replaced "More" -- the menu took over the overflow, not the bar.
       const expectedBar = <StaffRole, Set<String>>{
         StaffRole.frontDesk: <String>{
+          'dashboard',
           'members',
           'visitors',
           'collection',
-          'notifications',
         },
         StaffRole.manager: <String>{
+          'dashboard',
           'members',
           'visitors',
           'collection',
-          'reports',
         },
         StaffRole.owner: <String>{
+          'dashboard',
           'members',
           'visitors',
           'collection',
-          'reports',
         },
-        StaffRole.trainer: <String>{'visitors', 'check-in', 'settings'},
+        StaffRole.trainer: <String>{
+          'dashboard',
+          'visitors',
+          'check-in',
+          'settings',
+        },
       };
 
       for (final role in StaffRole.values) {
@@ -499,14 +528,11 @@ void main() {
     for (final role in StaffRole.values) {
       await _pumpShell(tester, role);
 
-      // Members for everyone who has it; a trainer has no member access at
-      // all, so their first destination is Visitors. What matters for both is
-      // that the shell never opens on check-in -- that is what put an owner
+      // Home for every role, and never check-in: that is what put an owner
       // in front of a keypad they never asked for.
-      final expected = role == StaffRole.trainer ? 'Visitors' : 'Members';
       expect(
-        find.widgetWithText(AppBar, expected),
-        findsOneWidget,
+        _activeDestination(tester),
+        'dashboard',
         reason: '${role.wire} landed somewhere else',
       );
     }
@@ -544,6 +570,7 @@ void main() {
     // Check-in is declared after Reports and Messages but belongs to the
     // front desk section, so the menu's order is not the master list's.
     expect(await _menuOrder(tester), <String>[
+      'dashboard',
       'members',
       'visitors',
       'collection',
@@ -647,13 +674,25 @@ void main() {
     final phone = FakePhoneRepository();
     await _pumpShell(tester, StaffRole.owner, phone: phone);
 
-    // Every destination is mounted at launch; the heavy conversation list is
-    // not read until the screen has been on show once.
+    // Nothing behind Phone is built, or read, until it is chosen.
     expect(phone.count('phoneConversations'), 0);
 
     await _chooseFromMenu(tester, 'phone');
     expect(_activeDestination(tester), 'phone');
     expect(phone.count('phoneConversations'), 1);
+  });
+
+  testWidgets('a destination is built when first chosen, then kept', (
+    tester,
+  ) async {
+    await _pumpShell(tester, StaffRole.owner);
+    final visitors = find.byType(VisitorLogScreen, skipOffstage: false);
+    expect(visitors, findsNothing);
+
+    await _chooseFromMenu(tester, 'visitors');
+    await _chooseFromMenu(tester, 'members');
+
+    expect(visitors, findsOneWidget);
   });
 
   testWidgets('choosing an item closes the menu, then shows that screen', (
@@ -697,10 +736,10 @@ void main() {
   ) async {
     await _pumpShell(tester, StaffRole.owner);
 
-    await _chooseFromMenu(tester, 'members');
+    await _chooseFromMenu(tester, 'dashboard');
 
     expect(_shellScaffold(tester).isDrawerOpen, isFalse);
-    expect(find.widgetWithText(AppBar, 'Members'), findsOneWidget);
+    expect(_activeDestination(tester), 'dashboard');
   });
 
   testWidgets('check-in is reachable from the menu', (tester) async {
@@ -786,7 +825,7 @@ void main() {
 
     // A bar destination, chosen from the menu: the bar follows.
     await _chooseFromMenu(tester, 'visitors');
-    expect(bar().selectedIndex, 1);
+    expect(bar().selectedIndex, 2);
 
     // Not one of the bar's four. NavigationBar cannot show "nothing
     // selected", and leaving it on Visitors would say the wrong thing.
@@ -796,14 +835,14 @@ void main() {
 
     // Back to a bar destination: the bar returns, on the right tab.
     await _chooseFromMenu(tester, 'collection');
-    expect(bar().selectedIndex, 2);
+    expect(bar().selectedIndex, 3);
   });
 
   testWidgets('the active destination follows the menu and the bar', (
     tester,
   ) async {
     await _pumpShell(tester, StaffRole.owner);
-    expect(_activeDestination(tester), 'members');
+    expect(_activeDestination(tester), 'dashboard');
 
     // From the side menu, including one the bar does not have.
     await _chooseFromMenu(tester, 'visitors');
@@ -819,10 +858,10 @@ void main() {
     expect(find.widgetWithText(AppBar, 'Collection'), findsOneWidget);
   });
 
-  testWidgets('a trainer starts on visitors', (tester) async {
+  testWidgets('a trainer starts on Home', (tester) async {
     await _pumpShell(tester, StaffRole.trainer);
 
-    expect(_activeDestination(tester), 'visitors');
+    expect(_activeDestination(tester), 'dashboard');
   });
 
   testWidgets('a bar tap still switches screen', (tester) async {
@@ -1222,7 +1261,7 @@ void main() {
   test('a role with no screens gets the friendly one, and Settings', () {
     expect(
       destinationsFor(const <StaffCapability>{}).map((d) => d.id),
-      <String>['no-screens', 'settings'],
+      <String>['no-screens', 'dashboard', 'settings'],
     );
   });
 
@@ -1280,6 +1319,9 @@ void main() {
             ),
             claimsProvider.overrideWithValue(_claimsFor(StaffRole.owner)),
             branchNamesProvider.overrideWithValue(const <String, String>{}),
+            dashboardRepositoryProvider.overrideWithValue(
+              _FakeDashboardRepository(),
+            ),
             membersRepositoryProvider.overrideWithValue(
               _FakeMembersRepository(),
             ),

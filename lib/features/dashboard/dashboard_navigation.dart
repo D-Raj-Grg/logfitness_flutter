@@ -28,10 +28,5 @@ Future<void> openMember(BuildContext context, String memberId) =>
 /// everyone with a Reports destination in the shell needs to hold.
 Future<void> openArrears(BuildContext context) =>
     Navigator.of(context).push<void>(
-      MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('Arrears')),
-          body: const ArrearsScreen(),
-        ),
-      ),
+      MaterialPageRoute<void>(builder: (_) => const ArrearsScreen()),
     );

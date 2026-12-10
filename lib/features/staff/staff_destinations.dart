@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/features/attendance/check_in_destination.dart';
 import 'package:logfitness_flutter/features/cards/cards_screen.dart';
+import 'package:logfitness_flutter/features/dashboard/dashboard_screen.dart';
 import 'package:logfitness_flutter/features/members/member_list_screen.dart';
 import 'package:logfitness_flutter/features/notifications/messages_screen.dart';
 import 'package:logfitness_flutter/features/settings/settings_screen.dart';
@@ -118,9 +119,17 @@ class StaffDestination {
 /// tail of this list is expected to grow and why the bar is computed rather
 /// than hand-maintained.
 const List<StaffDestination> staffDestinations = <StaffDestination>[
-  // Members is first because it is what the shell opens on: the record is
-  // the thing every other counter task starts from — renew, collect, freeze,
-  // record a departure — and it is the one screen no staff role is without.
+  // The console's home page, and what the shell opens on. Ungated: each of its
+  // panels decides for itself what this person may see.
+  StaffDestination(
+    id: dashboardDestinationId,
+    label: 'Home',
+    icon: Icons.dashboard_outlined,
+    selectedIcon: Icons.dashboard,
+    builder: _dashboardScreen,
+  ),
+  // Members comes next because the record is the thing every other counter
+  // task starts from — renew, collect, freeze, record a departure.
   StaffDestination(
     id: 'members',
     label: 'Members',
@@ -196,9 +205,9 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     badge: phoneBadge,
     builder: _phoneScreen,
   ),
-  // Side menu only, by ordering: this is declared after the first four
-  // destinations every role is offered, so it never takes a bar slot and
-  // never becomes the shell's landing screen. The counter's phone is not the
+  // Side menu only for every role with a counter, by ordering: this is
+  // declared after their first four, so it never takes a bar slot and never
+  // becomes the shell's landing screen. The counter's phone is not the
   // door: check-in happens on the scanner/kiosk, and when it did take a bar
   // slot an owner signing in landed on a check-in console and a keyboard
   // instead of their members. `staff_shell_test.dart` pins this per role.
@@ -271,6 +280,10 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     builder: _settingsScreen,
   ),
 ];
+
+/// Today at a glance. A top-level function rather than a closure so
+/// [staffDestinations] can stay `const`.
+Widget _dashboardScreen() => const DashboardScreen();
 
 /// The member list, sub-project C's screen. It replaces the Phase 1 phone
 /// lookup panel, which searched one column and could not say which people it
@@ -359,8 +372,7 @@ List<StaffDestination> destinationsFor(
   final List<StaffDestination> offered = from
       .where((destination) => destination.isVisibleTo(capabilities))
       .toList(growable: false);
-  final bool nothingGated =
-      from.any(_isGated) && !offered.any(_isGated);
+  final bool nothingGated = from.any(_isGated) && !offered.any(_isGated);
   return nothingGated
       ? <StaffDestination>[noScreensDestination, ...offered]
       : offered;

@@ -50,10 +50,10 @@ void main() {
     test('starts on the first destination the role is offered', () {
       final container = _container();
 
-      expect(container.read(activeStaffDestinationProvider), 'members');
+      expect(container.read(activeStaffDestinationProvider), 'dashboard');
 
       container.read(_role.notifier).set(StaffRole.trainer);
-      expect(container.read(activeStaffDestinationProvider), 'visitors');
+      expect(container.read(activeStaffDestinationProvider), 'dashboard');
     });
 
     test('is empty when there is no staff role', () {
@@ -81,7 +81,7 @@ void main() {
       active.select('collection'); // the cash drawer: not a trainer's
       active.select('no-such-destination');
 
-      expect(container.read(activeStaffDestinationProvider), 'visitors');
+      expect(container.read(activeStaffDestinationProvider), 'dashboard');
     });
 
     test('a change of permissions keeps the screen while still offered', () {
@@ -110,7 +110,7 @@ void main() {
       container.read(_capabilities.notifier).set(<StaffCapability>{
         StaffCapability.lookUpMember,
       });
-      expect(container.read(activeStaffDestinationProvider), 'members');
+      expect(container.read(activeStaffDestinationProvider), 'dashboard');
     });
 
     test('starts over when the role changes', () {
@@ -126,7 +126,7 @@ void main() {
       expect(container.read(activeStaffDestinationProvider), '');
       container.read(_role.notifier).set(StaffRole.frontDesk);
 
-      expect(container.read(activeStaffDestinationProvider), 'members');
+      expect(container.read(activeStaffDestinationProvider), 'dashboard');
     });
   });
 
@@ -140,20 +140,20 @@ void main() {
           container: container,
           child: Consumer(
             builder: (context, ref, _) {
-              seen['members'] = isStaffDestinationActive(ref, 'members');
+              seen['dashboard'] = isStaffDestinationActive(ref, 'dashboard');
               seen['visitors'] = isStaffDestinationActive(ref, 'visitors');
               return const SizedBox.shrink();
             },
           ),
         ),
       );
-      expect(seen, <String, bool>{'members': true, 'visitors': false});
+      expect(seen, <String, bool>{'dashboard': true, 'visitors': false});
 
       container
           .read(activeStaffDestinationProvider.notifier)
           .select('visitors');
       await tester.pump();
-      expect(seen, <String, bool>{'members': false, 'visitors': true});
+      expect(seen, <String, bool>{'dashboard': false, 'visitors': true});
     });
 
     testWidgets('rebuilds only when that destination gains or loses focus', (
