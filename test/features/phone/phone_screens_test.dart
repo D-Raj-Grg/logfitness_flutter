@@ -9,6 +9,8 @@
 //     mark;
 //   - the sentences a person is shown for a bad number or a too-long message
 //     are the ones the console shows.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -638,6 +640,32 @@ void main() {
         tester.widget<FilledButton>(find.byKey(newMessageSendKey)).onPressed,
         isNull,
       );
+      await _unmount(tester);
+    });
+
+    testWidgets('stays while sending, then says the message may have gone', (
+      tester,
+    ) async {
+      final phone = FakePhoneRepository()
+        ..sendGate = Completer<void>()
+        ..failNext['phoneSend'] = TimeoutException('lost');
+      final container = await _pump(tester, phone);
+      await _showPhone(tester, container);
+      await openSheet(tester);
+
+      await tester.enterText(find.byKey(newMessageToKey), _sita);
+      await tester.enterText(find.byKey(newMessageBodyKey), 'Welcome back');
+      await tester.pump();
+      await tester.tap(find.byKey(newMessageSendKey));
+      await tester.pump();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byKey(newMessageToKey), findsOneWidget);
+
+      phone.sendGate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text(kPhoneMaybeSent), findsOneWidget);
+      expect(find.textContaining('nothing was saved'), findsNothing);
       await _unmount(tester);
     });
 

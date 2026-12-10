@@ -7,6 +7,8 @@
 //
 // `Override` is not exported by flutter_riverpod 3.1.0, so every `overrides`
 // list below stays an untyped literal.
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/phone/phone_models.dart';
@@ -540,6 +542,35 @@ void main() {
         expect(container.read(phoneActionsProvider), isFalse);
       },
     );
+
+    test('a lost reply says it may have been sent and re-reads', () async {
+      for (final Object lost in <Object>[
+        TimeoutException('lost'),
+        const PostgrestException(message: 'Gateway Timeout', code: '504'),
+      ]) {
+        final FakePhoneRepository repository = FakePhoneRepository()
+          ..failNext['phoneSend'] = lost;
+        final ProviderContainer container = _container(repository);
+        container.listen(phoneConversationsProvider, (_, _) {});
+        container.listen(
+          phoneThreadControllerProvider('9812345678'),
+          (_, _) {},
+        );
+        await container.read(phoneConversationsProvider.future);
+        await container.read(
+          phoneThreadControllerProvider('9812345678').future,
+        );
+
+        final PhoneActionResult result = await container
+            .read(phoneActionsProvider.notifier)
+            .reply(msisdn: '9812345678', body: 'Hi');
+        await Future<void>.delayed(Duration.zero);
+
+        expect((result as PhoneActionFailed).failure.message, kPhoneMaybeSent);
+        expect(repository.count('phoneConversations'), 2);
+        expect(repository.count('phoneThread'), 2);
+      }
+    });
 
     test(
       'a raw exception thrown inside an action is mapped the same way',

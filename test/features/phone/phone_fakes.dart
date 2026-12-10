@@ -3,6 +3,8 @@
 //
 // No mocktail (project-context.md): every member the tests do not configure
 // throws, so an unexpected network read surfaces at once instead of hanging.
+import 'dart:async';
+
 import 'package:logfitness_flutter/data/phone/phone_failure.dart';
 import 'package:logfitness_flutter/data/phone/phone_models.dart';
 import 'package:logfitness_flutter/data/phone/phone_repository.dart';
@@ -127,6 +129,9 @@ class FakePhoneRepository implements PhoneRepository {
   List<SimCall> calls;
   List<SmsOptOut> optOuts;
 
+  /// When set, `phoneSend` waits for it, as on a real network.
+  Completer<void>? sendGate;
+
   /// When set, the next call to the named method throws it (once).
   final Map<String, Object> failNext = <String, Object>{};
 
@@ -227,6 +232,7 @@ class FakePhoneRepository implements PhoneRepository {
   @override
   Future<PhoneSendResult> phoneSend(String to, String body) async {
     log.add('phoneSend($to)');
+    await sendGate?.future;
     final Object? failure = _failure('phoneSend');
     if (failure != null) throw failure;
     sent.add('$to|$body');

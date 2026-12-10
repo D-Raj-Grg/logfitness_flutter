@@ -18,6 +18,7 @@
 import 'dart:async';
 
 import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
 import 'package:logfitness_flutter/data/phone/phone_failure.dart';
 import 'package:logfitness_flutter/data/phone/phone_models.dart';
@@ -33,6 +34,12 @@ part 'phone_actions_controller.g.dart';
 /// What the sentences say when a write lands. Console copy, verbatim.
 const String kPhoneQueuedNewMessage = 'Queued. It goes out within a minute.';
 const String kPhoneQueuedReply = 'Queued.';
+
+/// A send whose answer never arrived. The message may be queued all the same,
+/// and an SMS cannot be recalled, so this never says "nothing was saved".
+const String kPhoneMaybeSent =
+    'No reply from the server, so the message may have been sent. Check the '
+    'conversation before sending again.';
 const String kPhoneOptOutAdded = 'Added. That number gets no more offers.';
 const String kPhoneOptOutRemoved = 'Removed. Offers go to that number again.';
 
@@ -140,23 +147,51 @@ class PhoneActions extends _$PhoneActions {
 
   Future<PhoneActionResult> _send(String to, String body, String message) {
     return _run(() async {
-      final PhoneSendResult sent = await ref
-          .read(phoneRepositoryProvider)
-          .phoneSend(to, body);
-      // What the screens that are open are showing is now out of date: the
-      // list has a new last message, the thread a new bubble, and `phone_send`
-      // counts a reply as reading, so the badge may have moved.
-      if (ref.exists(phoneConversationsProvider)) {
-        unawaited(ref.read(phoneConversationsProvider.notifier).refresh());
-      }
-      if (ref.exists(phoneThreadControllerProvider(sent.to))) {
-        unawaited(
-          ref.read(phoneThreadControllerProvider(sent.to).notifier).refresh(),
+      final PhoneSendResult sent;
+      try {
+        sent = await ref.read(phoneRepositoryProvider).phoneSend(to, body);
+      } catch (error, stackTrace) {
+        final AppFailure failure = phoneFailure(error, stackTrace);
+        if (!_mayHaveSent(failure)) rethrow;
+        _refreshSent(to);
+        return PhoneActionFailed(
+          AppFailure(
+            FailureKind.unknown,
+            kPhoneMaybeSent,
+            cause: failure.cause,
+            code: failure.code,
+          ),
         );
       }
-      ref.invalidate(phoneUnreadProvider);
+      _refreshSent(sent.to);
       return PhoneActionSucceeded(message, to: sent.to);
     });
+  }
+
+  /// Whether `phone_send` could have run despite [failure]. A database answer
+  /// means it did not (the transaction rolled back); a lost connection, a
+  /// gateway's 5xx or a reply that could not be read says nothing either way.
+  bool _mayHaveSent(AppFailure failure) {
+    if (failure.kind == FailureKind.offline) return true;
+    if (failure.cause is PostgrestException) {
+      // An HTTP status rather than a SQLSTATE: the answer came from in front
+      // of the database.
+      return RegExp(r'^5\d\d$').hasMatch(failure.code ?? '');
+    }
+    return failure.kind == FailureKind.unknown;
+  }
+
+  /// What the screens that are open are showing is now out of date: the list
+  /// has a new last message, the thread a new bubble, and `phone_send` counts
+  /// a reply as reading, so the badge may have moved.
+  void _refreshSent(String to) {
+    if (ref.exists(phoneConversationsProvider)) {
+      unawaited(ref.read(phoneConversationsProvider.notifier).refresh());
+    }
+    if (ref.exists(phoneThreadControllerProvider(to))) {
+      unawaited(ref.read(phoneThreadControllerProvider(to).notifier).refresh());
+    }
+    ref.invalidate(phoneUnreadProvider);
   }
 
   Future<void> _refreshOptOuts() async {
