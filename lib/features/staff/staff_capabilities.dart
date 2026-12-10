@@ -163,6 +163,78 @@ enum StaffCapability {
   /// cards". A purchasing decision, so it is not the desk's.
   numberCards,
 
+  /// Staff administration: the staff list and a colleague's record, inviting
+  /// someone, deactivating and reactivating them, and changing their role and
+  /// branches (Account -> Staff).
+  ///
+  /// Owner and manager, matching the console's `requireRole('owner',
+  /// 'manager')` on `/staff` and every staff action. Moved into this app by an
+  /// owner decision on 2026-12-10; creating branches stays console-only.
+  ///
+  /// A manager's reach is narrower than the destination suggests, and RLS
+  /// draws it, not this file. Copied from the live policies on `staff`:
+  ///
+  /// ```sql
+  /// -- "owners and managers invite staff" (INSERT)
+  /// with check (is_org_member(org_id) and (jwt_is_owner() or (
+  ///   jwt_staff_role() = 'manager'::staff_role
+  ///   and role = any (array['front_desk'::staff_role, 'trainer'::staff_role])
+  ///   and branch_ids <@ jwt_branch_ids())))
+  ///
+  /// -- "staff update permitted rows" (UPDATE)
+  /// using (is_org_member(org_id) and (jwt_is_owner()
+  ///   or (jwt_staff_role() = 'manager'::staff_role and role <> 'owner'::staff_role)
+  ///   or id = jwt_staff_id()))
+  /// with check (is_org_member(org_id) and (jwt_is_owner()
+  ///   or (jwt_staff_role() = 'manager'::staff_role and role <> 'owner'::staff_role
+  ///       and branch_ids <@ jwt_branch_ids())
+  ///   or id = jwt_staff_id()))
+  /// ```
+  ///
+  /// So a manager administers front desk and trainers inside their own
+  /// branches; `guard_staff_assignment` additionally refuses a manager
+  /// touching another manager's row or promoting anyone past front desk /
+  /// trainer.
+  manageStaff,
+
+  /// Staff door cards (`assign_staff_card` / `revoke_staff_card`) and a
+  /// colleague's clock-in history, on the staff record.
+  ///
+  /// Owner and manager: both RPCs raise "Only owners and managers can ...
+  /// staff cards" for anyone else. Who may card *whom* is narrower, and the
+  /// RPCs plus RLS decide it, not this file. Copied from the live policies on
+  /// `staff_cards`:
+  ///
+  /// ```sql
+  /// -- "owners and managers assign staff cards" (INSERT)
+  /// with check (is_org_member(org_id) and assigned_by = jwt_staff_id()
+  ///   and revoked_at is null and revoked_by is null and revoke_reason is null
+  ///   and jwt_staff_role() = any (array['owner'::staff_role, 'manager'::staff_role])
+  ///   and exists (select 1 from staff t
+  ///     where t.id = staff_cards.staff_id and t.org_id = staff_cards.org_id
+  ///       and (jwt_is_owner() or (
+  ///         t.role = any (array['front_desk'::staff_role, 'trainer'::staff_role])
+  ///         and t.branch_ids && jwt_branch_ids())))))
+  ///
+  /// -- "owners and managers revoke staff cards" (UPDATE): the same
+  /// -- exists (...) in USING, and with check revoked_by = jwt_staff_id().
+  /// ```
+  ///
+  /// So an owner cards anyone, themselves included; a manager only front
+  /// desk and trainers who share a branch with them.
+  manageStaffCards,
+
+  /// The gym SIM as a phone: SMS conversations, replying, and the call log.
+  ///
+  /// Owner and manager, transcribed from the database rather than from §4:
+  /// `phone_staff_org()` -- the first line of `phone_conversations`,
+  /// `phone_thread`, `phone_mark_read`, `phone_mark_calls_seen`,
+  /// `phone_unread_counts` and `phone_send` -- raises `42501` unless the caller
+  /// is the owner or a manager, and the RLS on `sim_calls` and `sms_opt_outs`
+  /// says the same. **A front desk is refused**, and so is a trainer. The
+  /// console's `/phone` is `requireRole('owner', 'manager')`.
+  usePhone,
+
   // --- owner (PLANNING.md §4, `owner` row) --------------------------------
   /// The gateway, the reminder schedule and the gym's own wording.
   ///
@@ -184,6 +256,13 @@ enum StaffCapability {
   /// `requireRole('owner')`. A manager reaching the screen anyway would be
   /// refused `42501` on save.
   manageOrgProfile,
+
+  /// Add a number to, or remove one from, the SMS opt-out list.
+  ///
+  /// Owner only: `phone_set_opt_out` raises `42501` ("Only the owner can change
+  /// who gets offers") for anyone else, as every SIM modem setting does. A
+  /// manager still *reads* the list (`usePhone`).
+  managePhoneOptOuts,
 
   /// The fees catalogue: registration, card and any other charge on top of a
   /// plan, and which plans carry it (Settings -> Fees).
@@ -249,6 +328,10 @@ const Set<StaffCapability> _manager = <StaffCapability>{
   StaffCapability.managePlans,
   StaffCapability.numberCards,
   StaffCapability.bulkInviteToApp,
+  StaffCapability.manageStaff,
+  StaffCapability.manageStaffCards,
+
+  StaffCapability.usePhone,
 };
 
 /// PLANNING.md §4, transcribed. This is the whole role model; nothing else in
@@ -270,6 +353,7 @@ _capabilitiesByRole = <StaffRole, Set<StaffCapability>>{
     StaffCapability.accessAllBranches,
     StaffCapability.configureNotifications,
     StaffCapability.manageOrgProfile,
+    StaffCapability.managePhoneOptOuts,
     StaffCapability.manageFees,
   },
 };

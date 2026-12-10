@@ -145,14 +145,18 @@ void main() {
           // is owner-only, so the gym profile and preferences are the
           // owner's, not the manager's.
           StaffCapability.manageOrgProfile,
+          // And again: `phone_set_opt_out` raises 42501 for anyone but the
+          // owner, so the opt-out list is read by a manager and changed by
+          // the owner.
+          StaffCapability.managePhoneOptOuts,
           // `fees` INSERT and UPDATE require jwt_is_owner(): pricing the gym is
           // the owner's call. Every seller reads the catalogue to quote a
           // sale, which is why this gates the screen and not the data.
           StaffCapability.manageFees,
         },
         reason:
-            'an owner is a manager with reach, plus the gateway keys and the '
-            'gym profile',
+            'an owner is a manager with reach, plus the gateway keys, the '
+            'gym profile, the fees catalogue and the SIM opt-out list',
       );
     });
 
@@ -267,6 +271,37 @@ void main() {
       expect(holdersOf(StaffCapability.configureNotifications), <StaffRole>{
         StaffRole.owner,
       });
+      // The gym SIM's inbox: `phone_conversations`, `phone_thread` and
+      // `phone_send` are owner and manager (a front desk gets 42501), and
+      // `phone_set_opt_out` is the owner's alone.
+      expect(holdersOf(StaffCapability.usePhone), <StaffRole>{
+        StaffRole.owner,
+        StaffRole.manager,
+      });
+      expect(holdersOf(StaffCapability.managePhoneOptOuts), <StaffRole>{
+        StaffRole.owner,
+      });
     });
+  });
+
+  test('manageStaff is owner and manager, as /staff requireRole', () {
+    expect(
+      StaffRole.values
+          .where((role) => capabilitiesFor(role).contains(StaffCapability.manageStaff))
+          .toSet(),
+      <StaffRole>{StaffRole.owner, StaffRole.manager},
+    );
+  });
+
+  test('manageStaffCards is owner and manager, as the card RPCs', () {
+    expect(
+      StaffRole.values
+          .where(
+            (role) =>
+                capabilitiesFor(role).contains(StaffCapability.manageStaffCards),
+          )
+          .toSet(),
+      <StaffRole>{StaffRole.owner, StaffRole.manager},
+    );
   });
 }

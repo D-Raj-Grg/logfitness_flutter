@@ -23,8 +23,9 @@ work and stays.
 Mobile owns the counter: scan check-in, collect payment, walk-in signup, renewals, today's
 collection — and, since the parity decision of 2026-09-09, the rest of the member surface too:
 the visitor log, the member list and detail, the membership lifecycle, refunds and reversals,
-archiving, and member-app invitations. **What stays on the web console is branch and staff
-administration** — creating branches, inviting staff, setting roles and branch assignments —
+archiving, and member-app invitations. **Staff administration came here on 2026-12-10**
+(owner decision) — inviting staff, status, roles and branch assignments, staff door cards and
+clock-ins, and password resets. **What stays on the web console is creating branches** —
 along with timetable editing and plan catalog management. **Notification gateway
 configuration moved here on 2026-09-12** — see `TASKS.md`, "Notifications parity" — so the
 whole messaging surface now lives on both clients: the delivery log, the gateway, the
@@ -102,7 +103,7 @@ queue, a sync engine, or a local database in v1.
 | `front_desk` | Staff shell | Check-in (scan and manual), collect payment, walk-in signup, renewals, today's collection. Scoped to assigned branches. |
 | `trainer` | Staff shell | Own classes and sessions, attendance for them. Scoped to assigned branches. |
 | `manager` | Staff shell | Everything front desk can do, plus member management, freezes, cancellations, refunds, and branch reports. Scoped to assigned branches. |
-| `owner` | Staff shell | Manager capability across every branch in the org. Branch and staff administration — creating branches, inviting staff, setting roles and branch assignments — stay on the web console. Notification configuration — the gateway, the reminder rules and the templates — is owner-only here too, and the RLS policies on `notification_providers`, `notification_rules` and `notification_templates` say so independently of any gate in `staff_capabilities.dart`. Everything else reached parity on 2026-09-09; see `TASKS.md`, "Staff parity programme". |
+| `owner` | Staff shell | Manager capability across every branch in the org. Creating branches stays on the web console. Staff administration — inviting staff, status, roles and branch assignments — is in this app since 2026-12-10 (`manageStaff`, owner and manager; RLS bounds a manager to front desk and trainers at their own branches). Notification configuration — the gateway, the reminder rules and the templates — is owner-only here too, and the RLS policies on `notification_providers`, `notification_rules` and `notification_templates` say so independently of any gate in `staff_capabilities.dart`. Everything else reached parity on 2026-09-09; see `TASKS.md`, "Staff parity programme". |
 
 Staff roles match the `staff_role` Postgres enum exactly. `member` is a distinct principal type
 that reaches the database through its own RLS policies — from the LOG Fitness app, not this
@@ -196,6 +197,7 @@ send_visitor_notification            notification_template_preview
 org_notification_locale              notification_has_credential
 set_notification_credential          clear_notification_credential
 request_notification_gateway_balance read_notification_gateway_balance
+sms_route(p_org_id)                  org_can_send(p_org_id, p_channel)
 
 announcement_audience_count          send_announcement
 send_announcement_test               cancel_announcement
@@ -230,6 +232,21 @@ outside the owner) and the two bulk RPCs on owner / manager; they raise their
 sentence for the desk under 23514, P0002 and 42501, which the app shows as
 written. `invite_member` (the old email link) is no longer called from any
 screen, and its Dart wrapper is gone.
+phone_conversations(p_search default null, p_limit default 50)
+phone_thread(p_msisdn, p_limit default 100)    phone_send(p_to, p_body)
+phone_mark_read(p_msisdn)                      phone_mark_calls_seen()
+phone_unread_counts()                          phone_set_opt_out(p_msisdn, p_out)
+```
+
+The seven Phone RPCs are the gym SIM's inbox (2026-12-06 onward, 2.0 parity
+Task 5.3). Reading and replying (`phone_conversations`, `phone_thread`,
+`phone_send`, the two mark calls and the counts) are owner and manager; a front
+desk is refused 42501, which `StaffCapability.usePhone` mirrors so the entry is
+not offered. `phone_set_opt_out` is the owner's alone
+(`StaffCapability.managePhoneOptOuts`). The call log and the opt-out list are
+read straight from `sim_calls` and `sms_opt_outs` (RLS), and call forwarding,
+delivery reports and the SIM's own settings stay on the web console: they queue
+commands to the modem.
 
 The two card RPCs landed with `TASKS.md`'s "RFID cards" (2026-10-12). Both are
 security invoker, so RLS (`jwt_can_serve_members()`) decides who may run them.

@@ -1167,4 +1167,285 @@ as DateTime?,
 
 }
 
+
+/// @nodoc
+mixin _$CheckOutResult {
+
+ bool get ok;// Plain text rather than an enum: the console only ever asks `ok`, and a
+// reason this build does not know must not turn a recorded check-out into
+// an error.
+ String? get reason; String? get attendanceId; DateTime? get checkedInAt; DateTime? get checkedOutAt;
+/// Create a copy of CheckOutResult
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$CheckOutResultCopyWith<CheckOutResult> get copyWith => _$CheckOutResultCopyWithImpl<CheckOutResult>(this as CheckOutResult, _$identity);
+
+  /// Serializes this CheckOutResult to a JSON map.
+  Map<String, dynamic> toJson();
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is CheckOutResult&&(identical(other.ok, ok) || other.ok == ok)&&(identical(other.reason, reason) || other.reason == reason)&&(identical(other.attendanceId, attendanceId) || other.attendanceId == attendanceId)&&(identical(other.checkedInAt, checkedInAt) || other.checkedInAt == checkedInAt)&&(identical(other.checkedOutAt, checkedOutAt) || other.checkedOutAt == checkedOutAt));
+}
+
+@JsonKey(includeFromJson: false, includeToJson: false)
+@override
+int get hashCode => Object.hash(runtimeType,ok,reason,attendanceId,checkedInAt,checkedOutAt);
+
+@override
+String toString() {
+  return 'CheckOutResult(ok: $ok, reason: $reason, attendanceId: $attendanceId, checkedInAt: $checkedInAt, checkedOutAt: $checkedOutAt)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $CheckOutResultCopyWith<$Res>  {
+  factory $CheckOutResultCopyWith(CheckOutResult value, $Res Function(CheckOutResult) _then) = _$CheckOutResultCopyWithImpl;
+@useResult
+$Res call({
+ bool ok, String? reason, String? attendanceId, DateTime? checkedInAt, DateTime? checkedOutAt
+});
+
+
+
+
+}
+/// @nodoc
+class _$CheckOutResultCopyWithImpl<$Res>
+    implements $CheckOutResultCopyWith<$Res> {
+  _$CheckOutResultCopyWithImpl(this._self, this._then);
+
+  final CheckOutResult _self;
+  final $Res Function(CheckOutResult) _then;
+
+/// Create a copy of CheckOutResult
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? ok = null,Object? reason = freezed,Object? attendanceId = freezed,Object? checkedInAt = freezed,Object? checkedOutAt = freezed,}) {
+  return _then(_self.copyWith(
+ok: null == ok ? _self.ok : ok // ignore: cast_nullable_to_non_nullable
+as bool,reason: freezed == reason ? _self.reason : reason // ignore: cast_nullable_to_non_nullable
+as String?,attendanceId: freezed == attendanceId ? _self.attendanceId : attendanceId // ignore: cast_nullable_to_non_nullable
+as String?,checkedInAt: freezed == checkedInAt ? _self.checkedInAt : checkedInAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,checkedOutAt: freezed == checkedOutAt ? _self.checkedOutAt : checkedOutAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,
+  ));
+}
+
+}
+
+
+/// Adds pattern-matching-related methods to [CheckOutResult].
+extension CheckOutResultPatterns on CheckOutResult {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _CheckOutResult value)?  $default,{required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case _CheckOutResult() when $default != null:
+return $default(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _CheckOutResult value)  $default,){
+final _that = this;
+switch (_that) {
+case _CheckOutResult():
+return $default(_that);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _CheckOutResult value)?  $default,){
+final _that = this;
+switch (_that) {
+case _CheckOutResult() when $default != null:
+return $default(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool ok,  String? reason,  String? attendanceId,  DateTime? checkedInAt,  DateTime? checkedOutAt)?  $default,{required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case _CheckOutResult() when $default != null:
+return $default(_that.ok,_that.reason,_that.attendanceId,_that.checkedInAt,_that.checkedOutAt);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool ok,  String? reason,  String? attendanceId,  DateTime? checkedInAt,  DateTime? checkedOutAt)  $default,) {final _that = this;
+switch (_that) {
+case _CheckOutResult():
+return $default(_that.ok,_that.reason,_that.attendanceId,_that.checkedInAt,_that.checkedOutAt);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool ok,  String? reason,  String? attendanceId,  DateTime? checkedInAt,  DateTime? checkedOutAt)?  $default,) {final _that = this;
+switch (_that) {
+case _CheckOutResult() when $default != null:
+return $default(_that.ok,_that.reason,_that.attendanceId,_that.checkedInAt,_that.checkedOutAt);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+@JsonSerializable(fieldRename: FieldRename.snake)
+class _CheckOutResult implements CheckOutResult {
+  const _CheckOutResult({required this.ok, this.reason, this.attendanceId, this.checkedInAt, this.checkedOutAt});
+  factory _CheckOutResult.fromJson(Map<String, dynamic> json) => _$CheckOutResultFromJson(json);
+
+@override final  bool ok;
+// Plain text rather than an enum: the console only ever asks `ok`, and a
+// reason this build does not know must not turn a recorded check-out into
+// an error.
+@override final  String? reason;
+@override final  String? attendanceId;
+@override final  DateTime? checkedInAt;
+@override final  DateTime? checkedOutAt;
+
+/// Create a copy of CheckOutResult
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$CheckOutResultCopyWith<_CheckOutResult> get copyWith => __$CheckOutResultCopyWithImpl<_CheckOutResult>(this, _$identity);
+
+@override
+Map<String, dynamic> toJson() {
+  return _$CheckOutResultToJson(this, );
+}
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _CheckOutResult&&(identical(other.ok, ok) || other.ok == ok)&&(identical(other.reason, reason) || other.reason == reason)&&(identical(other.attendanceId, attendanceId) || other.attendanceId == attendanceId)&&(identical(other.checkedInAt, checkedInAt) || other.checkedInAt == checkedInAt)&&(identical(other.checkedOutAt, checkedOutAt) || other.checkedOutAt == checkedOutAt));
+}
+
+@JsonKey(includeFromJson: false, includeToJson: false)
+@override
+int get hashCode => Object.hash(runtimeType,ok,reason,attendanceId,checkedInAt,checkedOutAt);
+
+@override
+String toString() {
+  return 'CheckOutResult(ok: $ok, reason: $reason, attendanceId: $attendanceId, checkedInAt: $checkedInAt, checkedOutAt: $checkedOutAt)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$CheckOutResultCopyWith<$Res> implements $CheckOutResultCopyWith<$Res> {
+  factory _$CheckOutResultCopyWith(_CheckOutResult value, $Res Function(_CheckOutResult) _then) = __$CheckOutResultCopyWithImpl;
+@override @useResult
+$Res call({
+ bool ok, String? reason, String? attendanceId, DateTime? checkedInAt, DateTime? checkedOutAt
+});
+
+
+
+
+}
+/// @nodoc
+class __$CheckOutResultCopyWithImpl<$Res>
+    implements _$CheckOutResultCopyWith<$Res> {
+  __$CheckOutResultCopyWithImpl(this._self, this._then);
+
+  final _CheckOutResult _self;
+  final $Res Function(_CheckOutResult) _then;
+
+/// Create a copy of CheckOutResult
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? ok = null,Object? reason = freezed,Object? attendanceId = freezed,Object? checkedInAt = freezed,Object? checkedOutAt = freezed,}) {
+  return _then(_CheckOutResult(
+ok: null == ok ? _self.ok : ok // ignore: cast_nullable_to_non_nullable
+as bool,reason: freezed == reason ? _self.reason : reason // ignore: cast_nullable_to_non_nullable
+as String?,attendanceId: freezed == attendanceId ? _self.attendanceId : attendanceId // ignore: cast_nullable_to_non_nullable
+as String?,checkedInAt: freezed == checkedInAt ? _self.checkedInAt : checkedInAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,checkedOutAt: freezed == checkedOutAt ? _self.checkedOutAt : checkedOutAt // ignore: cast_nullable_to_non_nullable
+as DateTime?,
+  ));
+}
+
+
+}
+
 // dart format on

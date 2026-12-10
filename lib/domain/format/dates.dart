@@ -35,6 +35,12 @@ DateTime _parse(Object value) {
 DateTime _wallClock(Object value, String timeZone) =>
     _parse(value).add(_offsetFor(timeZone));
 
+/// [value] on the org's wall clock, tagged UTC so a `DateFormat` never
+/// reapplies the device's own timezone. For a formatter that needs a part of
+/// the date the three below do not print -- the weekday, say.
+DateTime orgWallClock(Object value, {String timeZone = kDefaultTimezone}) =>
+    _wallClock(value, timeZone);
+
 String formatDate(Object value, {String timeZone = kDefaultTimezone}) =>
     DateFormat('dd MMM yyyy', 'en_US').format(_wallClock(value, timeZone));
 

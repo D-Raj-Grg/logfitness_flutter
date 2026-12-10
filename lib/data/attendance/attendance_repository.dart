@@ -12,6 +12,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'package:logfitness_flutter/data/attendance/attendance_detail.dart';
 import 'package:logfitness_flutter/data/attendance/attendance_rpc_results.dart';
+import 'package:logfitness_flutter/data/attendance/in_gym_row.dart';
 import 'package:logfitness_flutter/data/repository_guard.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/format/plain_date.dart';
@@ -98,14 +99,20 @@ class AttendanceRepository {
     });
   }
 
-  /// Who is in the building right now, newest arrival first.
-  Future<List<AttendanceDetail>> inGymNow({List<String>? branchIds}) {
+  /// Who is in the building right now, newest arrival first. Mirrors
+  /// `inGymNow`.
+  ///
+  /// [branchIds] null means "do not filter": RLS bounds the answer. Pass the
+  /// scope's `effectiveBranchIds`.
+  Future<List<InGymRow>> inGymNow({List<String>? branchIds}) {
     return guardFailures(() async {
       final rows = await _client.rpc<dynamic>(
         'in_gym_now',
         params: rpcParams(<String, dynamic>{'p_branch_ids': branchIds}),
       );
-      return _map(rows);
+      return (rows as List<dynamic>? ?? const <dynamic>[])
+          .map((row) => InGymRow.fromJson(row as Map<String, dynamic>))
+          .toList(growable: false);
     });
   }
 
@@ -166,14 +173,18 @@ class AttendanceRepository {
     });
   }
 
-  /// Closes an open visit.
-  Future<Map<String, dynamic>> checkOutMember(String attendanceId) {
+  /// Closes an open visit. Mirrors `checkOutMember`.
+  ///
+  /// A visit someone else already closed comes back `ok: false`, not thrown.
+  Future<CheckOutResult> checkOutMember(String attendanceId) {
     return guardFailures(() async {
       final result = await _client.rpc<dynamic>(
         'check_out_member',
         params: <String, dynamic>{'p_attendance_id': attendanceId},
       );
-      return Map<String, dynamic>.from(result as Map<dynamic, dynamic>);
+      return CheckOutResult.fromJson(
+        Map<String, dynamic>.from(result as Map<dynamic, dynamic>),
+      );
     });
   }
 

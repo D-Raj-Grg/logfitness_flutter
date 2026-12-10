@@ -15,7 +15,10 @@ import 'package:logfitness_flutter/features/notifications/messages_screen.dart';
 import 'package:logfitness_flutter/features/settings/settings_screen.dart';
 import 'package:logfitness_flutter/features/payments/arrears_screen.dart';
 import 'package:logfitness_flutter/features/payments/collection_sheet_screen.dart';
+import 'package:logfitness_flutter/features/phone/inbox_screen.dart';
+import 'package:logfitness_flutter/features/phone/phone_unread_controller.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
+import 'package:logfitness_flutter/features/staff_admin/staff_list_screen.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_log_screen.dart';
 
 /// The labelled sections of the side menu, in the order they are shown.
@@ -184,6 +187,22 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     },
     builder: _messagesScreen,
   ),
+  // The gym SIM as a phone: the SMS members text back, the calls nobody
+  // answered, the numbers that get no offers. It is not "Messages" above, which
+  // is what the gym *sent*; this is what came *in*, and the reply box. Drawer
+  // only, by ordering (declared after the bar's four), owner and manager only
+  // (`usePhone`). The badge is unread texts plus unseen calls; when and how it
+  // is re-read is written on `phoneBadge`'s file.
+  StaffDestination(
+    id: kPhoneDestinationId,
+    label: 'Phone',
+    icon: Icons.phone_outlined,
+    selectedIcon: Icons.phone,
+    group: StaffDestinationGroup.insight,
+    requires: StaffCapability.usePhone,
+    badge: phoneBadge,
+    builder: _phoneScreen,
+  ),
   // Side menu only, by ordering: this is declared after the first four
   // destinations every role is offered, so it never takes a bar slot and
   // never becomes the shell's landing screen. The counter's phone is not the
@@ -206,16 +225,30 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
   StaffDestination(
     id: 'cards',
     label: 'Cards',
-    icon: Icons.badge_outlined,
-    selectedIcon: Icons.badge,
+    icon: Icons.credit_card_outlined,
+    selectedIcon: Icons.credit_card,
     requires: StaffCapability.manageCards,
     builder: _cardsScreen,
   ),
+  // Staff administration, moved here from the console by an owner decision
+  // on 2026-12-10 (CLAUDE.md, "Scope discipline"). Side menu only, by
+  // ordering: it is declared after every role's first four destinations, so
+  // it never takes a bar slot. Owners and managers (`manageStaff`); RLS
+  // bounds a manager to front desk and trainers at their own branches.
+  StaffDestination(
+    id: 'staff',
+    label: 'Staff',
+    icon: Icons.badge_outlined,
+    selectedIcon: Icons.badge,
+    group: StaffDestinationGroup.account,
+    requires: StaffCapability.manageStaff,
+    builder: _staffScreen,
+  ),
   // Settings is the signed-in person's own account and preferences — sign
   // out, app version, theme — not the org administration the console keeps
-  // under `/settings`. Branch and staff administration stays on the web
-  // console (CLAUDE.md, "Scope discipline"), so no role is gated out of this
-  // one.
+  // under `/settings`. Creating branches stays on the web console (CLAUDE.md,
+  // "Scope discipline"), and staff administration is its own destination
+  // above, so no role is gated out of this one.
   StaffDestination(
     id: 'settings',
     label: 'Settings',
@@ -259,6 +292,14 @@ Widget _reportsScreen() => const ArrearsScreen();
 /// The delivery log, sub-project H's screen. A top-level function rather than
 /// a closure so [staffDestinations] can stay `const`.
 Widget _messagesScreen() => const MessagesScreen();
+
+/// Staff administration. A top-level function rather than a closure so
+/// [staffDestinations] can stay `const`.
+Widget _staffScreen() => const StaffListScreen();
+
+/// The SIM inbox, Task 5.3's screen. A top-level function rather than a
+/// closure so [staffDestinations] can stay `const`.
+Widget _phoneScreen() => const PhoneInboxScreen();
 
 /// How many destinations the bottom bar shows; every other destination is
 /// reached from the side menu, which lists all of them.
