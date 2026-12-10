@@ -26,6 +26,7 @@ class PinResetRequestsTab extends ConsumerWidget {
     final AsyncValue<List<PendingPinResetRequest>> rows = ref.watch(
       pendingPinResetRequestsProvider,
     );
+    final bool autoSms = ref.watch(pinResetAutoSmsProvider).value ?? false;
     final ThemeData theme = Theme.of(context);
 
     return RefreshIndicator(
@@ -43,7 +44,8 @@ class PinResetRequestsTab extends ConsumerWidget {
         children: <Widget>[
           Text(
             'Members who tapped “Forgot your PIN?” in the app. Sending or '
-            'handing over a new PIN closes the request by itself.',
+            'handing over a new PIN closes the request by itself.'
+            '${autoSms ? ' Auto-send is on, so the ones listed here were not texted: no mobile, no SMS route, already texted today, a daily or hourly limit was reached, the text failed, or they asked before auto-send was on.' : ''}',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),

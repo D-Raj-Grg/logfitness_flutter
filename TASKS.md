@@ -775,7 +775,7 @@ Work is on branch `feat/v2`.
       profile's Actions tab (desk and up, `managePins`; a trainer sees nothing) opens
       one sheet with the console's `member-pin-controls.tsx` flows: status ("No PIN" /
       "PIN set <date>" / "Locked until …"), Generate new PIN (shown once with Copy PIN;
-      the sheet cannot be dismissed by the barrier or back while it shows), Send new
+      the sheet cannot be dismissed by the barrier, back or a drag while it shows), Send new
       PIN by SMS (off with the console's hint when the record has no phone), Set
       custom PIN (exactly 6 digits), Remove PIN. The generated PIN lives only in an
       auto-disposing provider the sheet watches: gone when the sheet closes or the app
@@ -793,8 +793,14 @@ Work is on branch `feat/v2`.
       to `showMemberPinSheet` once 2.5 and 4.3 are both on `feat/v2` (2.5 was not in the
       4.3 worktree). `pin_messages_waiting` (console `lib/db/notifications.ts`) belongs
       with the notifications repository / delivery log, not the requests repository.
-      The console's "Auto-send is on, so the ones listed here were not texted…" sentence
-      needs `orgs.settings.pin_reset_auto_sms`, which `OrgProfile` does not read yet.
+- [x] **Tasks 4.1–4.3 fix round 1.** The PIN sheet is not draggable (a drag popped the
+      reveal past `PopScope`) and cannot be dismissed while an action is in flight; a
+      generate response without a PIN is a failure. Badge counts refresh through one
+      mechanism (`staff_badge_refresh.dart`): when the side menu opens, on resume, and
+      every 2 minutes while the app is in the foreground and signed in; the Visitors
+      destination now carries `newAppBookingsCountProvider` as its badge. The console's
+      "Auto-send is on…" sentence is on the PIN resets tab (`getPinResetAutoSms`).
+      `rpcFailure` moved to `features/common`.
 
 ## Open questions
 

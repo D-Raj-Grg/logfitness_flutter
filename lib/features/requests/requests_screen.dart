@@ -31,10 +31,12 @@ class RequestsScreen extends ConsumerStatefulWidget {
   const RequestsScreen({super.key});
 
   @override
-  ConsumerState<RequestsScreen> createState() => _RequestsScreenState();
+  ConsumerState<RequestsScreen> createState() => RequestsScreenState();
 }
 
-class _RequestsScreenState extends ConsumerState<RequestsScreen> {
+/// Public only so a test can read [isPolling].
+@visibleForTesting
+class RequestsScreenState extends ConsumerState<RequestsScreen> {
   Timer? _timer;
   bool _foreground = true;
   late final AppLifecycleListener _lifecycle;

@@ -24,6 +24,7 @@ const String _generated = '482913';
 class _FakePinRepository implements MemberPinRepository {
   MemberPinStatus status = const MemberPinStatus();
   Object? setError;
+  bool generateNothing = false;
   final List<String?> setCalls = <String?>[];
   int clearCalls = 0;
 
@@ -35,7 +36,7 @@ class _FakePinRepository implements MemberPinRepository {
     if (setError != null) throw setError!;
     setCalls.add(pin);
     status = MemberPinStatus(hasPin: true, setAt: DateTime.utc(2026, 12, 9, 6));
-    return pin == null ? _generated : null;
+    return pin == null && !generateNothing ? _generated : null;
   }
 
   @override
@@ -129,6 +130,16 @@ void main() {
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
       expect(find.text(_generated), findsOneWidget);
+
+      // Nor a drag: the sheet is not draggable, so a swipe while reading the
+      // PIN out cannot close it (a drag would pop past PopScope).
+      await tester.drag(
+        find.text('New PIN for Sita Rai'),
+        const Offset(0, 400),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(_generated), findsOneWidget);
+      expect(find.text('New PIN for Sita Rai'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey<String>('member-pin-done')));
       await tester.pumpAndSettle();
@@ -258,6 +269,24 @@ void main() {
       );
       expect(find.text('New PIN for Sita Rai'), findsNothing);
     });
+  });
+
+  test('a response without a PIN is a failure, not an empty reveal', () async {
+    final pins = _FakePinRepository()..generateNothing = true;
+    final container = ProviderContainer(
+      overrides: [memberPinRepositoryProvider.overrideWithValue(pins)],
+    );
+    addTearDown(container.dispose);
+    container.listen(memberPinSheetProvider('m-1'), (_, _) {});
+
+    final outcome = await container
+        .read(memberPinSheetProvider('m-1').notifier)
+        .generate();
+
+    expect(outcome, isA<MemberPinFailed>());
+    final state = container.read(memberPinSheetProvider('m-1'));
+    expect(state.view, MemberPinView.menu);
+    expect(state.error, 'The PIN could not be set.');
   });
 
   group('SMS and remove', () {

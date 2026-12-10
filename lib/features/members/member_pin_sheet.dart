@@ -6,8 +6,9 @@
 // The generated PIN lives in `memberPinSheetProvider`, which only this sheet
 // watches and which disposes when the sheet closes -- see
 // `member_pin_controller.dart`. The reveal cannot be dismissed by a stray tap
-// on the barrier or a back gesture (the console's `disablePointerDismissal`):
-// only Done closes it, so a PIN shown once is not lost by accident.
+// on the barrier, a back gesture or a drag (the sheet is not draggable at
+// all; the console's `disablePointerDismissal`): only Done closes it, so a
+// PIN shown once is not lost by accident.
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,7 +34,11 @@ Future<void> showMemberPinSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    showDragHandle: true,
+    // Not draggable: a drag ends in `Navigator.pop`, which `PopScope` does
+    // not see, so a swipe would close the reveal and lose a PIN the database
+    // has already set. Every view has its own Cancel or Done.
+    showDragHandle: false,
+    enableDrag: false,
     builder: (_) => MemberPinSheetView(
       memberId: memberId,
       fullName: fullName,
@@ -155,7 +160,9 @@ class _MemberPinSheetViewState extends ConsumerState<MemberPinSheetView> {
 
     return PopScope(
       // A PIN on screen closes only through Done.
-      canPop: sheet.view != MemberPinView.reveal,
+      // Nor while an action is in flight: a Generate that lands after the
+      // sheet closed would replace the PIN with one nobody saw.
+      canPop: sheet.view != MemberPinView.reveal && !sheet.busy,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           Brand.spaceLg,

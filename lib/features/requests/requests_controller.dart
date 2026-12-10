@@ -11,15 +11,17 @@
 // Declared with manual providers rather than `@riverpod`, the same choice
 // `member_admin_controller.dart` makes, to stay out of the codegen graph.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
 import 'package:logfitness_flutter/data/requests/pin_reset_request.dart';
 import 'package:logfitness_flutter/data/requests/pin_reset_requests_repository.dart';
 import 'package:logfitness_flutter/data/requests/renewal_request.dart';
 import 'package:logfitness_flutter/data/requests/renewal_requests_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/features/common/rpc_failure.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
+import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 
 /// No automatic retry: a failed list shows its error with a Retry button and
 /// the poll tries again on its own clock, so a second, invisible backoff loop
@@ -49,6 +51,19 @@ final pendingPinResetRequestsProvider =
           .watch(pinResetRequestsRepositoryProvider)
           .listPendingPinResetRequests(branchIds: scope.effectiveBranchIds);
     }, retry: _noRetry);
+
+/// Whether the gym texts a new PIN by itself. Only changes a sentence on the
+/// PIN resets tab, so a failed read is "off", as the console's
+/// `.catch(() => false)`.
+final pinResetAutoSmsProvider = FutureProvider.autoDispose<bool>((ref) async {
+  final String? orgId = ref.watch(claimsProvider)?.orgId;
+  if (orgId == null) return false;
+  try {
+    return await ref.read(orgsRepositoryProvider).getPinResetAutoSms(orgId);
+  } catch (_) {
+    return false;
+  }
+}, retry: _noRetry);
 
 /// One member's requests, newest first, for the profile panel.
 final memberRenewalRequestsProvider = FutureProvider.autoDispose
@@ -103,30 +118,6 @@ void refreshMemberRequests(WidgetRef ref) {
   ref.invalidate(pendingRenewalRequestsProvider);
   ref.invalidate(pendingPinResetRequestsProvider);
   ref.invalidate(requestsBadgeCountProvider);
-}
-
-/// [mapError], except that a `42501` refusal keeps the database's own
-/// sentence.
-///
-/// The global mapper replaces a refusal with a generic "outside your branches
-/// or role" line. These RPCs raise their refusals with a sentence written for
-/// the desk ("This member's app account is also a staff login; a PIN cannot
-/// be set"), and the console shows it verbatim (`rpcErrorMessage`), so it is
-/// kept -- still marked as a refusal.
-AppFailure rpcFailure(Object error, [StackTrace? stackTrace]) {
-  final AppFailure mapped = mapError(error, stackTrace);
-  final Object? cause = mapped.cause;
-  if (mapped.isRefusal &&
-      cause is PostgrestException &&
-      cause.message.trim().isNotEmpty) {
-    return AppFailure(
-      FailureKind.refused,
-      cause.message.trim(),
-      cause: cause,
-      code: mapped.code,
-    );
-  }
-  return mapped;
 }
 
 /// The result of one answer to a request.

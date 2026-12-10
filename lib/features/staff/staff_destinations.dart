@@ -16,6 +16,7 @@ import 'package:logfitness_flutter/features/payments/arrears_screen.dart';
 import 'package:logfitness_flutter/features/payments/collection_sheet_screen.dart';
 import 'package:logfitness_flutter/features/requests/requests_controller.dart';
 import 'package:logfitness_flutter/features/requests/requests_screen.dart';
+import 'package:logfitness_flutter/features/staff/staff_badge_refresh.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_log_screen.dart';
 
@@ -131,6 +132,8 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     selectedIcon: Icons.meeting_room,
     requires: StaffCapability.walkInSignup,
     builder: _visitorsScreen,
+    // App bookings nobody has acted on yet (Task 2.4).
+    badge: visitorsBadge,
   ),
   StaffDestination(
     id: 'collection',

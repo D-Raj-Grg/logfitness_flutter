@@ -20,6 +20,7 @@ import 'package:logfitness_flutter/data/members/member_pin_repository.dart';
 import 'package:logfitness_flutter/data/requests/pin_reset_requests_repository.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
+import 'package:logfitness_flutter/features/common/rpc_failure.dart';
 import 'package:logfitness_flutter/features/requests/requests_controller.dart';
 
 /// The member app's helper line, verbatim from the console.
@@ -150,8 +151,16 @@ class MemberPinSheet extends Notifier<MemberPinSheetState> {
       final String? pin = await ref
           .read(memberPinRepositoryProvider)
           .setMemberPin(memberId: memberId);
-      _refreshStatus();
       if (!ref.mounted) return const MemberPinClosed('');
+      _refreshStatus();
+      // The old PIN is already replaced; a reveal with nothing in it would
+      // tell the desk to read out a PIN that is not there.
+      if (pin == null || pin.isEmpty) {
+        throw const AppFailure(
+          FailureKind.unknown,
+          'The PIN could not be set.',
+        );
+      }
       state = MemberPinSheetState(view: MemberPinView.reveal, pin: pin);
       return const MemberPinRevealed();
     });
@@ -202,6 +211,8 @@ class MemberPinSheet extends Notifier<MemberPinSheetState> {
   /// A new PIN also closes the member's Forgot-PIN request (a trigger on
   /// `member_pins`), so the request list and badge are stale too.
   void _refreshStatus() {
+    // The sheet may have closed while the RPC was in flight.
+    if (!ref.mounted) return;
     ref.invalidate(memberPinStatusProvider(memberId));
     ref.invalidate(pendingPinResetRequestsProvider);
     ref.invalidate(requestsBadgeCountProvider);

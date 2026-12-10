@@ -348,10 +348,10 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
 
       expect(repository.listCalls, before);
-      final state = tester.state<State<RequestsScreen>>(
+      final RequestsScreenState state = tester.state(
         find.byType(RequestsScreen),
       );
-      expect((state as dynamic).isPolling, isFalse);
+      expect(state.isPolling, isFalse);
     });
 
     testWidgets('stops in the background, reads at once on return', (
