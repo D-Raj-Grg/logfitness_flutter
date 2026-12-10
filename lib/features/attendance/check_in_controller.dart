@@ -11,6 +11,7 @@ import 'package:logfitness_flutter/data/members/member_overview.dart';
 import 'package:logfitness_flutter/data/members/members_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/features/attendance/attendance_log_controller.dart';
 import 'package:logfitness_flutter/features/attendance/in_gym_controller.dart';
 
 /// What came back from trying to check someone in.
@@ -75,6 +76,13 @@ final checkInSearchProvider =
       CheckInSearch.new,
     );
 
+/// How often the check-in screen re-reads today's list while it is on screen:
+/// the door reader records visits this phone never hears about. The same 45 s
+/// as the request lists. A provider so a test can shrink it.
+final checkInPollIntervalProvider = Provider<Duration>(
+  (ref) => const Duration(seconds: 45),
+);
+
 /// Records check-ins. `true` while one is in flight.
 class CheckInController extends Notifier<bool> {
   @override
@@ -117,6 +125,9 @@ class CheckInController extends Notifier<bool> {
       // Whoever just walked in belongs on "In the gym now". A no-op for a gym
       // that does not record check-out: nothing is watching the roster then.
       ref.invalidate(inGymNowProvider);
+      // And on today's list, "Who came" and the member's Attendance tab,
+      // whether the desk typed them in or scanned them.
+      ref.invalidate(attendanceLogProvider);
       return CheckInRecorded(result);
     } catch (error, stackTrace) {
       return CheckInFailed(mapError(error, stackTrace));

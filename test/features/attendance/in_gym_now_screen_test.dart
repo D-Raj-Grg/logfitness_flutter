@@ -1,12 +1,13 @@
 // The check-in screen, with and without check-out. A gym that records it sees
-// "In the gym now" with a Check out on every row; a gym that does not sees the
-// screen it has always had, with no roster to read and nothing to close.
+// "In the gym now" with a Check out on every row; a gym that does not has no
+// roster to read and nothing to close. Both see today's check-ins.
 //
 // `Override` is not exported by flutter_riverpod 3.1.0, so override lists stay
 // untyped literals (TASKS.md, Discovered, 2026-09-05).
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:logfitness_flutter/data/attendance/attendance_detail.dart';
 import 'package:logfitness_flutter/data/attendance/attendance_repository.dart';
 import 'package:logfitness_flutter/data/attendance/attendance_rpc_results.dart';
 import 'package:logfitness_flutter/data/attendance/in_gym_row.dart';
@@ -14,6 +15,8 @@ import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/attendance/check_in_screen.dart';
 import 'package:logfitness_flutter/features/attendance/in_gym_now_section.dart';
+import 'package:logfitness_flutter/features/attendance/today_check_ins.dart';
+import 'package:logfitness_flutter/features/auth/auth_controller.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/supabase/app_claims.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
@@ -47,6 +50,21 @@ class _FakeAttendanceRepository implements AttendanceRepository {
 
   /// Whether a check-out takes the person off the roster, as the server does.
   bool removesFromRoster = true;
+
+  /// Today's log.
+  List<AttendanceDetail> visits = <AttendanceDetail>[];
+
+  @override
+  Future<AttendanceLogResult> listAttendance({
+    String? memberId,
+    String? branchId,
+    List<String>? branchIds,
+    DateTime? on,
+    DateTime? to,
+    AttendanceCursor? after,
+    int pageSize = 50,
+  }) async =>
+      AttendanceLogResult(rows: visits, total: visits.length, hasMore: false);
 
   @override
   Future<List<InGymRow>> inGymNow({List<String>? branchIds}) async {
@@ -105,6 +123,9 @@ Future<void> _pump(
           _FakeOrgsRepository(trackCheckOut),
         ),
         claimsProvider.overrideWithValue(claims),
+        principalProvider.overrideWithValue(
+          const AsyncValue<Principal>.data(Principal.staff(claims)),
+        ),
         branchScopeProvider.overrideWithValue(
           const BranchScope(
             options: <String>['branch-1'],
@@ -291,11 +312,34 @@ void main() {
       expect(find.text('Check out'), findsNothing);
       expect(find.text('Anjali Shrestha'), findsNothing);
       expect(attendance.inGymCalls, 0);
-      // Today's screen, unchanged.
-      expect(
-        find.text('Type a phone number to find a member.'),
-        findsOneWidget,
-      );
+      // Nobody in today's log either.
+      expect(find.text(kNobodyTodayMessage), findsOneWidget);
+    });
+
+    testWidgets('lists today\'s check-ins, door taps included', (
+      WidgetTester tester,
+    ) async {
+      final _FakeAttendanceRepository attendance =
+          _FakeAttendanceRepository(<InGymRow>[])
+            ..visits = <AttendanceDetail>[
+              AttendanceDetail(
+                id: 'a-1',
+                memberId: 'm-1',
+                orgId: 'org-1',
+                fullName: 'Anjali Shrestha',
+                checkedInAt: DateTime.utc(2026, 12, 10, 0, 45),
+                method: AttendanceMethod.card,
+                deviceName: 'Main door',
+                membershipStatusAtCheckin: MembershipStatus.expired,
+              ),
+            ];
+      await _pump(tester, trackCheckOut: false, attendance: attendance);
+
+      expect(find.text('1 came today'), findsOneWidget);
+      expect(find.text('Anjali Shrestha'), findsOneWidget);
+      expect(find.text('06:30'), findsOneWidget);
+      expect(find.text('Card · Device · Main door'), findsOneWidget);
+      expect(find.text('Membership expired'), findsOneWidget);
     });
   });
 }

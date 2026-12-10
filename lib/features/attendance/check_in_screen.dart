@@ -6,7 +6,15 @@
 // way, and telling the desk that this member expired last week is the entire
 // value the software adds at the door.
 //
+// With the search box empty it lists today's check-ins, door taps included
+// (`today_check_ins.dart`). There is no realtime, so that list is re-read when
+// the destination comes on screen, on pull-to-refresh, after a check-in made
+// here, and every [checkInPollIntervalProvider] while this screen is the one
+// being looked at.
+//
 // A widget that builds a PostgREST query is a review failure (PLANNING.md §6).
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -15,15 +23,19 @@ import 'package:logfitness_flutter/data/attendance/attendance_rpc_results.dart';
 import 'package:logfitness_flutter/data/members/member_overview.dart';
 import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
+import 'package:logfitness_flutter/features/attendance/attendance_log_controller.dart';
 import 'package:logfitness_flutter/features/attendance/check_in_controller.dart';
 import 'package:logfitness_flutter/features/attendance/in_gym_controller.dart';
-import 'package:logfitness_flutter/features/attendance/in_gym_now_section.dart';
 import 'package:logfitness_flutter/features/attendance/scan_check_in_screen.dart';
+import 'package:logfitness_flutter/features/attendance/today_check_ins.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/members/widgets/member_avatar.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
+import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
+import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// What the desk is told, in words rather than enum names.
 String checkInBannerLabel(CheckInBanner banner) => switch (banner) {
@@ -39,25 +51,97 @@ String checkInBannerLabel(CheckInBanner banner) => switch (banner) {
   CheckInBanner.left => 'This member has left',
 };
 
+/// `StaffDestination.id` of the Check-in destination.
+const String checkInDestinationId = 'check-in';
+
 class CheckInScreen extends ConsumerStatefulWidget {
   const CheckInScreen({super.key});
 
   @override
-  ConsumerState<CheckInScreen> createState() => _CheckInScreenState();
+  ConsumerState<CheckInScreen> createState() => CheckInScreenState();
 }
 
-class _CheckInScreenState extends ConsumerState<CheckInScreen> {
+/// Public only so a test can read [isPolling].
+@visibleForTesting
+class CheckInScreenState extends ConsumerState<CheckInScreen> {
   final TextEditingController _search = TextEditingController();
   CheckInResult? _lastResult;
 
-  /// This sitting's check-ins, newest first. Local and presentational: the
-  /// attendance log is the record, this is just the desk's short memory.
-  final List<CheckInResult> _recent = <CheckInResult>[];
+  Timer? _timer;
+  bool _foreground = true;
+  late final AppLifecycleListener _lifecycle;
+  late final ProviderSubscription<String> _active;
+
+  bool get _onScreen =>
+      ref.read(activeStaffDestinationProvider) == checkInDestinationId;
+
+  /// Whether the poll timer is running. For tests.
+  @visibleForTesting
+  bool get isPolling => _timer != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (AppLifecycleState state) {
+        if (!mounted) return;
+        final bool foreground = state == AppLifecycleState.resumed;
+        if (foreground == _foreground) return;
+        _foreground = foreground;
+        if (foreground && _onScreen) _refresh();
+        _syncTimer();
+      },
+    );
+    // The shell keeps destinations mounted, so being built is not being seen.
+    _active = ref.listenManual<String>(activeStaffDestinationProvider, (
+      String? previous,
+      String next,
+    ) {
+      if (next == checkInDestinationId && previous != next) _refresh();
+      _syncTimer();
+    });
+    _syncTimer();
+  }
+
+  void _syncTimer() {
+    final bool shouldPoll = _onScreen && _foreground;
+    if (shouldPoll && _timer == null) {
+      _timer = Timer.periodic(ref.read(checkInPollIntervalProvider), (_) {
+        // Not while the scanner or a member's record is on top of this.
+        if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+        _refresh();
+      });
+    } else if (!shouldPoll) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
 
   @override
   void dispose() {
+    _timer?.cancel();
+    _active.close();
+    _lifecycle.dispose();
     _search.dispose();
     super.dispose();
+  }
+
+  /// Today's log for the branches in view -- "Who came" for today. The day is
+  /// the gym's, and enough rows for a whole one, so a re-read never folds away
+  /// pages someone had opened.
+  AttendanceLogFilter _todayFilter(BranchScope scope) => AttendanceLogFilter(
+    branchIds: scope.effectiveBranchIds,
+    on: todayInOrgTimezone(),
+    pageSize: 200,
+  );
+
+  void _refresh() {
+    // Rebuilds so that a screen left open past midnight moves to the new day.
+    setState(() {});
+    ref.invalidate(
+      attendanceLogProvider(_todayFilter(ref.read(branchScopeProvider))),
+    );
+    ref.invalidate(inGymNowProvider);
   }
 
   @override
@@ -70,6 +154,17 @@ class _CheckInScreenState extends ConsumerState<CheckInScreen> {
     final bool trackCheckOut = ref.watch(trackCheckOutProvider).value ?? false;
 
     final bool searching = _search.text.trim().isNotEmpty;
+
+    // "Who came"'s own gate (`checkin.view`). Watched while searching too, so
+    // clearing the box returns to a list that is already there.
+    final bool canSeeLog = ref
+        .watch(staffCapabilitiesProvider)
+        .contains(StaffCapability.viewCheckIns);
+    final BranchScope scope = ref.watch(branchScopeProvider);
+    final AttendanceLogFilter? today = canSeeLog ? _todayFilter(scope) : null;
+    if (today != null) {
+      ref.watch(attendanceLogProvider(today));
+    }
 
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
@@ -175,15 +270,20 @@ class _CheckInScreenState extends ConsumerState<CheckInScreen> {
                       },
                     ),
                   )
-                : _Recent(
-                    recent: _recent,
+                : TodayCheckIns(
+                    filter: today,
+                    showBranch: scope.effectiveBranchIds?.length != 1,
                     trackCheckOut: trackCheckOut,
                     onRefresh: () async {
-                      ref.invalidate(inGymNowProvider);
+                      _refresh();
                       try {
-                        await ref.read(inGymNowProvider.future);
+                        await Future.wait<void>(<Future<void>>[
+                          if (today != null)
+                            ref.read(attendanceLogProvider(today).future),
+                          ref.read(inGymNowProvider.future),
+                        ]);
                       } catch (_) {
-                        // The roster shows its own failure, with its own
+                        // Each section shows its own failure, with its own
                         // retry; a pull has nothing more to add.
                       }
                     },
@@ -220,13 +320,7 @@ class _CheckInScreenState extends ConsumerState<CheckInScreen> {
         _search.clear();
         ref.read(checkInSearchProvider.notifier).clear();
         FocusScope.of(context).unfocus();
-        setState(() {
-          _lastResult = result;
-          _recent.insert(0, result);
-          if (_recent.length > 8) {
-            _recent.removeLast();
-          }
-        });
+        setState(() => _lastResult = result);
       case CheckInDuplicate(:final result):
         final reason = await _askOverrideReason(context, result);
         if (reason != null && mounted) {
@@ -503,147 +597,6 @@ class _MemberCard extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-/// The desk's short memory, shown when the search box is empty -- and, for a
-/// gym that records check-out, who is in the gym now above it.
-class _Recent extends StatelessWidget {
-  const _Recent({
-    required this.recent,
-    required this.trackCheckOut,
-    required this.onRefresh,
-  });
-
-  final List<CheckInResult> recent;
-
-  /// Show "In the gym now". False is exactly the screen a gym with no exit
-  /// reader has always had.
-  final bool trackCheckOut;
-
-  /// Pull-to-refresh for the roster. Only wired when it is on screen.
-  final Future<void> Function() onRefresh;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final ColorScheme scheme = theme.colorScheme;
-
-    if (recent.isEmpty && !trackCheckOut) {
-      return Padding(
-        padding: const EdgeInsets.all(Brand.spaceXl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            Icon(Icons.dialpad, size: 40, color: scheme.onSurfaceVariant),
-            const SizedBox(height: Brand.spaceMd),
-            Text(
-              'Type a phone number to find a member.',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyLarge?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    final Widget list = ListView(
-      // Short rosters still pull to refresh.
-      physics: trackCheckOut ? const AlwaysScrollableScrollPhysics() : null,
-      padding: const EdgeInsets.only(bottom: 88),
-      children: <Widget>[
-        if (trackCheckOut) const InGymNowSection(),
-        if (recent.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              Brand.spaceMd,
-              Brand.spaceSm,
-              Brand.spaceMd,
-              Brand.spaceXs,
-            ),
-            child: Text(
-              'Checked in this session',
-              style: theme.textTheme.titleSmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        for (final CheckInResult r in recent)
-          Builder(
-            builder: (BuildContext context) {
-              final tone = _tone(scheme, r.banner);
-              return Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: Brand.spaceMd,
-                  vertical: Brand.spaceSm,
-                ),
-                child: Row(
-                  children: <Widget>[
-                    Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        color: tone.bg,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(tone.icon, size: 18, color: tone.fg),
-                    ),
-                    const SizedBox(width: Brand.spaceMd),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            r.member?.fullName ?? 'Member',
-                            style: theme.textTheme.titleSmall,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Text(
-                            <String>[
-                              if (r.banner != null)
-                                checkInBannerLabel(r.banner!),
-                              if (r.member?.memberCode != null)
-                                r.member!.memberCode!,
-                            ].join(' · '),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (r.duePaisa > 0) ...<Widget>[
-                      const SizedBox(width: Brand.spaceSm),
-                      Text(
-                        formatMoney(r.duePaisa),
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: scheme.error,
-                          fontFeatures: const <FontFeature>[
-                            FontFeature.tabularFigures(),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              );
-            },
-          ),
-      ],
-    );
-
-    // Pull to refresh is the roster's way of catching up with a visit another
-    // desk or an exit reader closed; without the roster there is nothing to
-    // pull for, and the list is exactly today's.
-    return trackCheckOut
-        ? RefreshIndicator(onRefresh: onRefresh, child: list)
-        : list;
   }
 }
 

@@ -41,6 +41,17 @@ String attendanceMethodLabel(AttendanceMethod? method) => switch (method) {
   null => '—',
 };
 
+/// What to say about a membership that was not active when they walked in, or
+/// null when it was. The snapshot taken at the door, not today's state.
+String? visitMembershipWarning(MembershipStatus? status) => switch (status) {
+  MembershipStatus.active => null,
+  MembershipStatus.upcoming => 'Membership not started yet',
+  MembershipStatus.frozen => 'Membership frozen',
+  MembershipStatus.expired => 'Membership expired',
+  MembershipStatus.cancelled => 'Membership cancelled',
+  null => 'No membership',
+};
+
 /// The quick ranges, as the console offers them.
 enum _QuickRange {
   today('Today'),
@@ -152,7 +163,7 @@ class _WhoCameScreenState extends ConsumerState<WhoCameScreen> {
                     _Counts(state: state),
                     for (final AttendanceDetail visit
                         in state.rows) ...<Widget>[
-                      _VisitTile(
+                      VisitTile(
                         visit: visit,
                         showBranch: showBranch,
                         showDate: _window.isSpan,
@@ -266,19 +277,25 @@ class _CountTile extends StatelessWidget {
 }
 
 /// One check-in: when, who, how, who let them in -- and the two things worth
-/// noticing on a handover, an override and money owed at the door.
-class _VisitTile extends ConsumerWidget {
-  const _VisitTile({
+/// noticing on a handover, an override and money owed at the door. The
+/// check-in screen's list of today uses it too.
+class VisitTile extends ConsumerWidget {
+  const VisitTile({
     required this.visit,
     required this.showBranch,
     required this.showDate,
     required this.showOut,
+    this.showMembershipState = false,
+    super.key,
   });
 
   final AttendanceDetail visit;
   final bool showBranch;
   final bool showDate;
   final bool showOut;
+
+  /// Also say when the membership was not active at the door.
+  final bool showMembershipState;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -294,6 +311,9 @@ class _VisitTile extends ConsumerWidget {
     final DateTime? at = visit.checkedInAt;
     final DateTime? out = visit.checkedOutAt;
     final int due = visit.duePaisaAtCheckin ?? 0;
+    final String? warning = showMembershipState
+        ? visitMembershipWarning(visit.membershipStatusAtCheckin)
+        : null;
 
     return InkWell(
       onTap: !canOpenMember
@@ -352,6 +372,17 @@ class _VisitTile extends ConsumerWidget {
                     ].join(' · '),
                     style: muted,
                   ),
+                  if (warning != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: Brand.spaceXs),
+                      child: Text(
+                        warning,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.error,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                   if (visit.wasOverridden)
                     Padding(
                       padding: const EdgeInsets.only(top: Brand.spaceXs),

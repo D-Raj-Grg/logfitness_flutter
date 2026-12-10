@@ -1080,6 +1080,8 @@ Work is on branch `feat/v2`.
 - [ ] **7.1 (rest)** Full gates, IPA and signed AAB builds; upload only with the owner's OK.
       This build must be on every staff device before the fees cutover in
       `logfitness_saas/TASKS.md`.
+- [x] **Owner (2026-12-10):** the Check-in screen lists today's check-ins (door taps
+      included) while the search box is empty (`today_check_ins.dart`).
 
 ## 2.0 testing phase (not started)
 
