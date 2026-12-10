@@ -286,6 +286,29 @@ void main() {
       expect(repository.lastInsert, isNull);
     });
 
+    testWidgets('refuses a short mobile with a field error', (
+      WidgetTester tester,
+    ) async {
+      final repository = _FakeVisitorsRepository();
+      await _pump(tester, const VisitorFormScreen(), repository);
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Full name'),
+        'Anjali Shrestha',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Phone'),
+        '98000',
+      );
+      await _submitForm(tester);
+
+      expect(
+        find.text('Check the number: a mobile has 10 digits.'),
+        findsOneWidget,
+      );
+      expect(repository.lastInsert, isNull);
+    });
+
     testWidgets('sends the gym\'s today, not the device\'s', (
       WidgetTester tester,
     ) async {

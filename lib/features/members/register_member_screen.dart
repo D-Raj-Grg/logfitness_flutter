@@ -18,6 +18,7 @@ import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/domain/format/plan_pricing.dart';
+import 'package:logfitness_flutter/domain/validation/phone_number.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/payment_status_choice.dart';
 import 'package:logfitness_flutter/features/common/picker_field.dart';
@@ -288,7 +289,7 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
                     ),
                     validator: (String? v) => (v?.trim().isEmpty ?? true)
                         ? 'Enter a phone number.'
-                        : null,
+                        : phoneNumberError(v),
                   ),
                   if (options.length > 1)
                     DropdownButtonFormField<String>(

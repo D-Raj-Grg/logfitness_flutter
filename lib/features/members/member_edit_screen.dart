@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/members/member.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/validation/phone_number.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/members/member_admin_controller.dart';
 import 'package:logfitness_flutter/features/members/member_labels.dart';
@@ -130,7 +131,7 @@ class _MemberEditScreenState extends ConsumerState<MemberEditScreen> {
                     ),
                     validator: (String? v) => (v?.trim().isEmpty ?? true)
                         ? 'Enter a phone number.'
-                        : null,
+                        : phoneNumberError(v),
                   ),
                   if (options.length > 1)
                     DropdownButtonFormField<String>(

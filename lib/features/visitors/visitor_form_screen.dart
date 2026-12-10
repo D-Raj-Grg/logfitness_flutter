@@ -14,6 +14,7 @@ import 'package:logfitness_flutter/data/plans/plans_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
+import 'package:logfitness_flutter/domain/validation/phone_number.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_actions_controller.dart';
@@ -117,16 +118,7 @@ class _VisitorFormScreenState extends ConsumerState<VisitorFormScreen> {
               keyboardType: TextInputType.phone,
               textInputAction: TextInputAction.done,
               decoration: const InputDecoration(labelText: 'Phone'),
-              validator: (String? value) {
-                final trimmed = value?.trim() ?? '';
-                if (trimmed.isEmpty) {
-                  return 'A phone number is required.';
-                }
-                if (trimmed.length > 30) {
-                  return 'That phone number is too long.';
-                }
-                return null;
-              },
+              validator: phoneNumberError,
             ),
             const SizedBox(height: Brand.spaceMd),
             Wrap(
