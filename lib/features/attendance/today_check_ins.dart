@@ -17,6 +17,10 @@ import 'package:logfitness_flutter/features/attendance/in_gym_now_section.dart';
 import 'package:logfitness_flutter/features/attendance/who_came_screen.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
+import 'package:logfitness_flutter/features/common/list_filter_menu.dart';
+import 'package:logfitness_flutter/features/common/list_kit.dart';
+import 'package:logfitness_flutter/features/common/motion.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 
 const Key todaySummaryKey = Key('today-check-ins-summary');
 
@@ -54,18 +58,25 @@ class TodayCheckIns extends ConsumerWidget {
       );
     }
 
+    // Skeleton, then the day: the arrival fades in.
+    final bool arrived =
+        today != null && ref.watch(attendanceLogProvider(today)).value != null;
+
     return RefreshIndicator(
       onRefresh: onRefresh,
-      child: ListView(
-        // A short list still pulls to refresh.
-        physics: const AlwaysScrollableScrollPhysics(),
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        // Clear of the Scan button.
-        padding: const EdgeInsets.only(bottom: Brand.spaceXl * 3),
-        children: <Widget>[
-          if (trackCheckOut) const InGymNowSection(),
-          if (today != null) ..._log(context, ref, today),
-        ],
+      child: FadeIn(
+        trigger: arrived,
+        child: ListView(
+          // A short list still pulls to refresh.
+          physics: const AlwaysScrollableScrollPhysics(),
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          // Clear of the Scan button.
+          padding: const EdgeInsets.only(bottom: kListFabClearance),
+          children: <Widget>[
+            if (trackCheckOut) const InGymNowSection(),
+            if (today != null) ..._log(context, ref, today),
+          ],
+        ),
       ),
     );
   }
@@ -86,12 +97,15 @@ class TodayCheckIns extends ConsumerWidget {
     if (state == null) {
       return <Widget>[
         if (log.hasError)
-          FailureView(
-            failure: mapError(log.error!, log.stackTrace!),
-            onRetry: retry,
+          Padding(
+            padding: const EdgeInsets.all(Brand.spaceMd),
+            child: FailureView(
+              failure: mapError(log.error!, log.stackTrace!),
+              onRetry: retry,
+            ),
           )
         else
-          const LoadingView(),
+          const SkeletonRows(count: 6, leading: 36),
       ];
     }
 
@@ -116,21 +130,7 @@ class TodayCheckIns extends ConsumerWidget {
           icon: Icons.how_to_reg_outlined,
         )
       else ...<Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            Brand.spaceMd,
-            Brand.spaceSm,
-            Brand.spaceMd,
-            Brand.spaceXs,
-          ),
-          child: Text(
-            summary,
-            key: todaySummaryKey,
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
+        ListCountLine(summary, textKey: todaySummaryKey),
         for (final AttendanceDetail visit in state.rows) ...<Widget>[
           VisitTile(
             key: ValueKey<String>(visit.id),
@@ -140,7 +140,12 @@ class TodayCheckIns extends ConsumerWidget {
             showOut: trackCheckOut,
             showMembershipState: true,
           ),
-          const Divider(height: 1),
+          const Divider(
+            height: 1,
+            // From where the names start: past the 52 px time column.
+            indent: Brand.spaceMd + 52 + Brand.spaceSm,
+            endIndent: Brand.spaceMd,
+          ),
         ],
         if (state.hasMore)
           AttendanceLoadMore(

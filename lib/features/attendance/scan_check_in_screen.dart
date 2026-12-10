@@ -16,7 +16,10 @@
 // Verification is staff-only in the database
 // (`20260905150400_only_staff_verify_qr_tokens.sql`), so a member cannot scan
 // their own screen and let themselves in.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -232,6 +235,7 @@ class _ScanCheckInScreenState extends ConsumerState<ScanCheckInScreen> {
 
     switch (outcome) {
       case CheckInRecorded(:final result):
+        unawaited(HapticFeedback.mediumImpact());
         setState(() {
           _lastResult = result;
           _lastMessage = null;

@@ -16,6 +16,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
@@ -30,9 +31,12 @@ import 'package:logfitness_flutter/features/attendance/check_in_controller.dart'
 import 'package:logfitness_flutter/features/attendance/in_gym_controller.dart';
 import 'package:logfitness_flutter/features/attendance/scan_check_in_screen.dart';
 import 'package:logfitness_flutter/features/attendance/today_check_ins.dart';
-import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/members/widgets/member_avatar.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
+import 'package:logfitness_flutter/features/common/list_filter_menu.dart';
+import 'package:logfitness_flutter/features/common/list_kit.dart';
+import 'package:logfitness_flutter/features/common/motion.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
@@ -66,6 +70,10 @@ class CheckInScreen extends ConsumerStatefulWidget {
 class CheckInScreenState extends ConsumerState<CheckInScreen> {
   final TextEditingController _search = TextEditingController();
   CheckInResult? _lastResult;
+
+  /// The last answer to the search box, kept on screen while the next one is
+  /// on its way.
+  List<MemberOverview>? _answered;
 
   Timer? _timer;
   bool _foreground = true;
@@ -154,6 +162,15 @@ class CheckInScreenState extends ConsumerState<CheckInScreen> {
     final bool trackCheckOut = ref.watch(trackCheckOutProvider).value ?? false;
 
     final bool searching = _search.text.trim().isNotEmpty;
+    if (!searching) {
+      _answered = null;
+    } else if (!results.isLoading && !results.hasError) {
+      _answered = results.value;
+    }
+    final List<MemberOverview>? stale =
+        results.isLoading && (_answered?.isNotEmpty ?? false)
+        ? _answered
+        : null;
 
     // "Who came"'s own gate (`checkin.view`). Watched while searching too, so
     // clearing the box returns to a list that is already there.
@@ -182,92 +199,84 @@ class CheckInScreenState extends ConsumerState<CheckInScreen> {
       ),
       body: Column(
         children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              Brand.spaceMd,
-              Brand.spaceMd,
-              Brand.spaceMd,
-              Brand.spaceSm,
-            ),
-            child: TextField(
-              controller: _search,
-              // Deliberately not autofocused. The shell keeps every
-              // destination mounted in an IndexedStack, so an autofocus here
-              // fires on mount rather than on arrival: it raised the keypad
-              // over whichever screen the shell had actually opened on, and
-              // nothing put it away again. The desk taps the field.
-              keyboardType: TextInputType.phone,
-              // TextField only unfocuses on an outside tap on desktop by
-              // default, so on a phone the keypad stayed up over the results
-              // it was covering. Taps outside the field now dismiss it.
-              onTapOutside: (_) => FocusScope.of(context).unfocus(),
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search),
-                // Phone is the identity anchor (PLANNING.md §5) and what the
-                // desk is told at the door.
-                labelText: 'Phone, name or member code',
-                suffixIcon: _search.text.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(Icons.close),
-                        tooltip: 'Clear search',
-                        onPressed: () {
-                          _search.clear();
-                          ref.read(checkInSearchProvider.notifier).clear();
-                          setState(() => _lastResult = null);
-                        },
-                      ),
-              ),
-              onChanged: (String value) {
-                setState(() {});
-                ref.read(checkInSearchProvider.notifier).search(value);
-              },
-            ),
+          ListSearchRow(
+            controller: _search,
+            // Phone is the identity anchor (PLANNING.md §5) and what the desk
+            // is told at the door.
+            hintText: 'Phone, name or member code',
+            // Deliberately not autofocused. The shell keeps every destination
+            // mounted in an IndexedStack, so an autofocus here fires on mount
+            // rather than on arrival: it raised the keypad over whichever
+            // screen the shell had actually opened on, and nothing put it away
+            // again. The desk taps the field.
+            keyboardType: TextInputType.phone,
+            // TextField only unfocuses on an outside tap on desktop by
+            // default, so on a phone the keypad stayed up over the results it
+            // was covering. Taps outside the field now dismiss it.
+            onTapOutside: (_) => FocusScope.of(context).unfocus(),
+            onChanged: (String value) {
+              setState(() {});
+              ref.read(checkInSearchProvider.notifier).search(value);
+            },
+            onClear: () {
+              ref.read(checkInSearchProvider.notifier).clear();
+              setState(() => _lastResult = null);
+            },
           ),
-          if (_lastResult != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                Brand.spaceMd,
-                Brand.spaceXs,
-                Brand.spaceMd,
-                Brand.spaceSm,
-              ),
-              child: CheckInOutcomeCard(
-                result: _lastResult,
-                onDismiss: () => setState(() => _lastResult = null),
-              ),
-            ),
+          Reveal(
+            child: _lastResult == null
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      Brand.spaceMd,
+                      Brand.spaceXs,
+                      Brand.spaceMd,
+                      Brand.spaceSm,
+                    ),
+                    child: CheckInOutcomeCard(
+                      result: _lastResult,
+                      onDismiss: () => setState(() => _lastResult = null),
+                    ),
+                  ),
+          ),
           Expanded(
             child: searching
-                ? AsyncValueView<List<MemberOverview>>(
-                    value: results,
-                    isEmpty: (List<MemberOverview> rows) => rows.isEmpty,
-                    emptyMessage: 'Nobody matches that.',
-                    data: (List<MemberOverview> rows) => ListView.separated(
-                      // Scrolling the results is the other way the desk says
-                      // it is done typing.
-                      keyboardDismissBehavior:
-                          ScrollViewKeyboardDismissBehavior.onDrag,
-                      padding: const EdgeInsets.fromLTRB(
-                        Brand.spaceMd,
-                        0,
-                        Brand.spaceMd,
-                        // Clear of the Scan button.
-                        88,
+                ? RefetchLine(
+                    active: stale != null,
+                    child: AsyncListView<List<MemberOverview>>(
+                      value: stale == null
+                          ? results
+                          : AsyncData<List<MemberOverview>>(stale),
+                      isEmpty: (List<MemberOverview> rows) => rows.isEmpty,
+                      emptyMessage: 'Nobody matches that.',
+                      emptyIcon: Icons.search_off,
+                      skeleton: const SkeletonRows(count: 4, leading: 44),
+                      data: (List<MemberOverview> rows) => ListView.separated(
+                        // Scrolling the results is the other way the desk says
+                        // it is done typing.
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: const EdgeInsets.fromLTRB(
+                          Brand.spaceMd,
+                          Brand.spaceSm,
+                          Brand.spaceMd,
+                          // Clear of the Scan button.
+                          kListFabClearance,
+                        ),
+                        itemCount: rows.length,
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: Brand.spaceSm),
+                        itemBuilder: (BuildContext context, int index) {
+                          final MemberOverview member = rows[index];
+                          return _MemberCard(
+                            member: member,
+                            // Not on a card that may be about to be replaced.
+                            busy: busy || stale != null,
+                            large: rows.length == 1,
+                            onCheckIn: () => _checkIn(member),
+                          );
+                        },
                       ),
-                      itemCount: rows.length,
-                      separatorBuilder: (_, _) =>
-                          const SizedBox(height: Brand.spaceSm),
-                      itemBuilder: (BuildContext context, int index) {
-                        final MemberOverview member = rows[index];
-                        return _MemberCard(
-                          member: member,
-                          busy: busy,
-                          large: rows.length == 1,
-                          onCheckIn: () => _checkIn(member),
-                        );
-                      },
                     ),
                   )
                 : TodayCheckIns(
@@ -315,6 +324,8 @@ class CheckInScreenState extends ConsumerState<CheckInScreen> {
 
     switch (outcome) {
       case CheckInRecorded(:final result):
+        // Felt without looking: the desk's eyes are on the person.
+        unawaited(HapticFeedback.mediumImpact());
         // Clear the box so the next person in the queue can be typed straight
         // away; the banner above stays until the next result replaces it.
         _search.clear();

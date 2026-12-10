@@ -4,7 +4,10 @@
 // A menu hides what it holds, so the other two halves are not optional: the
 // button wears a dot and [ActiveFilterChip] names the choice whenever the list
 // is showing something other than its default.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 
@@ -32,7 +35,10 @@ class FilterMenuButton extends StatelessWidget {
       tooltip: 'Filter and sort',
       icon: active ? const Badge(smallSize: 8, child: icon) : icon,
       style: IconButton.styleFrom(minimumSize: const Size.square(48)),
-      onSelected: (VoidCallback choose) => choose(),
+      onSelected: (VoidCallback choose) {
+        unawaited(HapticFeedback.selectionClick());
+        choose();
+      },
       itemBuilder: itemBuilder,
     );
   }

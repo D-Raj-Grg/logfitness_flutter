@@ -21,8 +21,8 @@ import 'package:logfitness_flutter/domain/format/attendance.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/features/attendance/in_gym_controller.dart';
-import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/members/widgets/member_avatar.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
@@ -85,7 +85,8 @@ class InGymNowSection extends ConsumerWidget {
             // re-reads; a spinner in their place would hide the very rows the
             // desk is about to tap.
             skipLoadingOnReload: true,
-            loading: () => const LoadingView(),
+            loading: () =>
+                const SkeletonRows(count: 2, leading: 36, horizontalPadding: 0),
             error: (Object error, StackTrace stackTrace) => FailureView(
               failure: mapError(error, stackTrace),
               onRetry: () => ref.invalidate(inGymNowProvider),
