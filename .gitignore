@@ -62,3 +62,6 @@ key.properties
 .claude/worktrees/
 !key.properties.example
 !android/key.properties.example
+
+# SDD scratch
+.superpowers/
