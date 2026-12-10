@@ -13,16 +13,28 @@ import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/domain/format/phone_numbers.dart';
 import 'package:logfitness_flutter/domain/validation/phone_send.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
+import 'package:logfitness_flutter/features/phone/member_chat.dart';
 import 'package:logfitness_flutter/features/phone/phone_actions_controller.dart';
 import 'package:logfitness_flutter/features/phone/widgets/sms_counter.dart';
+import 'package:logfitness_flutter/features/staff/staff_identity.dart';
 
 const Key replyFieldKey = ValueKey<String>('phone-reply-field');
 const Key replySendKey = ValueKey<String>('phone-reply-send');
 
 class ReplyComposer extends ConsumerStatefulWidget {
-  const ReplyComposer({required this.msisdn, super.key});
+  const ReplyComposer({
+    required this.msisdn,
+    this.autofocus = false,
+    this.offerQuickTexts = false,
+    super.key,
+  });
 
   final String msisdn;
+  final bool autofocus;
+
+  /// Whether to offer the quick texts while the box is empty. A tap only fills
+  /// the box; Send is still the person's.
+  final bool offerQuickTexts;
 
   @override
   ConsumerState<ReplyComposer> createState() => _ReplyComposerState();
@@ -30,6 +42,7 @@ class ReplyComposer extends ConsumerStatefulWidget {
 
 class _ReplyComposerState extends ConsumerState<ReplyComposer> {
   final TextEditingController _body = TextEditingController();
+  final FocusNode _focus = FocusNode();
 
   /// The sentence for what was wrong with the last attempt, until the next edit.
   String? _error;
@@ -45,6 +58,7 @@ class _ReplyComposerState extends ConsumerState<ReplyComposer> {
     _body
       ..removeListener(_onChanged)
       ..dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -52,6 +66,14 @@ class _ReplyComposerState extends ConsumerState<ReplyComposer> {
     if (!mounted) return;
     // The counter is derived from the text; an error is about the last text.
     setState(() => _error = null);
+  }
+
+  void _fill(String text) {
+    _body.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    _focus.requestFocus();
   }
 
   Future<void> _send() async {
@@ -110,6 +132,24 @@ class _ReplyComposerState extends ConsumerState<ReplyComposer> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
+              if (widget.offerQuickTexts && text.isEmpty && !sending)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Brand.spaceXs),
+                  child: Wrap(
+                    spacing: Brand.spaceSm,
+                    children: <Widget>[
+                      for (final ({String label, String text}) quick
+                          in quickTexts(
+                            ref.watch(staffDisplayProvider).value?.orgName,
+                          ))
+                        ActionChip(
+                          label: Text(quick.label),
+                          tooltip: quick.text,
+                          onPressed: () => _fill(quick.text),
+                        ),
+                    ],
+                  ),
+                ),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: <Widget>[
@@ -117,6 +157,8 @@ class _ReplyComposerState extends ConsumerState<ReplyComposer> {
                     child: TextField(
                       key: replyFieldKey,
                       controller: _body,
+                      focusNode: _focus,
+                      autofocus: widget.autofocus,
                       enabled: !sending,
                       minLines: 1,
                       maxLines: 5,

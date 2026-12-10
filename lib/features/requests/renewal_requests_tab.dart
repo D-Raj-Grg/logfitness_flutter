@@ -13,6 +13,7 @@ import 'package:logfitness_flutter/domain/format/request_labels.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/payments/renew_membership_screen.dart';
+import 'package:logfitness_flutter/features/phone/member_chat.dart';
 import 'package:logfitness_flutter/features/requests/renewal_request_actions.dart';
 import 'package:logfitness_flutter/features/requests/requests_controller.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
@@ -43,8 +44,7 @@ class RenewalRequestsTab extends ConsumerWidget {
         padding: const EdgeInsets.all(Brand.spaceMd),
         children: <Widget>[
           Text(
-            'Members who tapped “Request renewal” on the card balance page. '
-            'Renewing them at the desk closes the request by itself.',
+            'Asked to renew from the balance page.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -115,22 +115,40 @@ class RenewalRequestCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            InkWell(
-              onTap: () => _open(
-                context,
-                ref,
-                MemberDetailScreen(memberId: request.memberId),
-              ),
-              child: Text(name, style: theme.textTheme.titleMedium),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      InkWell(
+                        onTap: () => _open(
+                          context,
+                          ref,
+                          MemberDetailScreen(memberId: request.memberId),
+                        ),
+                        child: Text(name, style: theme.textTheme.titleMedium),
+                      ),
+                      if (member != null)
+                        Text(
+                          <String>[
+                            member.memberCode,
+                            if (member.cardNo != null)
+                              cardLabel(member.cardNo!),
+                          ].join('  '),
+                          style: muted?.copyWith(fontFamily: 'monospace'),
+                        ),
+                    ],
+                  ),
+                ),
+                MemberMessageButton(
+                  memberId: request.memberId,
+                  fullName: name,
+                  phone: member?.phone,
+                ),
+              ],
             ),
-            if (member != null)
-              Text(
-                <String>[
-                  member.memberCode,
-                  if (member.cardNo != null) cardLabel(member.cardNo!),
-                ].join('  '),
-                style: muted?.copyWith(fontFamily: 'monospace'),
-              ),
             const SizedBox(height: Brand.spaceSm),
             if (member != null)
               Text(

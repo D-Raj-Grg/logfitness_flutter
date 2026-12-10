@@ -36,12 +36,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/notifications/notification_previews.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/format/phone_numbers.dart';
 import 'package:logfitness_flutter/domain/format/sms_segments.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/picker_field.dart';
 import 'package:logfitness_flutter/features/notifications/notification_labels.dart';
 import 'package:logfitness_flutter/features/notifications/send_message_controller.dart';
+import 'package:logfitness_flutter/features/phone/member_chat.dart';
+import 'package:logfitness_flutter/features/phone/thread_screen.dart';
 
 /// The three reasons a member cannot be messaged, in the order the console
 /// checks them. Copied verbatim; see the file header.
@@ -62,14 +65,18 @@ Future<bool?> showMemberMessageSheet(
   BuildContext context, {
   required String memberId,
   required String fullName,
+  NotificationEvent initialEvent = NotificationEvent.duesReminder,
 }) {
   return showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (BuildContext sheetContext) =>
-        MemberMessageSheet(memberId: memberId, fullName: fullName),
+    builder: (BuildContext sheetContext) => MemberMessageSheet(
+      memberId: memberId,
+      fullName: fullName,
+      initialEvent: initialEvent,
+    ),
   );
 }
 
@@ -78,20 +85,23 @@ class MemberMessageSheet extends ConsumerStatefulWidget {
   const MemberMessageSheet({
     required this.memberId,
     required this.fullName,
+    this.initialEvent = NotificationEvent.duesReminder,
     super.key,
   });
 
   final String memberId;
   final String fullName;
 
+  /// Dues first by default, because chasing money is why the desk is usually
+  /// here. Same default as the console.
+  final NotificationEvent initialEvent;
+
   @override
   ConsumerState<MemberMessageSheet> createState() => _MemberMessageSheetState();
 }
 
 class _MemberMessageSheetState extends ConsumerState<MemberMessageSheet> {
-  /// Dues first, because chasing money is why this screen exists and why the
-  /// desk is holding the phone. Same default as the console.
-  NotificationEvent _event = NotificationEvent.duesReminder;
+  late NotificationEvent _event = widget.initialEvent;
 
   final TextEditingController _body = TextEditingController();
 
@@ -271,6 +281,8 @@ class _Editor extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
+        _ChatOrNotice(preview: preview),
+
         // Recipient, length and cost on one line. Segments rather than
         // characters is the number that turns into money, and "(Nepali)" is
         // the explanation for why 80 characters just became two messages.
@@ -328,6 +340,42 @@ class _Editor extends StatelessWidget {
           label: Text(sending ? 'Sending…' : 'Send SMS'),
         ),
       ],
+    );
+  }
+}
+
+/// The way into a two-way chat when there is one, and otherwise the plain fact
+/// that this send is one-way. Nothing while that is still being asked.
+class _ChatOrNotice extends ConsumerWidget {
+  const _ChatOrNotice({required this.preview});
+
+  final MemberMessagePreview preview;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bool? chat = ref.watch(memberChatProvider).value;
+    if (chat == null) return const SizedBox.shrink();
+    final String? number = normaliseMsisdn(preview.toAddress);
+    // An opted-out member is not offered a way round the refusal below.
+    if (chat && number != null && !preview.optOut) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          key: const ValueKey<String>('member-message-chat'),
+          onPressed: () {
+            final NavigatorState navigator = Navigator.of(context)..pop();
+            navigator.push<void>(phoneThreadRoute(number, fromMember: true));
+          },
+          icon: const Icon(Icons.forum_outlined),
+          label: const Text('Chat'),
+        ),
+      );
+    }
+    return Text(
+      'Replies will not appear here.',
+      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
     );
   }
 }

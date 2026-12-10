@@ -7,9 +7,10 @@
 //   - Opening it is reading it. The unread dot clears off the list and the menu
 //     badge drops, without anyone pressing anything. That lives in
 //     `phone_thread_controller.dart`, so it holds however the thread was opened.
-//   - It keeps itself current. Every 45 s while Phone is on screen and the app
-//     is in the foreground (`PhonePoller`), and at once after a reply -- which
-//     is what turns the clock beside a message into a tick.
+//   - It keeps itself current. Every 45 s while it is the screen on top and the
+//     app is in the foreground (`PhonePoller`), whichever destination it was
+//     pushed from, and at once after a reply -- which is what turns the clock
+//     beside a message into a tick.
 //   - It says what is automatic. Reminders and receipts share the thread with
 //     what a person typed here, and are labelled as what they were.
 //
@@ -32,17 +33,34 @@ import 'package:logfitness_flutter/features/phone/widgets/reply_composer.dart';
 import 'package:logfitness_flutter/features/visitors/widgets/visitor_dial.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
-/// Opens the thread for [msisdn] over whatever is on screen.
-Future<void> openPhoneThread(BuildContext context, String msisdn) {
-  return Navigator.of(context).push<void>(
-    MaterialPageRoute<void>(
-      builder: (BuildContext _) => PhoneThreadScreen(msisdn: msisdn),
-    ),
-  );
+/// Opens the thread for [msisdn] over whatever is on screen. [fromMember] is
+/// a "Message" from outside Phone: the reply box takes focus and offers the
+/// quick texts.
+Future<void> openPhoneThread(
+  BuildContext context,
+  String msisdn, {
+  bool fromMember = false,
+}) {
+  return Navigator.of(
+    context,
+  ).push<void>(phoneThreadRoute(msisdn, fromMember: fromMember));
 }
 
+/// For a caller that must push after its own context is gone.
+Route<void> phoneThreadRoute(String msisdn, {bool fromMember = false}) =>
+    MaterialPageRoute<void>(
+      builder: (BuildContext _) =>
+          PhoneThreadScreen(msisdn: msisdn, fromMember: fromMember),
+    );
+
 class PhoneThreadScreen extends ConsumerWidget {
-  const PhoneThreadScreen({required this.msisdn, super.key});
+  const PhoneThreadScreen({
+    required this.msisdn,
+    this.fromMember = false,
+    super.key,
+  });
+
+  final bool fromMember;
 
   /// The thread key: a Nepali mobile as 98XXXXXXXX, or a sender name.
   final String msisdn;
@@ -117,6 +135,7 @@ class PhoneThreadScreen extends ConsumerWidget {
         ],
       ),
       body: PhonePoller(
+        onPhoneDestination: false,
         onPoll: () async {
           await ref
               .read(phoneThreadControllerProvider(msisdn).notifier)
@@ -132,7 +151,12 @@ class PhoneThreadScreen extends ConsumerWidget {
                 data: (PhoneThread value) => _Messages(thread: value),
               ),
             ),
-            if (canReply) ReplyComposer(msisdn: msisdn),
+            if (canReply)
+              ReplyComposer(
+                msisdn: msisdn,
+                autofocus: fromMember,
+                offerQuickTexts: fromMember,
+              ),
           ],
         ),
       ),

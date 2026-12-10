@@ -1230,6 +1230,14 @@ From the task reviews and reports; not all re-checked against the final tree.
 - [ ] Try on a phone against the live project (register, rotate and SIM toggle
       change what the real door accepts: agree a test reader first).
 
+## Member chat from Requests and member rows (owner, 2026-12-11)
+
+- [x] "Message" on renewal and PIN reset cards, and "Chat" in the member SMS
+      sheet, open the Phone thread (owner/manager, SIM route); one-way otherwise.
+- [ ] Try on a phone against the live SIM (sends a real SMS).
+- [ ] `phone_send` does not check `members.notifications_opt_out`; decide in
+      `logfitness_saas` whether it should.
+
 ## Open questions
 
 - [ ] Nepali-language UI at launch, or English-only? (the member shell it bit hardest on is gone; members use the LOG Fitness app)

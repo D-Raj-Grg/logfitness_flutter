@@ -13,6 +13,7 @@ import 'package:logfitness_flutter/domain/format/request_labels.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/members/member_pin_sheet.dart';
+import 'package:logfitness_flutter/features/phone/member_chat.dart';
 import 'package:logfitness_flutter/features/requests/renewal_request_actions.dart';
 import 'package:logfitness_flutter/features/requests/requests_controller.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
@@ -44,9 +45,9 @@ class PinResetRequestsTab extends ConsumerWidget {
         padding: const EdgeInsets.all(Brand.spaceMd),
         children: <Widget>[
           Text(
-            'Members who tapped “Forgot your PIN?” in the app. Sending or '
-            'handing over a new PIN closes the request by itself.'
-            '${autoSms ? ' Auto-send is on, so the ones listed here were not texted: no mobile, no SMS route, already texted today, a daily or hourly limit was reached, the text failed, or they asked before auto-send was on.' : ''}',
+            autoSms
+                ? 'Forgot their app PIN. Auto-send did not text these.'
+                : 'Forgot their app PIN.',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -113,24 +114,44 @@ class PinResetRequestCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            InkWell(
-              onTap: () async {
-                await Navigator.of(context).push<void>(
-                  MaterialPageRoute<void>(
-                    builder: (_) =>
-                        MemberDetailScreen(memberId: request.memberId),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      InkWell(
+                        onTap: () async {
+                          await Navigator.of(context).push<void>(
+                            MaterialPageRoute<void>(
+                              builder: (_) => MemberDetailScreen(
+                                memberId: request.memberId,
+                              ),
+                            ),
+                          );
+                          if (context.mounted) refreshMemberRequests(ref);
+                        },
+                        child: Text(name, style: theme.textTheme.titleMedium),
+                      ),
+                      Text(
+                        <String>[
+                          if (member != null) member.memberCode,
+                          member?.cardNo != null
+                              ? cardLabel(member!.cardNo!)
+                              : '--',
+                        ].join('  '),
+                        style: muted?.copyWith(fontFamily: 'monospace'),
+                      ),
+                    ],
                   ),
-                );
-                if (context.mounted) refreshMemberRequests(ref);
-              },
-              child: Text(name, style: theme.textTheme.titleMedium),
-            ),
-            Text(
-              <String>[
-                if (member != null) member.memberCode,
-                member?.cardNo != null ? cardLabel(member!.cardNo!) : '--',
-              ].join('  '),
-              style: muted?.copyWith(fontFamily: 'monospace'),
+                ),
+                MemberMessageButton(
+                  memberId: request.memberId,
+                  fullName: name,
+                  phone: phone,
+                ),
+              ],
             ),
             const SizedBox(height: Brand.spaceSm),
             if (phone != null)

@@ -31,7 +31,17 @@ import 'package:logfitness_flutter/features/staff/active_staff_destination.dart'
 const Duration kPhonePollInterval = Duration(seconds: 45);
 
 class PhonePoller extends ConsumerStatefulWidget {
-  const PhonePoller({required this.onPoll, required this.child, super.key});
+  const PhonePoller({
+    required this.onPoll,
+    required this.child,
+    this.onPhoneDestination = true,
+    super.key,
+  });
+
+  /// True for a screen inside the Phone destination, which the shell keeps
+  /// mounted while hidden. False for a pushed screen (a thread, reached from
+  /// Requests or a member too): being on top is then what "visible" means.
+  final bool onPhoneDestination;
 
   /// Re-reads whatever is on screen. Its failures are the caller's to decide
   /// about; a poll that fails leaves what is shown and the next tick tries
@@ -55,6 +65,7 @@ class _PhonePollerState extends ConsumerState<PhonePoller> {
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
   bool get _active =>
+      !widget.onPhoneDestination ||
       ref.read(activeStaffDestinationProvider) == kPhoneDestinationId;
 
   /// Not covered by another route. A screen pushed over this one is not
@@ -78,7 +89,9 @@ class _PhonePollerState extends ConsumerState<PhonePoller> {
       String next,
     ) {
       final bool becameActive =
-          next == kPhoneDestinationId && previous != kPhoneDestinationId;
+          widget.onPhoneDestination &&
+          next == kPhoneDestinationId &&
+          previous != kPhoneDestinationId;
       if (becameActive) _pollNow();
       _syncTimer();
     });
