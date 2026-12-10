@@ -104,17 +104,13 @@ void main() {
         isEmpty,
       );
       expect(
-        capabilitiesWithPermissions(
-          StaffRole.frontDesk,
-          <PermissionKey>{PermissionKey.paymentsRefund},
-        ).intersection(money),
+        capabilitiesWithPermissions(StaffRole.frontDesk, <PermissionKey>{
+          PermissionKey.paymentsRefund,
+        }).intersection(money),
         <StaffCapability>{StaffCapability.refundPayment},
       );
       expect(
-        capabilitiesWithPermissions(
-          StaffRole.manager,
-          null,
-        ).containsAll(money),
+        capabilitiesWithPermissions(StaffRole.manager, null).containsAll(money),
         isTrue,
       );
     });
