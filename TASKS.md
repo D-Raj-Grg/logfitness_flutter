@@ -745,6 +745,22 @@ Work is on branch `feat/v2`.
       (Task 2.1). Left out of 2.1 because the brief named only the form and the
       fees-catalogue branch was editing the same screen.
 
+- [x] **2.4 Visit requests from the member app.** `Visitor` gains `source`
+      (`'desk'`/`'app'`, a string so an unknown value still renders) and
+      `arrivedAt`. `VisitorsRepository` gains `markVisitorArrived`
+      (`mark_visitor_arrived`; the `42501` branch refusal keeps the database's
+      own sentence), `countNewAppBookings` and `listAppBookingHints`, and the
+      list filter gains `source` with the console's sort (waiting first, soonest
+      day first). The log shows an "App" mark, "Wants to visit {date}" /
+      "Wanted to visit {date}", "Matches member M00xxx" / "Visited before", an
+      Arrived button (owner/manager/front desk) and a "From app" chip carrying
+      the new-booking count; the detail screen has Arrived too. An app booking
+      that has not arrived offers **no** welcome SMS and no message sheet
+      (`visitor_message_target` refuses it since `20261207100300`). The log
+      re-reads itself every 45 s while open. `newAppBookingsCountProvider` is
+      the hook for the Visitors badge in the side menu (not wired: that is the
+      drawer task).
+
 ## Open questions
 
 - [ ] Nepali-language UI at launch, or English-only? (the member shell it bit hardest on is gone; members use the LOG Fitness app)
