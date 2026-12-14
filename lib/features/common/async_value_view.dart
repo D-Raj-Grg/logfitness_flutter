@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
+import 'package:logfitness_flutter/features/common/list_kit.dart';
 
 const Key asyncLoadingKey = Key('async-loading');
 const Key asyncEmptyKey = Key('async-empty');
@@ -86,8 +87,14 @@ class AsyncValueView<T> extends StatelessWidget {
     this.isEmpty,
     this.emptyMessage = 'Nothing here yet.',
     this.emptyAction,
+    this.skeleton,
     super.key,
   });
+
+  /// The shape of what is coming. Given one, a first load shows it instead of
+  /// the spinner, and a re-read keeps the rows on screen under a
+  /// [RefetchLine] instead of blanking them.
+  final Widget? skeleton;
 
   final AsyncValue<T> value;
   final Widget Function(T value) data;
@@ -105,20 +112,46 @@ class AsyncValueView<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A failed read Riverpod is retrying on its own is "loading" with an
+    // error: say the failure now, not after the last attempt.
+    if (value.retrying && value.hasError) {
+      return FailureView(
+        failure: mapError(value.error!, value.stackTrace),
+        onRetry: onRetry,
+      );
+    }
+    Widget loadedView(T loaded) {
+      if (isEmpty != null && isEmpty!(loaded)) {
+        return EmptyView(message: emptyMessage, action: emptyAction);
+      }
+      return data(loaded);
+    }
+
+    // Wrapped whether or not it is re-reading, so a form or a scroll position
+    // under it survives the re-read.
+    if (skeleton != null && value.hasValue && !value.hasError) {
+      return RefetchLine(
+        active: value.isLoading,
+        fit: StackFit.passthrough,
+        child: loadedView(value.requireValue),
+      );
+    }
+
     return value.when(
       skipLoadingOnRefresh: false,
-      loading: () => const LoadingView(),
+      loading: () => skeleton == null
+          ? const LoadingView()
+          // Clipped rather than overflowing a short space.
+          : SingleChildScrollView(
+              physics: const NeverScrollableScrollPhysics(),
+              child: skeleton,
+            ),
       // Every error goes through the mapper, whatever was thrown, so an
       // unmapped `PostgrestException` still arrives carrying the database's
       // own words instead of a Dart `toString()`.
       error: (Object error, StackTrace stackTrace) =>
           FailureView(failure: mapError(error, stackTrace), onRetry: onRetry),
-      data: (T loaded) {
-        if (isEmpty != null && isEmpty!(loaded)) {
-          return EmptyView(message: emptyMessage, action: emptyAction);
-        }
-        return data(loaded);
-      },
+      data: loadedView,
     );
   }
 }

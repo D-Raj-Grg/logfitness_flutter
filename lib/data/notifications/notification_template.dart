@@ -15,6 +15,7 @@ abstract class NotificationTemplate with _$NotificationTemplate {
   const factory NotificationTemplate({
     required String id,
     required String orgId,
+    @JsonKey(unknownEnumValue: NotificationEvent.unknown)
     required NotificationEvent event,
     required NotificationChannel channel,
 

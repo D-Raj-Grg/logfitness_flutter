@@ -9,11 +9,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/visitors/visitor.dart';
+import 'package:logfitness_flutter/data/visitors/visitors_repository.dart';
 import 'package:logfitness_flutter/data/plans/membership_plan.dart';
 import 'package:logfitness_flutter/data/plans/plans_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
+import 'package:logfitness_flutter/domain/validation/phone_number.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_actions_controller.dart';
@@ -42,6 +44,9 @@ class _VisitorFormScreenState extends ConsumerState<VisitorFormScreen> {
   DateTime? _visitedOn;
   String? _branchId;
   String? _interestedPlanId;
+
+  /// Shown under the phone field until the number is changed or saved again.
+  String? _phoneTaken;
 
   @override
   void initState() {
@@ -116,16 +121,16 @@ class _VisitorFormScreenState extends ConsumerState<VisitorFormScreen> {
               controller: _phone,
               keyboardType: TextInputType.phone,
               textInputAction: TextInputAction.done,
-              decoration: const InputDecoration(labelText: 'Phone'),
-              validator: (String? value) {
-                final trimmed = value?.trim() ?? '';
-                if (trimmed.isEmpty) {
-                  return 'A phone number is required.';
+              decoration: InputDecoration(
+                labelText: 'Phone',
+                errorText: _phoneTaken,
+                errorMaxLines: 3,
+              ),
+              validator: phoneNumberError,
+              onChanged: (_) {
+                if (_phoneTaken != null) {
+                  setState(() => _phoneTaken = null);
                 }
-                if (trimmed.length > 30) {
-                  return 'That phone number is too long.';
-                }
-                return null;
               },
             ),
             const SizedBox(height: Brand.spaceMd),
@@ -225,6 +230,7 @@ class _VisitorFormScreenState extends ConsumerState<VisitorFormScreen> {
   }
 
   Future<void> _submit() async {
+    setState(() => _phoneTaken = null);
     if (!(_form.currentState?.validate() ?? false)) {
       return;
     }
@@ -257,7 +263,11 @@ class _VisitorFormScreenState extends ConsumerState<VisitorFormScreen> {
         ? await actions.update(
             widget.existing!.id,
             fullName: _name.text.trim(),
-            phone: _phone.text.trim(),
+            // Sent only when changed, so the duplicate check never blocks an
+            // edit that leaves the number alone.
+            phone: _phone.text.trim() == widget.existing!.phone
+                ? visitorFieldUnchanged
+                : _phone.text.trim(),
             kind: _kind,
             visitedOn: _visitedOn,
             note: _note.text.trim().isEmpty ? null : _note.text.trim(),
@@ -285,6 +295,8 @@ class _VisitorFormScreenState extends ConsumerState<VisitorFormScreen> {
     switch (result) {
       case VisitorActionSucceeded(:final String? visitorId):
         Navigator.of(context).pop(visitorId);
+      case VisitorPhoneTaken(:final failure):
+        setState(() => _phoneTaken = failure.message);
       case VisitorActionFailed(:final failure):
         // The form keeps everything typed. A refusal or a dropped connection
         // is not a reason to make someone re-enter a walk-in they are

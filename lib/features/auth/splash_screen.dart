@@ -53,10 +53,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              'Gym Tross',
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
+            Text('Gym Tross', style: Theme.of(context).textTheme.headlineSmall),
             if (principal.hasError) ...[
               // Resolving who this account is failed outright -- a claim the
               // client does not recognise, or the network. Without this the
@@ -64,18 +61,23 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
               // "loading" and the router has nowhere better to send it.
               const SizedBox(height: Brand.spaceMd),
               Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: Brand.spaceLg,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: Brand.spaceLg),
                 child: Text(
                   'We could not work out which account this is. '
-                  'Sign in again, and tell the front desk if it keeps '
+                  'Sign in again, and tell the gym owner if it keeps '
                   'happening.',
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
               ),
               const SizedBox(height: Brand.spaceLg),
+              // A lost connection is retried only briefly on its own
+              // (`retry_policy.dart`); this asks again without signing out.
+              OutlinedButton(
+                onPressed: () => ref.invalidate(principalProvider),
+                child: const Text('Try again'),
+              ),
+              const SizedBox(height: Brand.spaceSm),
               FilledButton(
                 onPressed: () =>
                     ref.read(authControllerProvider.notifier).signOut(),

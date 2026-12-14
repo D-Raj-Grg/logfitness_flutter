@@ -9,7 +9,8 @@ import 'package:logfitness_flutter/app/brand.dart';
 /// differs. Do not hardcode colours in feature code; extend the themes here
 /// instead.
 ThemeData _baseTheme(ColorScheme colorScheme) {
-  final textTheme = ThemeData(brightness: colorScheme.brightness).textTheme.copyWith(
+  final textTheme = ThemeData(brightness: colorScheme.brightness).textTheme
+      .copyWith(
         titleLarge: const TextStyle(fontWeight: FontWeight.w700),
         titleMedium: const TextStyle(fontWeight: FontWeight.w600),
         labelLarge: const TextStyle(fontWeight: FontWeight.w600),
@@ -69,11 +70,11 @@ ThemeData _baseTheme(ColorScheme colorScheme) {
       ),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(Brand.radiusMedium),
-        borderSide: BorderSide.none,
+        borderSide: BorderSide(color: colorScheme.outlineVariant),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(Brand.radiusMedium),
-        borderSide: BorderSide.none,
+        borderSide: BorderSide(color: colorScheme.outlineVariant),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(Brand.radiusMedium),
@@ -95,16 +96,10 @@ ThemeData _baseTheme(ColorScheme colorScheme) {
 
 /// Light theme for Lord of Gyms.
 ThemeData get appLightTheme => _baseTheme(
-      ColorScheme.fromSeed(
-        seedColor: Brand.seed,
-        brightness: Brightness.light,
-      ),
-    );
+  ColorScheme.fromSeed(seedColor: Brand.seed, brightness: Brightness.light),
+);
 
 /// Dark theme for Lord of Gyms.
 ThemeData get appDarkTheme => _baseTheme(
-      ColorScheme.fromSeed(
-        seedColor: Brand.seed,
-        brightness: Brightness.dark,
-      ),
-    );
+  ColorScheme.fromSeed(seedColor: Brand.seed, brightness: Brightness.dark),
+);

@@ -56,7 +56,7 @@ final class VisitorFilterProvider
   }
 }
 
-String _$visitorFilterHash() => r'537830948aa2d3bc311857b271895b6fa8d2efbd';
+String _$visitorFilterHash() => r'5b00891c8a4c5084eb68691b7993b241438f7ba4';
 
 /// The filter the log is currently showing.
 ///
@@ -106,7 +106,7 @@ final class VisitorListProvider
   VisitorList create() => VisitorList();
 }
 
-String _$visitorListHash() => r'78e693d2838d5b6a7d6765a1b1b30d2488f9fec1';
+String _$visitorListHash() => r'56e15d9f38f5be51fc35b60386040589a01af675';
 
 abstract class _$VisitorList extends $AsyncNotifier<VisitorListState> {
   FutureOr<VisitorListState> build();
@@ -126,3 +126,134 @@ abstract class _$VisitorList extends $AsyncNotifier<VisitorListState> {
     element.handleCreate(ref, build);
   }
 }
+
+/// How often the log looks for new app bookings while it is open.
+///
+/// Polling, not realtime: this app uses realtime nowhere, and a booking made in
+/// the members' app should reach a desk that already has the log open. The
+/// console's fallback interval. A provider rather than a constant so a test can
+/// shrink it.
+
+@ProviderFor(visitorPollInterval)
+final visitorPollIntervalProvider = VisitorPollIntervalProvider._();
+
+/// How often the log looks for new app bookings while it is open.
+///
+/// Polling, not realtime: this app uses realtime nowhere, and a booking made in
+/// the members' app should reach a desk that already has the log open. The
+/// console's fallback interval. A provider rather than a constant so a test can
+/// shrink it.
+
+final class VisitorPollIntervalProvider
+    extends $FunctionalProvider<Duration, Duration, Duration>
+    with $Provider<Duration> {
+  /// How often the log looks for new app bookings while it is open.
+  ///
+  /// Polling, not realtime: this app uses realtime nowhere, and a booking made in
+  /// the members' app should reach a desk that already has the log open. The
+  /// console's fallback interval. A provider rather than a constant so a test can
+  /// shrink it.
+  VisitorPollIntervalProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'visitorPollIntervalProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$visitorPollIntervalHash();
+
+  @$internal
+  @override
+  $ProviderElement<Duration> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  Duration create(Ref ref) {
+    return visitorPollInterval(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(Duration value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<Duration>(value),
+    );
+  }
+}
+
+String _$visitorPollIntervalHash() =>
+    r'951007449b90f0c6696cbe8f1c8ba24a0b797a18';
+
+/// How many app bookings nobody has acted on yet -- `source = 'app'` and
+/// `status = 'new'` -- for the Visitors badge. Mirrors `countNewAppBookings` in
+/// the console.
+///
+/// Scoped by the shell's branch selection, so the number agrees with the list
+/// it points at. Auto-disposed and re-read when the scope changes; anything
+/// that writes a visitor invalidates it (`VisitorActions`), because arriving,
+/// following up and marking not-joining all take a booking out of `new`.
+///
+/// Shown on the "From app" entry of the log's filter menu. The side menu's per-
+/// destination badge hook reads this same provider when it lands.
+
+@ProviderFor(newAppBookingsCount)
+final newAppBookingsCountProvider = NewAppBookingsCountProvider._();
+
+/// How many app bookings nobody has acted on yet -- `source = 'app'` and
+/// `status = 'new'` -- for the Visitors badge. Mirrors `countNewAppBookings` in
+/// the console.
+///
+/// Scoped by the shell's branch selection, so the number agrees with the list
+/// it points at. Auto-disposed and re-read when the scope changes; anything
+/// that writes a visitor invalidates it (`VisitorActions`), because arriving,
+/// following up and marking not-joining all take a booking out of `new`.
+///
+/// Shown on the "From app" entry of the log's filter menu. The side menu's per-
+/// destination badge hook reads this same provider when it lands.
+
+final class NewAppBookingsCountProvider
+    extends $FunctionalProvider<AsyncValue<int>, int, FutureOr<int>>
+    with $FutureModifier<int>, $FutureProvider<int> {
+  /// How many app bookings nobody has acted on yet -- `source = 'app'` and
+  /// `status = 'new'` -- for the Visitors badge. Mirrors `countNewAppBookings` in
+  /// the console.
+  ///
+  /// Scoped by the shell's branch selection, so the number agrees with the list
+  /// it points at. Auto-disposed and re-read when the scope changes; anything
+  /// that writes a visitor invalidates it (`VisitorActions`), because arriving,
+  /// following up and marking not-joining all take a booking out of `new`.
+  ///
+  /// Shown on the "From app" entry of the log's filter menu. The side menu's per-
+  /// destination badge hook reads this same provider when it lands.
+  NewAppBookingsCountProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'newAppBookingsCountProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$newAppBookingsCountHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<int> $createElement($ProviderPointer pointer) =>
+      $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<int> create(Ref ref) {
+    return newAppBookingsCount(ref);
+  }
+}
+
+String _$newAppBookingsCountHash() =>
+    r'85a9b165aad6c4a2acb865e4bde58fba4a12b13f';

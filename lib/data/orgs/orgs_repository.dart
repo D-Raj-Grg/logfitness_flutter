@@ -21,6 +21,7 @@ import 'package:logfitness_flutter/data/orgs/org_profile.dart';
 import 'package:logfitness_flutter/data/repository_guard.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/validation/org_letterhead.dart';
+import 'package:logfitness_flutter/domain/validation/org_preferences.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 
 part 'orgs_repository.g.dart';
@@ -48,21 +49,38 @@ class OrgsRepository {
 
   static const String _table = 'orgs';
 
-  /// The gym's standard joining fee in paisa, or zero when it has none set.
+  /// May the desk freeze memberships? On unless the owner turned it off -- no
+  /// stored value means on. Mirrors the console's `getFreezeEnabled`.
   ///
-  /// Zero is also what a failed read would mean, which is why this one does
-  /// not swallow: `guardFailures` maps the error and the caller decides. The
-  /// screens treat a missing fee as "no waiver to show" rather than blocking
-  /// the sale.
-  Future<int> standardSignupFeePaisa(String orgId) {
+  /// `freeze_membership` refuses on its own when it is off; this only decides
+  /// whether a Freeze action is offered, and what the plan line says about it.
+  /// A row RLS hides reads as on, the same as an unset key: the server's
+  /// refusal is the rule, and a hidden button must not be the thing that
+  /// stands in for it.
+  Future<bool> getFreezeEnabled(String orgId) {
     return guardFailures(() async {
       final Map<String, dynamic>? row = await _client
           .from(_table)
-          .select('standard_signup_fee_paisa')
+          .select('settings')
           .eq('id', orgId)
           .maybeSingle();
-      final Object? value = row?['standard_signup_fee_paisa'];
-      return value is int ? value : 0;
+      return freezeEnabledFromSettings(row?['settings']);
+    });
+  }
+
+  /// Does the gym text a new PIN by itself when a member taps "Forgot your
+  /// PIN?" -- `settings.pin_reset_auto_sms === true`, off when absent.
+  /// Mirrors the console's `getPinResetAutoSms`; only the PIN request list's
+  /// wording reads it.
+  Future<bool> getPinResetAutoSms(String orgId) {
+    return guardFailures(() async {
+      final Map<String, dynamic>? row = await _client
+          .from(_table)
+          .select('settings')
+          .eq('id', orgId)
+          .maybeSingle();
+      final Object? settings = row?['settings'];
+      return settings is Map && settings['pin_reset_auto_sms'] == true;
     });
   }
 
@@ -75,6 +93,23 @@ class OrgsRepository {
           .eq('id', orgId)
           .maybeSingle();
       return row == null ? null : OrgProfile.fromRow(row);
+    });
+  }
+
+  /// Does this gym record check-out? Off unless the owner turned it on -- no
+  /// stored value means off. Mirrors the console's `getTrackCheckOut`.
+  ///
+  /// Decides only what the desk is shown (the Check out button, the "In the
+  /// gym now" list, the Out and Duration columns): visits are recorded either
+  /// way. A row RLS hides reads as off, the same as an unset key.
+  Future<bool> getTrackCheckOut(String orgId) {
+    return guardFailures(() async {
+      final Map<String, dynamic>? row = await _client
+          .from(_table)
+          .select('settings')
+          .eq('id', orgId)
+          .maybeSingle();
+      return trackCheckOutFromSettings(row?['settings']);
     });
   }
 
@@ -177,15 +212,17 @@ OrgsRepository orgsRepository(Ref ref) {
   return OrgsRepository(ref.watch(supabaseClientProvider));
 }
 
-/// The gym's list joining fee, loaded once and shared by every sale screen.
+/// Whether this gym records check-out, loaded once and shared by every
+/// attendance surface.
 ///
-/// Resolves to zero for a session with no org claim — there is nothing to
-/// read and nothing to show.
+/// Resolves to off for a session with no org claim -- there is nothing to read,
+/// and off is what an unset key means. The Preferences save invalidates it, so
+/// a switch the owner just flipped is not read from a stale answer.
 @riverpod
-Future<int> orgStandardSignupFee(Ref ref) async {
+Future<bool> trackCheckOut(Ref ref) async {
   final String? orgId = ref.watch(claimsProvider)?.orgId;
   if (orgId == null) {
-    return 0;
+    return false;
   }
-  return ref.watch(orgsRepositoryProvider).standardSignupFeePaisa(orgId);
+  return ref.watch(orgsRepositoryProvider).getTrackCheckOut(orgId);
 }

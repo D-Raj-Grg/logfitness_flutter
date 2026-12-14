@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$NotificationRule {
 
- String get id; String get orgId; NotificationEvent get event; NotificationChannel get channel; bool get enabled;/// Renewal: days before `end_date`. Dues: how old the debt must be.
+ String get id; String get orgId;@JsonKey(unknownEnumValue: NotificationEvent.unknown) NotificationEvent get event; NotificationChannel get channel; bool get enabled;/// Renewal: days before `end_date`. Dues: how old the debt must be.
 /// Birthday: 0. Visitor follow-up: days since the visit.
  int get offsetDays;/// Paisa, integer. Dues only: below this, nobody is chased.
  int get minAmountPaisa;/// Dues only: how long before the same member is chased again.
@@ -58,7 +58,7 @@ abstract mixin class $NotificationRuleCopyWith<$Res>  {
   factory $NotificationRuleCopyWith(NotificationRule value, $Res Function(NotificationRule) _then) = _$NotificationRuleCopyWithImpl;
 @useResult
 $Res call({
- String id, String orgId, NotificationEvent event, NotificationChannel channel, bool enabled, int offsetDays, int minAmountPaisa, int repeatAfterDays, String sendAtLocal, DateTime createdAt, DateTime updatedAt
+ String id, String orgId,@JsonKey(unknownEnumValue: NotificationEvent.unknown) NotificationEvent event, NotificationChannel channel, bool enabled, int offsetDays, int minAmountPaisa, int repeatAfterDays, String sendAtLocal, DateTime createdAt, DateTime updatedAt
 });
 
 
@@ -173,7 +173,7 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String orgId,  NotificationEvent event,  NotificationChannel channel,  bool enabled,  int offsetDays,  int minAmountPaisa,  int repeatAfterDays,  String sendAtLocal,  DateTime createdAt,  DateTime updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String orgId, @JsonKey(unknownEnumValue: NotificationEvent.unknown)  NotificationEvent event,  NotificationChannel channel,  bool enabled,  int offsetDays,  int minAmountPaisa,  int repeatAfterDays,  String sendAtLocal,  DateTime createdAt,  DateTime updatedAt)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _NotificationRule() when $default != null:
 return $default(_that.id,_that.orgId,_that.event,_that.channel,_that.enabled,_that.offsetDays,_that.minAmountPaisa,_that.repeatAfterDays,_that.sendAtLocal,_that.createdAt,_that.updatedAt);case _:
@@ -194,7 +194,7 @@ return $default(_that.id,_that.orgId,_that.event,_that.channel,_that.enabled,_th
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String orgId,  NotificationEvent event,  NotificationChannel channel,  bool enabled,  int offsetDays,  int minAmountPaisa,  int repeatAfterDays,  String sendAtLocal,  DateTime createdAt,  DateTime updatedAt)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String orgId, @JsonKey(unknownEnumValue: NotificationEvent.unknown)  NotificationEvent event,  NotificationChannel channel,  bool enabled,  int offsetDays,  int minAmountPaisa,  int repeatAfterDays,  String sendAtLocal,  DateTime createdAt,  DateTime updatedAt)  $default,) {final _that = this;
 switch (_that) {
 case _NotificationRule():
 return $default(_that.id,_that.orgId,_that.event,_that.channel,_that.enabled,_that.offsetDays,_that.minAmountPaisa,_that.repeatAfterDays,_that.sendAtLocal,_that.createdAt,_that.updatedAt);case _:
@@ -214,7 +214,7 @@ return $default(_that.id,_that.orgId,_that.event,_that.channel,_that.enabled,_th
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String orgId,  NotificationEvent event,  NotificationChannel channel,  bool enabled,  int offsetDays,  int minAmountPaisa,  int repeatAfterDays,  String sendAtLocal,  DateTime createdAt,  DateTime updatedAt)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String orgId, @JsonKey(unknownEnumValue: NotificationEvent.unknown)  NotificationEvent event,  NotificationChannel channel,  bool enabled,  int offsetDays,  int minAmountPaisa,  int repeatAfterDays,  String sendAtLocal,  DateTime createdAt,  DateTime updatedAt)?  $default,) {final _that = this;
 switch (_that) {
 case _NotificationRule() when $default != null:
 return $default(_that.id,_that.orgId,_that.event,_that.channel,_that.enabled,_that.offsetDays,_that.minAmountPaisa,_that.repeatAfterDays,_that.sendAtLocal,_that.createdAt,_that.updatedAt);case _:
@@ -229,12 +229,12 @@ return $default(_that.id,_that.orgId,_that.event,_that.channel,_that.enabled,_th
 
 @JsonSerializable(fieldRename: FieldRename.snake)
 class _NotificationRule extends NotificationRule {
-  const _NotificationRule({required this.id, required this.orgId, required this.event, required this.channel, required this.enabled, required this.offsetDays, required this.minAmountPaisa, required this.repeatAfterDays, required this.sendAtLocal, required this.createdAt, required this.updatedAt}): super._();
+  const _NotificationRule({required this.id, required this.orgId, @JsonKey(unknownEnumValue: NotificationEvent.unknown) required this.event, required this.channel, required this.enabled, required this.offsetDays, required this.minAmountPaisa, required this.repeatAfterDays, required this.sendAtLocal, required this.createdAt, required this.updatedAt}): super._();
   factory _NotificationRule.fromJson(Map<String, dynamic> json) => _$NotificationRuleFromJson(json);
 
 @override final  String id;
 @override final  String orgId;
-@override final  NotificationEvent event;
+@override@JsonKey(unknownEnumValue: NotificationEvent.unknown) final  NotificationEvent event;
 @override final  NotificationChannel channel;
 @override final  bool enabled;
 /// Renewal: days before `end_date`. Dues: how old the debt must be.
@@ -287,7 +287,7 @@ abstract mixin class _$NotificationRuleCopyWith<$Res> implements $NotificationRu
   factory _$NotificationRuleCopyWith(_NotificationRule value, $Res Function(_NotificationRule) _then) = __$NotificationRuleCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String orgId, NotificationEvent event, NotificationChannel channel, bool enabled, int offsetDays, int minAmountPaisa, int repeatAfterDays, String sendAtLocal, DateTime createdAt, DateTime updatedAt
+ String id, String orgId,@JsonKey(unknownEnumValue: NotificationEvent.unknown) NotificationEvent event, NotificationChannel channel, bool enabled, int offsetDays, int minAmountPaisa, int repeatAfterDays, String sendAtLocal, DateTime createdAt, DateTime updatedAt
 });
 
 

@@ -41,7 +41,7 @@ final class VisitorActionsProvider
   }
 }
 
-String _$visitorActionsHash() => r'4cb8db295537a4fcaae1d5e66afb25c24f9d3926';
+String _$visitorActionsHash() => r'c26451d09573f2789edb94704ac10e0eafea9e90';
 
 abstract class _$VisitorActions extends $Notifier<bool> {
   bool build();

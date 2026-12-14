@@ -12,7 +12,11 @@ _NotificationProvider _$NotificationProviderFromJson(
   id: json['id'] as String,
   orgId: json['org_id'] as String,
   channel: $enumDecode(_$NotificationChannelEnumMap, json['channel']),
-  provider: $enumDecode(_$NotificationProviderKindEnumMap, json['provider']),
+  provider: $enumDecode(
+    _$NotificationProviderKindEnumMap,
+    json['provider'],
+    unknownValue: NotificationProviderKind.unknown,
+  ),
   senderId: json['sender_id'] as String?,
   endpointUrl: json['endpoint_url'] as String?,
   config: json['config'] as Map<String, dynamic>? ?? const <String, dynamic>{},
@@ -54,4 +58,6 @@ const _$NotificationProviderKindEnumMap = {
   NotificationProviderKind.resendEmail: 'resend_email',
   NotificationProviderKind.customHttp: 'custom_http',
   NotificationProviderKind.logOnly: 'log_only',
+  NotificationProviderKind.deviceSim: 'device_sim',
+  NotificationProviderKind.unknown: 'unknown',
 };

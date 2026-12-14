@@ -19,6 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/notifications/notification_message.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/notifications/member_message_sheet.dart';
 import 'package:logfitness_flutter/features/notifications/send_message_controller.dart';
@@ -76,6 +77,7 @@ class MemberMessagesTab extends ConsumerWidget {
           ),
         Expanded(
           child: AsyncValueView<List<NotificationMessage>>(
+            skeleton: const SkeletonRows(count: 5),
             value: messages,
             onRetry: () => ref.invalidate(memberMessagesProvider(memberId)),
             isEmpty: (List<NotificationMessage> rows) => rows.isEmpty,

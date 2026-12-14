@@ -17,6 +17,7 @@ abstract class NotificationRule with _$NotificationRule {
   const factory NotificationRule({
     required String id,
     required String orgId,
+    @JsonKey(unknownEnumValue: NotificationEvent.unknown)
     required NotificationEvent event,
     required NotificationChannel channel,
     required bool enabled,
@@ -60,15 +61,20 @@ abstract class NotificationRule with _$NotificationRule {
   }
 
   /// These rules ride an `after insert` or `after update` trigger on the row
-  /// that causes them -- the walk-in, the first membership, the payment, the
-  /// invoice reaching zero -- so there is no hour to choose: they go out
-  /// within a minute. Offering a time here would promise a schedule that does
-  /// not exist.
+  /// that causes them -- the walk-in, the first membership, a later renewal,
+  /// the payment, the invoice reaching zero -- so there is no hour to choose:
+  /// they go out within a minute. Offering a time here would promise a
+  /// schedule that does not exist.
+  ///
+  /// Five events, the same five as `isImmediate` in the console's
+  /// `components/notifications/rules-form.tsx`. `membershipRenewed` was missing
+  /// from this list until 2026-12-10.
   bool get isImmediate =>
       event == NotificationEvent.visitorWelcome ||
       event == NotificationEvent.memberWelcome ||
       event == NotificationEvent.paymentReceived ||
-      event == NotificationEvent.duesCleared;
+      event == NotificationEvent.duesCleared ||
+      event == NotificationEvent.membershipRenewed;
 
   /// Two rules have a floor, for the same reason and with different stakes: a
   /// gym does not want to spend a message chasing small change, nor

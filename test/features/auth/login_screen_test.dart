@@ -7,13 +7,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/auth/auth_repository.dart';
-import 'package:logfitness_flutter/data/auth/current_member.dart';
 import 'package:logfitness_flutter/data/auth/current_staff.dart';
+import 'package:logfitness_flutter/features/auth/auth_controller.dart';
+import 'package:logfitness_flutter/features/auth/auth_error_text.dart';
 import 'package:logfitness_flutter/features/auth/login_screen.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class _FakeAuthRepository implements AuthRepository {
-
   @override
   Future<void> sendPasswordReset(String email) async {}
 
@@ -44,10 +44,7 @@ class _FakeAuthRepository implements AuthRepository {
   Future<Session?> refreshSession() async => null;
 
   @override
-  Future<String> linkMemberAccount() async => 'member-1';
-
-  @override
-  Future<CurrentMember?> currentMember() async => null;
+  Future<String> linkStaffAccount() async => 'member-1';
 
   @override
   Future<CurrentStaff?> currentStaff() async => null;
@@ -74,7 +71,7 @@ void main() {
 
       await tester.enterText(
         find.byType(TextFormField).at(0),
-        'member@example.com',
+        'staff@example.com',
       );
       await tester.enterText(find.byType(TextFormField).at(1), 'wrongpass');
       await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
@@ -86,9 +83,7 @@ void main() {
     },
   );
 
-  testWidgets('a loading sign-in disables the submit button', (
-    tester,
-  ) async {
+  testWidgets('a loading sign-in disables the submit button', (tester) async {
     final gate = Completer<void>();
     final repository = _FakeAuthRepository()..signInGate = gate;
 
@@ -96,7 +91,7 @@ void main() {
 
     await tester.enterText(
       find.byType(TextFormField).at(0),
-      'member@example.com',
+      'staff@example.com',
     );
     await tester.enterText(find.byType(TextFormField).at(1), 'correctpass');
     await tester.tap(find.widgetWithText(FilledButton, 'Sign in'));
@@ -113,5 +108,32 @@ void main() {
       find.byType(FilledButton),
     );
     expect(settledButton.onPressed, isNotNull);
+  });
+
+  testWidgets('a turned-away member sees the staff-only sentence', (
+    tester,
+  ) async {
+    final repository = _FakeAuthRepository();
+
+    final container = ProviderContainer(
+      overrides: [authRepositoryProvider.overrideWithValue(repository)],
+    );
+    addTearDown(container.dispose);
+    container.read(signInNoticeProvider.notifier).show(kStaffOnlyMessage);
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: LoginScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'Gym Tross is for gym staff. Members, use the LOG Fitness app.',
+      ),
+      findsOneWidget,
+    );
   });
 }

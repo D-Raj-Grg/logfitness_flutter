@@ -42,6 +42,25 @@ enum MemberListFilter {
   final String wire;
 }
 
+/// The order of the list, applied by the database so it holds across pages.
+/// The console's four sortable columns, each in the direction it opens in.
+///
+/// Beside [MemberListQuery] rather than in it: it narrows nothing.
+enum MemberSort {
+  name('Name'),
+
+  /// By member code, which is handed out in the order people join.
+  newest('Newest first'),
+
+  /// The plan that ended longest ago leads; members with none come last.
+  endDate('End date'),
+  dues('Highest dues');
+
+  const MemberSort(this.label);
+
+  final String label;
+}
+
 /// What a list offers. Mirrors `PAGE_SIZES` in `logfitness_saas/lib/pagination.ts`.
 const List<int> memberPageSizes = <int>[10, 25, 50, 100];
 

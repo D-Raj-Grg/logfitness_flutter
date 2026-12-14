@@ -20,6 +20,7 @@ import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/documents/document_actions_sheet.dart';
@@ -104,6 +105,7 @@ class _RecordPaymentScreenState extends ConsumerState<RecordPaymentScreen> {
               ),
       ),
       body: AsyncValueView<List<Invoice>>(
+        skeleton: const SkeletonBlocks(count: 5),
         value: invoices,
         onRetry: () => ref
           ..invalidate(memberInvoicesProvider(widget.memberId))

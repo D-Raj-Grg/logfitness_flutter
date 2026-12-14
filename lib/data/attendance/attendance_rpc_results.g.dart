@@ -117,3 +117,25 @@ const _$QrRefusalEnumMap = {
   QrRefusal.expired: 'expired',
   QrRefusal.notVisible: 'not_visible',
 };
+
+_CheckOutResult _$CheckOutResultFromJson(Map<String, dynamic> json) =>
+    _CheckOutResult(
+      ok: json['ok'] as bool,
+      reason: json['reason'] as String?,
+      attendanceId: json['attendance_id'] as String?,
+      checkedInAt: json['checked_in_at'] == null
+          ? null
+          : DateTime.parse(json['checked_in_at'] as String),
+      checkedOutAt: json['checked_out_at'] == null
+          ? null
+          : DateTime.parse(json['checked_out_at'] as String),
+    );
+
+Map<String, dynamic> _$CheckOutResultToJson(_CheckOutResult instance) =>
+    <String, dynamic>{
+      'ok': instance.ok,
+      'reason': ?instance.reason,
+      'attendance_id': ?instance.attendanceId,
+      'checked_in_at': ?instance.checkedInAt?.toIso8601String(),
+      'checked_out_at': ?instance.checkedOutAt?.toIso8601String(),
+    };

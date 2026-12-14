@@ -53,6 +53,11 @@ class _FakeRepository implements NotificationsRepository {
 }
 
 Future<void> _pump(WidgetTester tester, _FakeRepository repository) async {
+  tester.view.physicalSize = const Size(800, 12000);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  // A second pump in one test must not inherit the first one's open rows.
+  await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -72,6 +77,22 @@ Future<void> _pump(WidgetTester tester, _FakeRepository repository) async {
     ),
   );
   await tester.pumpAndSettle();
+  await _openAll(tester);
+}
+
+/// The editors are collapsed rows now; open them all.
+Future<void> _openAll(WidgetTester tester) async {
+  for (final NotificationEvent event in kEditableTemplateEvents) {
+    final Finder tile = find.byKey(
+      ValueKey<String>('template-tile-${event.wire}'),
+    );
+    await tester.ensureVisible(tile);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: tile, matching: find.byType(ListTile)).first,
+    );
+    await tester.pumpAndSettle();
+  }
 }
 
 void main() {
@@ -140,7 +161,7 @@ void main() {
       find.byKey(const ValueKey<String>('template-reset-renewal_reminder')),
       findsNothing,
     );
-    expect(find.text('Standard wording'), findsWidgets);
+    expect(find.text('Yours'), findsNothing);
 
     await _pump(tester, _FakeRepository(orgOwned: true));
 
@@ -148,7 +169,7 @@ void main() {
       find.byKey(const ValueKey<String>('template-reset-renewal_reminder')),
       findsOne,
     );
-    expect(find.text('Your wording'), findsWidgets);
+    expect(find.text('Yours'), findsWidgets);
   });
 
   testWidgets('every editable event gets an editor', (
@@ -172,6 +193,85 @@ void main() {
         reason: '${event.wire} has no editor',
       );
     }
+  });
+
+  group('the app invite wordings', () {
+    // The console lists the three in its editable events, so the owner can
+    // reword them from either place. `pin_reset` is not here: the database
+    // writes its body, there is nothing to edit.
+    const List<NotificationEvent> invites = <NotificationEvent>[
+      NotificationEvent.appInvite,
+      NotificationEvent.appInviteIos,
+      NotificationEvent.appInviteAndroid,
+    ];
+
+    // `INVITE_VARIABLES` in components/notifications/template-editor.tsx.
+    const List<String> consoleInviteVariables = <String>[
+      'first_name',
+      'member_name',
+      'gym_name',
+      'login_id',
+      'pin',
+      'app_link',
+      'ios_link',
+      'android_link',
+    ];
+
+    test('each lists the console\'s placeholders, {{pin}} among them', () {
+      for (final NotificationEvent event in invites) {
+        expect(
+          kTemplateVariables[event],
+          consoleInviteVariables,
+          reason: event.wire,
+        );
+      }
+    });
+
+    test('pin_reset and unknown have no wording to edit', () {
+      expect(kTemplateVariables[NotificationEvent.pinReset], isNull);
+      expect(kTemplateVariables[NotificationEvent.unknown], isNull);
+    });
+
+    testWidgets('each gets an editor with its placeholder chips', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, _FakeRepository());
+
+      for (final NotificationEvent event in invites) {
+        expect(
+          find.byKey(ValueKey<String>('template-body-${event.wire}')),
+          findsOne,
+          reason: '${event.wire} has no editor',
+        );
+        expect(
+          find.byKey(ValueKey<String>('template-var-${event.wire}-pin')),
+          findsOne,
+          reason: '${event.wire} does not offer {{pin}}',
+        );
+      }
+      expect(
+        find.byKey(const ValueKey<String>('template-body-pin_reset')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('template-body-unknown')),
+        findsNothing,
+      );
+    });
+
+    test(
+      'the preview fills the invite placeholders from the console\'s samples',
+      () {
+        expect(
+          previewTemplateBody(
+            'Hi {{first_name}}, get {{gym_name}}: {{ios_link}} '
+            'Sign in with {{login_id}} and PIN {{pin}}.',
+          ),
+          'Hi Ram, get Lord of Gyms: https://apps.apple.com/app/id6832487768 '
+          'Sign in with 0042 and PIN 123456.',
+        );
+      },
+    );
   });
 
   test('every editable event names the placeholders it can fill', () {

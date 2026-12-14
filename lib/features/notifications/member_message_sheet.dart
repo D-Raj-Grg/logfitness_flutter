@@ -36,17 +36,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/notifications/notification_previews.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/format/phone_numbers.dart';
 import 'package:logfitness_flutter/domain/format/sms_segments.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/picker_field.dart';
+import 'package:logfitness_flutter/features/members/member_detail_controller.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/notifications/notification_labels.dart';
 import 'package:logfitness_flutter/features/notifications/send_message_controller.dart';
+import 'package:logfitness_flutter/features/phone/member_chat.dart';
+import 'package:logfitness_flutter/features/phone/thread_screen.dart';
 
 /// The three reasons a member cannot be messaged, in the order the console
 /// checks them. Copied verbatim; see the file header.
 const String kMemberOptOutBlocker =
     'This member has asked not to receive messages.';
+const String kNothingOwedBlocker =
+    'This member owes nothing. Pick another reason.';
 const String kUnreachableBlocker =
     'The number on file is not a mobile number this can be sent to.';
 const String kNoGatewayBlocker =
@@ -62,14 +69,18 @@ Future<bool?> showMemberMessageSheet(
   BuildContext context, {
   required String memberId,
   required String fullName,
+  NotificationEvent initialEvent = NotificationEvent.duesReminder,
 }) {
   return showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (BuildContext sheetContext) =>
-        MemberMessageSheet(memberId: memberId, fullName: fullName),
+    builder: (BuildContext sheetContext) => MemberMessageSheet(
+      memberId: memberId,
+      fullName: fullName,
+      initialEvent: initialEvent,
+    ),
   );
 }
 
@@ -78,20 +89,26 @@ class MemberMessageSheet extends ConsumerStatefulWidget {
   const MemberMessageSheet({
     required this.memberId,
     required this.fullName,
+    this.initialEvent = NotificationEvent.duesReminder,
     super.key,
   });
 
   final String memberId;
   final String fullName;
 
+  /// Dues first by default, because chasing money is why the desk is usually
+  /// here. Same default as the console.
+  final NotificationEvent initialEvent;
+
   @override
   ConsumerState<MemberMessageSheet> createState() => _MemberMessageSheetState();
 }
 
 class _MemberMessageSheetState extends ConsumerState<MemberMessageSheet> {
-  /// Dues first, because chasing money is why this screen exists and why the
-  /// desk is holding the phone. Same default as the console.
-  NotificationEvent _event = NotificationEvent.duesReminder;
+  late NotificationEvent _event = widget.initialEvent;
+
+  /// A dues reminder to someone with no dues would say "Rs 0 is outstanding".
+  bool _owesNothing = false;
 
   final TextEditingController _body = TextEditingController();
 
@@ -100,6 +117,10 @@ class _MemberMessageSheetState extends ConsumerState<MemberMessageSheet> {
   /// means a rebuild for any other cause (the keyboard, a character typed)
   /// never overwrites what the desk has edited.
   NotificationEvent? _prefilledFor;
+
+  /// The last preview read, for the header. The number and the opt-out are the
+  /// member's, not the reason's, so they hold while another reason is read.
+  MemberMessagePreview? _recipient;
 
   @override
   void initState() {
@@ -122,11 +143,25 @@ class _MemberMessageSheetState extends ConsumerState<MemberMessageSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
     final AsyncValue<MemberMessagePreview?> preview = ref.watch(
       memberMessagePreviewProvider(widget.memberId, _event),
     );
     final bool sending = ref.watch(sendMessageProvider);
+    // Only a read that says so: an unknown balance does not block.
+    _owesNothing =
+        _event == NotificationEvent.duesReminder &&
+        ref
+                .watch(memberProfileProvider(widget.memberId))
+                .value
+                ?.overview
+                .hasDues ==
+            false;
+
+    if (preview.hasError) {
+      _recipient = null;
+    } else if (!preview.isLoading) {
+      _recipient = preview.value;
+    }
 
     // Re-fill when the reason changes, and only then. Deferred to after the
     // frame because writing a controller during build is how a "setState
@@ -155,14 +190,7 @@ class _MemberMessageSheetState extends ConsumerState<MemberMessageSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Text('Send an SMS', style: theme.textTheme.titleLarge),
-            const SizedBox(height: Brand.spaceXs),
-            Text(
-              'To ${widget.fullName}, now.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
+            _Header(fullName: widget.fullName, recipient: _recipient),
             const SizedBox(height: Brand.spaceMd),
 
             PickerField<NotificationEvent>(
@@ -196,6 +224,12 @@ class _MemberMessageSheetState extends ConsumerState<MemberMessageSheet> {
               onRetry: () => ref.invalidate(
                 memberMessagePreviewProvider(widget.memberId, _event),
               ),
+              // The message box and Send, before the wording arrives.
+              skeleton: const SkeletonBlocks(
+                count: 2,
+                height: 110,
+                padding: EdgeInsets.zero,
+              ),
               // Absent and hidden by RLS are the same answer from outside.
               isEmpty: (MemberMessagePreview? value) => value == null,
               emptyMessage: 'That member is not in your gym.',
@@ -217,6 +251,7 @@ class _MemberMessageSheetState extends ConsumerState<MemberMessageSheet> {
     if (preview.optOut) return kMemberOptOutBlocker;
     if (!preview.reachable) return kUnreachableBlocker;
     if (!preview.hasGateway) return kNoGatewayBlocker;
+    if (_owesNothing) return kNothingOwedBlocker;
     return null;
   }
 
@@ -327,6 +362,66 @@ class _Editor extends StatelessWidget {
           icon: const Icon(Icons.send_outlined),
           label: Text(sending ? 'Sending…' : 'Send SMS'),
         ),
+      ],
+    );
+  }
+}
+
+/// The title and who it goes to, with the way into a two-way chat at the right
+/// when there is one, and otherwise the plain fact that this send is one-way.
+/// Neither while that is still being asked.
+class _Header extends ConsumerWidget {
+  const _Header({required this.fullName, required this.recipient});
+
+  final String fullName;
+  final MemberMessagePreview? recipient;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ThemeData theme = Theme.of(context);
+    final TextStyle? muted = theme.textTheme.bodyMedium?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final bool? chat = recipient == null
+        ? null
+        : ref.watch(memberChatProvider).value;
+    final String? number = normaliseMsisdn(recipient?.toAddress);
+    // An opted-out member is not offered a way round the refusal below.
+    final bool canChat =
+        chat == true && number != null && recipient?.optOut == false;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text('Send an SMS', style: theme.textTheme.titleLarge),
+              const SizedBox(height: Brand.spaceXs),
+              Text('To $fullName, now.', style: muted),
+              if (chat != null && !canChat)
+                Text(
+                  'Replies will not appear here.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (canChat) ...<Widget>[
+          const SizedBox(width: Brand.spaceSm),
+          OutlinedButton.icon(
+            key: const ValueKey<String>('member-message-chat'),
+            onPressed: () {
+              final NavigatorState navigator = Navigator.of(context)..pop();
+              navigator.push<void>(phoneThreadRoute(number, fromMember: true));
+            },
+            icon: const Icon(Icons.forum_outlined),
+            label: const Text('Chat'),
+          ),
+        ],
       ],
     );
   }

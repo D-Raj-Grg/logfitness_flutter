@@ -12,6 +12,12 @@
 // to the org and, for anyone who is not an owner or a manager, to their own
 // branches, before a single one of these filters is applied.
 //
+// QUEUED PIN TEXTS COME FROM A SECOND READ. RLS keeps an app invite or Forgot
+// PIN row off the table read until it is final, so `pin_messages_waiting` is
+// merged into the list and the Waiting count, as the console's page does it.
+// That read is an addition to the log and never takes it down: if it fails the
+// log shows what the table holds.
+//
 // Widgets call controllers; controllers call repositories (PLANNING.md §6).
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -67,6 +73,7 @@ class NotificationFilter extends _$NotificationFilter {
   void setQuery(String? query) {
     final String? trimmed = query?.trim();
     final String? next = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    if (next == state.query) return;
     state = _copy(query: next, clearQuery: next == null);
   }
 
@@ -115,20 +122,33 @@ class NotificationFilter extends _$NotificationFilter {
 /// What the log screen renders: the rows loaded so far, and whether asking
 /// for more is worth doing.
 class NotificationLogState {
-  const NotificationLogState({
-    required this.rows,
-    required this.total,
+  NotificationLogState({
+    required List<NotificationMessage> rows,
+    required int total,
     required this.page,
     required this.hasMore,
+    this.waiting = const <NotificationMessage>[],
     this.loadingMore = false,
     this.appendFailure,
-  });
+  }) : pageRows = rows,
+       pageTotal = total,
+       rows = mergePinWaiting(waiting, rows);
 
+  /// What the screen lists: [pageRows] with [waiting] merged in by time.
   final List<NotificationMessage> rows;
 
-  /// The count the database reports for the whole filter, not the number
+  /// The rows paged off the table. Paging works from these alone.
+  final List<NotificationMessage> pageRows;
+
+  /// Queued PIN texts the filter lets through.
+  final List<NotificationMessage> waiting;
+
+  /// The count the database reports for the whole filter on the table.
+  final int pageTotal;
+
+  /// [pageTotal] plus the waiting rows listed beside them, not the number
   /// loaded. "20 of 413 messages" needs both.
-  final int total;
+  int get total => pageTotal + rows.length - pageRows.length;
 
   final int page;
   final bool hasMore;
@@ -159,8 +179,9 @@ class NotificationLogState {
     bool clearAppendFailure = false,
   }) {
     return NotificationLogState(
-      rows: rows ?? this.rows,
-      total: total ?? this.total,
+      rows: rows ?? pageRows,
+      total: total ?? pageTotal,
+      waiting: waiting,
       page: page ?? this.page,
       hasMore: hasMore ?? this.hasMore,
       loadingMore: loadingMore ?? this.loadingMore,
@@ -185,6 +206,8 @@ class NotificationLog extends _$NotificationLog {
     _generation++;
     // Watching the filter is what makes an edit re-query from page one.
     final NotificationListFilter filter = ref.watch(notificationFilterProvider);
+    // Started first so the two run together; it cannot throw.
+    final Future<List<NotificationMessage>?> waiting = _readWaiting(filter);
     final NotificationPage page = await ref
         .read(notificationsRepositoryProvider)
         .listNotifications(filter);
@@ -192,9 +215,28 @@ class NotificationLog extends _$NotificationLog {
     return NotificationLogState(
       rows: page.rows,
       total: page.total,
+      waiting: await waiting ?? const <NotificationMessage>[],
       page: page.page,
       hasMore: page.hasMore,
     );
+  }
+
+  /// The queued PIN texts [filter] shows, or null when they could not be read.
+  Future<List<NotificationMessage>?> _readWaiting(
+    NotificationListFilter filter,
+  ) async {
+    // Only a queued or sending row can be waiting.
+    final NotificationStatus? status = filter.status;
+    if (status != null &&
+        status != NotificationStatus.queued &&
+        status != NotificationStatus.sending) {
+      return const <NotificationMessage>[];
+    }
+    final List<NotificationMessage>? waiting = await _readPinWaiting(
+      ref,
+      filter.branchIds,
+    );
+    return waiting == null ? null : pinWaitingForFilter(waiting, filter);
   }
 
   /// Appends the next page. Does nothing when there is no more to fetch or a
@@ -202,7 +244,12 @@ class NotificationLog extends _$NotificationLog {
   /// queue five identical requests.
   Future<void> loadMore() async {
     final NotificationLogState? current = state.value;
-    if (current == null || !current.hasMore || current.loadingMore) {
+    // `isLoading`: the rows on screen are the last filter's while a new one is
+    // being answered.
+    if (state.isLoading ||
+        current == null ||
+        !current.hasMore ||
+        current.loadingMore) {
       return;
     }
 
@@ -233,8 +280,9 @@ class NotificationLog extends _$NotificationLog {
       if (_generation != startedAt) return;
       state = AsyncValue<NotificationLogState>.data(
         NotificationLogState(
-          rows: <NotificationMessage>[...current.rows, ...page.rows],
+          rows: <NotificationMessage>[...current.pageRows, ...page.rows],
           total: page.total,
+          waiting: current.waiting,
           page: page.page,
           hasMore: page.hasMore,
         ),
@@ -287,6 +335,8 @@ class NotificationLog extends _$NotificationLog {
       pageSize: windowSize,
     );
 
+    final Future<List<NotificationMessage>?> waiting = _readWaiting(window);
+
     try {
       final NotificationPage page = await ref
           .read(notificationsRepositoryProvider)
@@ -296,6 +346,11 @@ class NotificationLog extends _$NotificationLog {
         NotificationLogState(
           rows: page.rows,
           total: page.total,
+          // A failed re-read keeps the waiting rows already on screen.
+          waiting:
+              await waiting ??
+              current?.waiting ??
+              const <NotificationMessage>[],
           // The logical page count, not the synthetic one-big-page the request
           // used, so `loadMore` carries on from where the reader actually is.
           page: pagesLoaded,
@@ -334,7 +389,42 @@ class NotificationLog extends _$NotificationLog {
 @riverpod
 Future<NotificationStatusCounts> notificationStatusCounts(Ref ref) async {
   final BranchScope scope = ref.watch(branchScopeProvider);
-  return ref
+  final Future<List<NotificationMessage>?> waiting = _readPinWaiting(
+    ref,
+    scope.effectiveBranchIds,
+  );
+  final NotificationStatusCounts counts = await ref
       .read(notificationsRepositoryProvider)
       .notificationStatusCounts(scope.effectiveBranchIds, kSummaryStatuses);
+
+  // The Waiting tally counts the queued PIN texts too, or a bulk invite looks
+  // like nothing happened.
+  final int queued =
+      (await waiting)
+          ?.where(
+            (NotificationMessage row) =>
+                row.status == NotificationStatus.queued,
+          )
+          .length ??
+      0;
+  if (queued == 0) return counts;
+  return NotificationStatusCounts(<NotificationStatus, int>{
+    ...counts.byStatus,
+    NotificationStatus.queued: counts[NotificationStatus.queued] + queued,
+  });
+}
+
+/// `pin_messages_waiting` for these branches, or null when it could not be read.
+/// Never throws: see the header.
+Future<List<NotificationMessage>?> _readPinWaiting(
+  Ref ref,
+  List<String>? branchIds,
+) async {
+  try {
+    return await ref
+        .read(notificationsRepositoryProvider)
+        .listPinMessagesWaiting(branchIds);
+  } catch (_) {
+    return null;
+  }
 }

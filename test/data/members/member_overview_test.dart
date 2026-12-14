@@ -32,6 +32,9 @@ Map<String, dynamic> _row(Map<String, dynamic> overrides) => <String, dynamic>{
   'oldest_due_on': null,
   'has_membership_history': false,
   'archived_at': null,
+  'last_visit_on': null,
+  'card_no': null,
+  'freeze_available': 0,
   ...overrides,
 };
 
@@ -72,6 +75,49 @@ void main() {
     expect(row.isArchived, isFalse);
   });
 
+  test('maps the freeze, last visit and card columns the view appended', () {
+    final MemberOverview row = MemberOverview.fromJson(
+      _row(<String, dynamic>{
+        'membership_status': 'active',
+        'last_visit_on': '2026-12-08',
+        'card_no': 42,
+        'freeze_available': 7,
+      }),
+    );
+
+    // Days the current membership may be frozen for right now, straight from
+    // `membership_freeze_allowance`: the setting, the allowance and "frozen
+    // once" are decided in the database.
+    expect(row.freezeAvailable, 7);
+    expect(row.lastVisitOn, DateTime.utc(2026, 12, 8));
+    expect(row.lastVisitOn!.isUtc, isTrue);
+    // `card_stock.card_no` is an integer.
+    expect(row.cardNo, 42);
+  });
+
+  test('a member who never visited and has no card has neither', () {
+    final MemberOverview row = MemberOverview.fromJson(_row(<String, dynamic>{}));
+
+    expect(row.lastVisitOn, isNull);
+    expect(row.cardNo, isNull);
+    expect(row.freezeAvailable, 0);
+  });
+
+  test('a row from before the freeze columns decodes, with no freeze on offer',
+      () {
+    final Map<String, dynamic> json = _row(<String, dynamic>{})
+      ..remove('last_visit_on')
+      ..remove('card_no')
+      ..remove('freeze_available');
+
+    final MemberOverview row = MemberOverview.fromJson(json);
+
+    // Null reads as "not offered" at the call site (`?? 0`).
+    expect(row.freezeAvailable, isNull);
+    expect(row.lastVisitOn, isNull);
+    expect(row.cardNo, isNull);
+  });
+
   test('maps a member who has never been sold a plan', () {
     final MemberOverview row = MemberOverview.fromJson(_row(<String, dynamic>{}));
 
@@ -106,6 +152,27 @@ void main() {
     );
 
     expect(row.daysToExpiry, -12);
+  });
+
+  test('last_visit_on is a calendar day, and null for a member never in', () {
+    final MemberOverview came = MemberOverview.fromJson(
+      _row(<String, dynamic>{'last_visit_on': '2026-12-08'}),
+    );
+    expect(came.lastVisitOn, DateTime.utc(2026, 12, 8));
+    expect(came.lastVisitOn!.isUtc, isTrue);
+
+    // A view from before the column existed, and a member with no check-in,
+    // both leave it out or null: neither is an error.
+    expect(
+      MemberOverview.fromJson(_row(<String, dynamic>{})).lastVisitOn,
+      isNull,
+    );
+    expect(
+      MemberOverview.fromJson(
+        _row(<String, dynamic>{'last_visit_on': null}),
+      ).lastVisitOn,
+      isNull,
+    );
   });
 
   group('paisaFromJson', () {

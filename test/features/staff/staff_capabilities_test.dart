@@ -4,6 +4,7 @@
 // It checks both halves of every row -- what a role holds AND what it does
 // not -- because a capability model only ever fails in the second direction.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:logfitness_flutter/data/staff/permission_key.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
@@ -23,6 +24,8 @@ void main() {
         // allows it, so refusing it here hid the action from the only person
         // who learns that someone has left.
         StaffCapability.recordDeparture,
+        // 2026-12-10 owner decision: archive and restore, from `members.edit`.
+        StaffCapability.manageMembers,
         // Added 2026-09-12 with the notification surfaces. Transcribed from
         // `member_message_target`, which gates on {owner, manager, front_desk}
         // itself: the desk is who chases dues, and the member standing at the
@@ -35,7 +38,127 @@ void main() {
         // `announcement_branch_scope` bounds a desk to its own branches, and a
         // desk with none is refused outright.
         StaffCapability.sendAnnouncement,
+        // Added 2026-12-10 with the Cards destination. Transcribed from the
+        // three card stock RPCs, which gate on `jwt_can_serve_members()`.
+        StaffCapability.manageCards,
+        // Task 4.4. `member_pin_authorize` gates `app_invite_preview` and
+        // `invite_member_to_app` on `jwt_can_serve_members()`, which is
+        // {owner, manager, front_desk}; the console's `DESK_ROLES`.
+        StaffCapability.inviteToApp,
+        // Added 2026-12-10 (Task 4.1). `handle_renewal_request` gates on
+        // `jwt_can_serve_members()` = {owner, manager, front_desk}, and the
+        // console's /members/requests is requireRole of the same three.
+        StaffCapability.handleMemberRequests,
+        // Added 2026-12-10 (Task 4.2). `member_pin_authorize` admits
+        // `jwt_can_serve_members()`.
+        StaffCapability.managePins,
+        // 2026-12-10 owner decision: allowed to front_desk by the permission
+        // catalogue, then narrowed by the gym role's keys.
+        StaffCapability.freezeMembership,
+        StaffCapability.cancelMembership,
+        StaffCapability.refundPayment,
+        // Task 3.5 split these out of broader entries above, one per
+        // permission key. `public.permissions.allowed_roles` has front_desk
+        // on all four keys: `members.edit`, `cards.view`, `visitors.manage`
+        // and `checkin.view`.
+        StaffCapability.editMembers,
+        StaffCapability.issueMemberCards,
+        StaffCapability.workVisitorCallbacks,
+        StaffCapability.viewCheckIns,
       });
+    });
+
+    test('a desk gets departure and archive only from members.edit', () {
+      const record = <StaffCapability>{
+        StaffCapability.recordDeparture,
+        StaffCapability.manageMembers,
+      };
+
+      expect(
+        capabilitiesWithPermissions(
+          StaffRole.frontDesk,
+          null,
+        ).intersection(record),
+        isEmpty,
+      );
+      expect(
+        capabilitiesWithPermissions(StaffRole.frontDesk, <PermissionKey>{
+          PermissionKey.membersEdit,
+        }).intersection(record),
+        record,
+      );
+    });
+
+    test('a desk gets freeze, cancel and refund only from its keys', () {
+      const money = <StaffCapability>{
+        StaffCapability.freezeMembership,
+        StaffCapability.cancelMembership,
+        StaffCapability.refundPayment,
+      };
+
+      expect(
+        capabilitiesWithPermissions(
+          StaffRole.frontDesk,
+          null,
+        ).intersection(money),
+        isEmpty,
+      );
+      expect(
+        capabilitiesWithPermissions(StaffRole.frontDesk, <PermissionKey>{
+          PermissionKey.paymentsRefund,
+        }).intersection(money),
+        <StaffCapability>{StaffCapability.refundPayment},
+      );
+      expect(
+        capabilitiesWithPermissions(StaffRole.manager, null).containsAll(money),
+        isTrue,
+      );
+    });
+
+    test(
+      'numbering a run of cards is a purchasing decision, not the desk\'s',
+      () {
+        // `create_card_stock_range` raises "Only owners and managers can number
+        // cards". The desk handles cards; it does not order them.
+        expect(
+          capabilitiesFor(StaffRole.frontDesk),
+          isNot(contains(StaffCapability.numberCards)),
+        );
+        expect(
+          capabilitiesFor(StaffRole.manager),
+          contains(StaffCapability.numberCards),
+        );
+        expect(
+          capabilitiesFor(StaffRole.owner),
+          contains(StaffCapability.numberCards),
+        );
+        // A trainer holds neither half of the card surface.
+        expect(
+          capabilitiesFor(StaffRole.trainer),
+          isNot(contains(StaffCapability.manageCards)),
+        );
+      },
+    );
+
+    test('inviting many at once is the manager row, not the front desk', () {
+      // `app_invite_bulk_count` and `invite_members_to_app_bulk` raise
+      // `insufficient_privilege` for anyone but an owner or a manager.
+      expect(
+        capabilitiesFor(StaffRole.manager),
+        contains(StaffCapability.bulkInviteToApp),
+      );
+      expect(
+        capabilitiesFor(StaffRole.owner),
+        contains(StaffCapability.bulkInviteToApp),
+      );
+      expect(
+        capabilitiesFor(StaffRole.frontDesk),
+        isNot(contains(StaffCapability.bulkInviteToApp)),
+      );
+      expect(
+        capabilitiesFor(StaffRole.trainer),
+        isNot(contains(StaffCapability.inviteToApp)),
+      );
     });
 
     test('a departure is not a cancellation', () {
@@ -44,13 +167,13 @@ void main() {
       // capability is what put mark-as-left behind a manager.
       final frontDesk = capabilitiesFor(StaffRole.frontDesk);
       expect(frontDesk, contains(StaffCapability.recordDeparture));
-      expect(frontDesk, isNot(contains(StaffCapability.cancelMembership)));
-      expect(frontDesk, isNot(contains(StaffCapability.refundPayment)));
+      expect(frontDesk, contains(StaffCapability.cancelMembership));
     });
 
-    test('trainer: own classes only, and nothing off the front desk row', () {
+    test('trainer: the visitor log and the attendance log, no till', () {
       expect(capabilitiesFor(StaffRole.trainer), <StaffCapability>{
-        StaffCapability.manageOwnClasses,
+        StaffCapability.walkInSignup,
+        StaffCapability.viewCheckIns,
       });
     });
 
@@ -92,19 +215,34 @@ void main() {
           // is owner-only, so the gym profile and preferences are the
           // owner's, not the manager's.
           StaffCapability.manageOrgProfile,
+          // And again: `phone_set_opt_out` raises 42501 for anyone but the
+          // owner, so the opt-out list is read by a manager and changed by
+          // the owner.
+          StaffCapability.managePhoneOptOuts,
+          // `fees` INSERT and UPDATE require jwt_is_owner(): pricing the gym is
+          // the owner's call. Every seller reads the catalogue to quote a
+          // sale, which is why this gates the screen and not the data.
+          StaffCapability.manageFees,
+          // `roles.manage` has `allowed_roles = {owner}`.
+          StaffCapability.manageRoles,
+          // `set_device_sms_modem` is the owner's: a modem reads every SMS.
+          StaffCapability.manageSimModem,
+          // PLANNING.md §4. Stricter than the database, whose delete policy
+          // on `visitors` also admits a manager at their own branches
+          // (TASKS.md, Discovered).
+          StaffCapability.deleteVisitor,
         },
         reason:
-            'an owner is a manager with reach, plus the gateway keys and the '
-            'gym profile',
+            'an owner is a manager with reach, plus the gateway keys, the '
+            'gym profile, the fees catalogue, the SIM opt-out list, Users & '
+            'Roles and deleting visitors',
       );
     });
 
-    test('the destructive half never reaches front desk or trainer', () {
+    test('the manager row never reaches front desk or trainer', () {
       const destructive = <StaffCapability>[
-        StaffCapability.refundPayment,
-        StaffCapability.cancelMembership,
-        StaffCapability.freezeMembership,
-        StaffCapability.manageMembers,
+        StaffCapability.adjustMembership,
+        StaffCapability.reversePayment,
         StaffCapability.viewBranchReports,
         StaffCapability.accessAllBranches,
       ];
@@ -210,6 +348,79 @@ void main() {
       expect(holdersOf(StaffCapability.configureNotifications), <StaffRole>{
         StaffRole.owner,
       });
+      // The gym SIM's inbox: `phone_conversations`, `phone_thread` and
+      // `phone_send` are owner and manager (a front desk gets 42501), and
+      // `phone_set_opt_out` is the owner's alone.
+      expect(holdersOf(StaffCapability.usePhone), <StaffRole>{
+        StaffRole.owner,
+        StaffRole.manager,
+      });
+      expect(holdersOf(StaffCapability.managePhoneOptOuts), <StaffRole>{
+        StaffRole.owner,
+      });
+    });
+  });
+
+  test('manageStaff is owner and manager, as /staff requireRole', () {
+    expect(
+      StaffRole.values
+          .where(
+            (role) =>
+                capabilitiesFor(role).contains(StaffCapability.manageStaff),
+          )
+          .toSet(),
+      <StaffRole>{StaffRole.owner, StaffRole.manager},
+    );
+  });
+
+  test('manageStaffCards is owner and manager, as the card RPCs', () {
+    expect(
+      StaffRole.values
+          .where(
+            (role) => capabilitiesFor(
+              role,
+            ).contains(StaffCapability.manageStaffCards),
+          )
+          .toSet(),
+      <StaffRole>{StaffRole.owner, StaffRole.manager},
+    );
+  });
+
+  group('member requests (2026-12-10)', () {
+    Set<StaffRole> holdersOf(StaffCapability capability) => StaffRole.values
+        .where((role) => capabilitiesFor(role).contains(capability))
+        .toSet();
+
+    test('desk and up handle requests; a trainer does not', () {
+      expect(holdersOf(StaffCapability.handleMemberRequests), <StaffRole>{
+        StaffRole.owner,
+        StaffRole.manager,
+        StaffRole.frontDesk,
+      });
+    });
+
+    test('desk and up manage app PINs; a trainer never does', () {
+      expect(holdersOf(StaffCapability.managePins), <StaffRole>{
+        StaffRole.owner,
+        StaffRole.manager,
+        StaffRole.frontDesk,
+      });
+    });
+  });
+
+  group('the gym schedule (2026-12-10)', () {
+    test('owner and manager hold it, and nobody else', () {
+      // `add_org_holiday` and `remove_org_holiday` admit owner and manager,
+      // and `set_org_setting` admits a manager for the one key `weekly_off`.
+      final Set<StaffRole> holders = StaffRole.values
+          .where(
+            (role) => capabilitiesFor(
+              role,
+            ).contains(StaffCapability.manageGymSchedule),
+          )
+          .toSet();
+
+      expect(holders, <StaffRole>{StaffRole.owner, StaffRole.manager});
     });
   });
 }

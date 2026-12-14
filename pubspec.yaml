@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.5.0+14
+version: 2.0.0+16
 
 environment:
   sdk: ^3.10.7
@@ -32,9 +32,6 @@ dependencies:
   flutter:
     sdk: flutter
 
-  # The following adds the Cupertino Icons font to your application.
-  # Use with the CupertinoIcons class for iOS style icons.
-  cupertino_icons: ^1.0.8
   supabase_flutter: ^2.17.2
   flutter_riverpod: ^3.1.0
   riverpod_annotation: ^4.0.0
@@ -42,8 +39,6 @@ dependencies:
   freezed_annotation: ^3.1.0
   json_annotation: ^4.9.0
   mobile_scanner: ^7.4.0
-  firebase_messaging: ^16.6.0
-  firebase_core: ^4.14.0
   flutter_secure_storage: ^11.0.0
   intl: ^0.20.3
   image_picker: ^1.2.3
@@ -52,12 +47,12 @@ dependencies:
   # tree as a transitive dependency of supabase_flutter; declared here because
   # this app imports it directly.
   url_launcher: ^6.3.1
-  qr_flutter: ^4.1.0
   # Invoice and receipt PDFs: build, print or share (Phase 4 of the Settings port).
   pdf: ^3.11.3
   printing: ^5.14.2
   share_plus: ^13.3.1
   path_provider: ^2.1.5
+  package_info_plus: ^10.2.2
 
 dev_dependencies:
   flutter_test:

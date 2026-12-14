@@ -9,12 +9,19 @@
 // A widget that builds a PostgREST query is a review failure (PLANNING.md §6):
 // everything here goes through the controllers in this folder.
 //
-// NO "no gateway is set up yet" BANNER, deliberately. `notification_providers`
-// has an owner-only SELECT policy, so a manager's read of it comes back **empty
-// rather than refused** -- and a manager is exactly who this screen is for
-// besides the owner. A banner derived from that read would tell a manager that
-// a gym with three working gateways has none. The place to say it is the
-// owner-only settings screen, which is another sub-project's surface.
+// THE ROUTE BANNER IS OWNER-ONLY, and the gate is inside it.
+// `notification_providers` has an owner-only SELECT policy, so a manager's read
+// of it comes back **empty rather than refused** -- and a manager is exactly who
+// this screen is for besides the owner. A banner derived from that read would
+// tell a manager that a gym with three working gateways has none, so
+// `SmsRouteBanner` draws nothing without `configureNotifications`.
+//
+// THE ROW MENU NEVER OFFERS "SEND AGAIN" ON A PIN TEXT. Forgot PIN and the app
+// invites scrub their PIN once final, so `retry_notification` refuses them with
+// "A PIN text cannot be sent again." The menu says that sentence instead, and
+// offers "Send new PIN" / "Send new invite" when the host passes
+// [NotificationLogScreen.onSendNewPin]. `MessagesScreen` does, opening the
+// member's PIN sheet or the invite sheet.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -23,72 +30,83 @@ import 'package:logfitness_flutter/data/notifications/notification_message.dart'
 import 'package:logfitness_flutter/data/notifications/notification_queries.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
-import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
+import 'package:logfitness_flutter/features/common/list_kit.dart';
+import 'package:logfitness_flutter/features/common/search_view.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/notifications/notification_actions_controller.dart';
 import 'package:logfitness_flutter/features/notifications/notification_labels.dart';
 import 'package:logfitness_flutter/features/notifications/notification_live_refresh.dart';
 import 'package:logfitness_flutter/features/notifications/notification_log_controller.dart';
+import 'package:logfitness_flutter/features/notifications/sms_route_controllers.dart';
 import 'package:logfitness_flutter/features/notifications/widgets/notification_filter_sheet.dart';
 import 'package:logfitness_flutter/features/notifications/widgets/notification_tile.dart';
+import 'package:logfitness_flutter/features/notifications/widgets/sms_route_banner.dart';
+import 'package:logfitness_flutter/features/staff/destination_visibility.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
+/// Makes a new PIN and sends it, for a PIN text that did not go out: "Send new
+/// PIN" / "Send new invite".
+///
+/// A result is shown on a snackbar like the other two row actions'. Null means
+/// the host has already said what there was to say (it opened a sheet that
+/// reports for itself). The host is responsible for refreshing the log
+/// (`NotificationActions` does that for its own writes).
+typedef SendNewPinCallback =
+    Future<NotificationActionResult?> Function(NotificationMessage message);
+
 class NotificationLogScreen extends ConsumerStatefulWidget {
-  const NotificationLogScreen({super.key});
+  const NotificationLogScreen({this.onSendNewPin, super.key});
+
+  /// See [SendNewPinCallback]. Absent means the row menu has no new-PIN entry.
+  final SendNewPinCallback? onSendNewPin;
 
   @override
   ConsumerState<NotificationLogScreen> createState() =>
       _NotificationLogScreenState();
 }
 
-class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen> {
+class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen>
+    with DestinationVisibility<NotificationLogScreen> {
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
+  final SearchDebounce _debounce = SearchDebounce();
+  final SearchView<NotificationLogState> _searchView =
+      SearchView<NotificationLogState>();
 
-  /// The phone's answer to the console's `window.addEventListener('focus')`.
-  ///
-  /// `AppLifecycleListener` (Flutter 3.13+), not `WidgetsBindingObserver`:
-  /// CLAUDE.md's "Flutter 3.38 / Dart 3.10 differ from training data" rule
-  /// names that older idiom specifically.
-  ///
-  /// It stayed here when this screen became one of two tabs (2026-09-18), and
-  /// `messages_screen.dart` records the attempt to hoist it: a host that poked
-  /// both pollers would *build* the announcements one, and building it fetches
-  /// a list the reader may have no tab for. A listener that lives with the
-  /// thing it drives cannot make that mistake.
-  late final AppLifecycleListener _lifecycle;
+  void _applySearch(String value) {
+    if (mounted) {
+      ref.read(notificationFilterProvider.notifier).setQuery(value);
+    }
+  }
+
+  @override
+  String get destinationId => 'notifications';
+
+  /// Polls only while the Messages destination is on screen, and re-reads once
+  /// on the way back to it. This lives with the tab it drives, not on
+  /// `MessagesScreen`: reading a poller builds it, and building it fetches a
+  /// list the reader may have no tab for.
+  @override
+  void onVisibilityChanged(bool visible, {required bool first}) {
+    final NotificationLiveRefresh poller = ref.read(
+      notificationLiveRefreshProvider.notifier,
+    );
+    visible ? poller.onResumed() : poller.onBackgrounded();
+  }
 
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
-    _lifecycle = AppLifecycleListener(
-      onStateChange: (AppLifecycleState lifecycleState) {
-        // `mounted` because a lifecycle callback can land after this route has
-        // been popped but before the listener is disposed.
-        if (!mounted) return;
-        final NotificationLiveRefresh poller = ref.read(
-          notificationLiveRefreshProvider.notifier,
-        );
-        switch (lifecycleState) {
-          case AppLifecycleState.resumed:
-            poller.onResumed();
-          case AppLifecycleState.inactive:
-          case AppLifecycleState.paused:
-          case AppLifecycleState.hidden:
-          case AppLifecycleState.detached:
-            poller.onBackgrounded();
-        }
-      },
-    );
   }
 
   @override
   void dispose() {
-    _lifecycle.dispose();
     _scroll
       ..removeListener(_onScroll)
       ..dispose();
+    _debounce.cancel();
     _search.dispose();
     super.dispose();
   }
@@ -100,7 +118,13 @@ class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen> {
     // Fetch before the list actually ends, so a scroll does not stop dead
     // waiting for a round trip. `loadMore` is itself a no-op when there is
     // nothing more or a fetch is already running, so firing early is cheap.
-    if (remaining < 400) {
+    // Not on its own after "too many requests": a scroll would ask again with
+    // every pixel.
+    final AppFailure? failure = ref
+        .read(notificationLogProvider)
+        .value
+        ?.appendFailure;
+    if (remaining < 400 && failure?.kind != FailureKind.rateLimited) {
       ref.read(notificationLogProvider.notifier).loadMore();
     }
   }
@@ -108,8 +132,16 @@ class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen> {
   @override
   Widget build(BuildContext context) {
     final NotificationListFilter filter = ref.watch(notificationFilterProvider);
-    final AsyncValue<NotificationLogState> listing = ref.watch(
-      notificationLogProvider,
+    final AsyncValue<NotificationLogState> listing = _searchView.resolve(
+      value: ref.watch(notificationLogProvider),
+      typed: _search.text,
+      applied: filter.query ?? '',
+      scope: (
+        filter.branchIds?.join(','),
+        filter.status,
+        filter.event,
+        filter.channel,
+      ),
     );
     // Read so the poller is alive for as long as this screen is. Nothing else
     // instantiates it, and a notifier nobody watches never builds its timer.
@@ -119,6 +151,9 @@ class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen> {
     final bool canAct = ref
         .watch(staffCapabilitiesProvider)
         .contains(StaffCapability.viewNotificationLog);
+    // Names for the "Via SIM" rows. Empty until the read lands, or if it fails,
+    // and a row is then still true -- it just does not say which reader.
+    final Map<String, String> readerNames = ref.watch(smsModemNamesProvider);
 
     // The shell's branch selection is the log's branch filter, and
     // `NotificationFilter.build` watches the scope itself rather than having it
@@ -132,7 +167,10 @@ class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen> {
       NotificationListFilter? previous,
       NotificationListFilter next,
     ) {
-      if (next.query == null && _search.text.isNotEmpty) {
+      if (previous?.query != null &&
+          next.query == null &&
+          _search.text.isNotEmpty) {
+        _debounce.cancel();
         _search.clear();
       }
     });
@@ -158,11 +196,23 @@ class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen> {
     return Scaffold(
       body: Column(
         children: <Widget>[
+          const SmsRouteBanner(
+            idle:
+                'Reminders are worked out every night but nothing goes out '
+                'until it can.',
+          ),
           _SearchRow(
             controller: _search,
             filterCount: _extraFilterCount(filter),
-            onSubmitted: (String value) =>
-                ref.read(notificationFilterProvider.notifier).setQuery(value),
+            onChanged: (String value) {
+              setState(() {});
+              _debounce.run(value, _applySearch);
+            },
+            onSubmitted: (String value) {
+              setState(() {});
+              _debounce.cancel();
+              _applySearch(value);
+            },
             onOpenFilters: () => showNotificationFilterSheet(context),
           ),
           const _StatusFilterRow(),
@@ -170,10 +220,20 @@ class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen> {
           const Divider(height: 1),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () =>
-                  ref.read(notificationLogProvider.notifier).refresh(),
-              child: AsyncValueView<NotificationLogState>(
+              onRefresh: () {
+                // The route can change under a reader who has left the screen
+                // open (the SIM drops, the owner switches route), and the list
+                // is what a pull is for -- so the banner is asked again too,
+                // but not awaited: it must not hold the spinner.
+                ref
+                  ..invalidate(notificationStatusCountsProvider)
+                  ..invalidate(smsSendingStatusProvider)
+                  ..invalidate(smsModemDevicesProvider);
+                return ref.read(notificationLogProvider.notifier).refresh();
+              },
+              child: AsyncListView<NotificationLogState>(
                 value: listing,
+                skeleton: const SkeletonRows(leading: 40),
                 onRetry: () => ref.invalidate(notificationLogProvider),
                 isEmpty: (NotificationLogState state) => state.rows.isEmpty,
                 // Two different sentences, because they are two different
@@ -218,7 +278,15 @@ class _NotificationLogScreenState extends ConsumerState<NotificationLogScreen> {
                       // exists the row says "by" nobody rather than "by
                       // 3f2a-...". Reported to the orchestrator as a gap.
                       senderName: null,
-                      trailing: canAct ? _RowActions(message: message) : null,
+                      deviceName: message.deviceId == null
+                          ? null
+                          : readerNames[message.deviceId],
+                      trailing: canAct
+                          ? _RowActions(
+                              message: message,
+                              onSendNewPin: widget.onSendNewPin,
+                            )
+                          : null,
                     );
                   },
                 ),
@@ -419,12 +487,14 @@ class _SearchRow extends StatelessWidget {
   const _SearchRow({
     required this.controller,
     required this.filterCount,
+    required this.onChanged,
     required this.onSubmitted,
     required this.onOpenFilters,
   });
 
   final TextEditingController controller;
   final int filterCount;
+  final ValueChanged<String> onChanged;
   final ValueChanged<String> onSubmitted;
   final VoidCallback onOpenFilters;
 
@@ -475,6 +545,7 @@ class _SearchRow extends StatelessWidget {
                         ),
                 ),
               ),
+              onChanged: onChanged,
               onSubmitted: onSubmitted,
             ),
           ),
@@ -540,18 +611,45 @@ class _ListFooter extends StatelessWidget {
 /// row's own status actually allows -- `retry_notification` takes a failed,
 /// cancelled or not-sent message and `cancel_notification` takes one that has
 /// not been claimed yet. Hiding the rest is UX; the RPC is what refuses.
+///
+/// A PIN text is the exception to the first of those: it is refused in every
+/// state, so where "Send again" would be the menu says why instead
+/// ([kPinTextCannotBeResent]) and, once a host supplies [onSendNewPin], offers
+/// the new-PIN button the console shows in its place.
 class _RowActions extends ConsumerWidget {
-  const _RowActions({required this.message});
+  const _RowActions({required this.message, required this.onSendNewPin});
 
   final NotificationMessage message;
+  final SendNewPinCallback? onSendNewPin;
+
+  static const String _retry = 'retry';
+  static const String _cancel = 'cancel';
+  static const String _newPin = 'new-pin';
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // Not `SizedBox.shrink()`: the menu's width is reserved so the times on
     // rows with and without actions line up down the right edge.
-    if (!message.isResendable && !message.isCancellable) {
+    if (!message.isResendable &&
+        !message.isCancellable &&
+        !message.canSendNewPin) {
       return const SizedBox(width: 40);
     }
+
+    final PinMessageKind? pinKind = message.pinKind;
+    // "Send new PIN" is the console's `members.pin` (`managePins`); "Send new
+    // invite" is `members.app_invite` (`inviteToApp`). Seeing the log is
+    // neither. UX only: the RPCs refuse independently.
+    final Set<StaffCapability> capabilities = ref.watch(
+      staffCapabilitiesProvider,
+    );
+    final bool canSendNewPin = switch (pinKind) {
+      PinMessageKind.reset => capabilities.contains(StaffCapability.managePins),
+      PinMessageKind.invite => capabilities.contains(
+        StaffCapability.inviteToApp,
+      ),
+      null => false,
+    };
 
     return PopupMenuButton<String>(
       key: ValueKey<String>('notification-actions-${message.id}'),
@@ -559,12 +657,30 @@ class _RowActions extends ConsumerWidget {
       onSelected: (String action) => _run(context, ref, action),
       itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
         if (message.isResendable)
-          const PopupMenuItem<String>(
-            value: 'retry',
-            child: Text('Send again'),
+          const PopupMenuItem<String>(value: _retry, child: Text('Send again')),
+        if (message.canSendNewPin) ...<PopupMenuEntry<String>>[
+          // Always said, wired or not: it is the answer to "why is there no
+          // Send again here". Disabled so it reads as a note, not a choice --
+          // with its own colour, because the disabled style would grey it past
+          // reading.
+          PopupMenuItem<String>(
+            key: ValueKey<String>('notification-pin-note-${message.id}'),
+            enabled: false,
+            child: Text(
+              kPinTextCannotBeResent,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
           ),
+          if (onSendNewPin != null && pinKind != null && canSendNewPin)
+            PopupMenuItem<String>(
+              value: _newPin,
+              child: Text(sendNewPinLabel(pinKind)),
+            ),
+        ],
         if (message.isCancellable)
-          const PopupMenuItem<String>(value: 'cancel', child: Text('Cancel')),
+          const PopupMenuItem<String>(value: _cancel, child: Text('Cancel')),
       ],
     );
   }
@@ -573,11 +689,19 @@ class _RowActions extends ConsumerWidget {
     final NotificationActions actions = ref.read(
       notificationActionsProvider.notifier,
     );
-    final NotificationActionResult result = action == 'retry'
-        ? await actions.retry(message.id)
-        : await actions.cancel(message.id);
+    final SendNewPinCallback? sendNewPin = onSendNewPin;
+    final NotificationActionResult? result;
+    if (action == _retry) {
+      result = await actions.retry(message.id);
+    } else if (action == _newPin && sendNewPin != null) {
+      result = await sendNewPin(message);
+    } else if (action == _cancel) {
+      result = await actions.cancel(message.id);
+    } else {
+      return;
+    }
 
-    if (!context.mounted) return;
+    if (result == null || !context.mounted) return;
 
     switch (result) {
       case NotificationActionSucceeded(message: final String said):

@@ -46,6 +46,10 @@ enum FailureKind {
   /// The session is gone or was never established.
   unauthenticated,
 
+  /// The server answered 429. Nothing was done; asking again at once is the
+  /// one thing not to do, so nothing retries it by itself.
+  rateLimited,
+
   /// Anything not otherwise classified.
   unknown,
 }
@@ -78,16 +82,20 @@ const _refusedMessage =
 const _offlineMessage =
     'No connection, so nothing was saved. Check the network and try again.';
 
+const _rateLimitedMessage = 'Too many requests. Try again in a moment.';
+
 const _unauthenticatedMessage =
     'Your session has expired. Sign in again to continue.';
 
 /// Unique constraints whose violation has a better sentence than Postgres's.
 /// Keyed by the fragment of the constraint name that appears in the message.
 const Map<String, String> _duplicateMessages = <String, String>{
-  'members_org_phone': 'A member in this organisation already has that phone '
+  'members_org_phone':
+      'A member in this organisation already has that phone '
       'number. Search for them instead of registering a second record.',
   'members_org_member_code': 'That member code is already in use.',
-  'staff_org_email': 'Someone with that email address is already on the staff '
+  'staff_org_email':
+      'Someone with that email address is already on the staff '
       'list.',
   // `assign_member_card` checks both of these itself and raises its own
   // sentence; the raw index only fires when two desks race past that check.
@@ -104,6 +112,15 @@ const Map<String, String> _duplicateMessages = <String, String>{
 AppFailure mapError(Object error, [StackTrace? stackTrace]) {
   if (error is AppFailure) {
     return error;
+  }
+
+  if (_isRateLimited(error)) {
+    return AppFailure(
+      FailureKind.rateLimited,
+      _rateLimitedMessage,
+      cause: error,
+      code: '429',
+    );
   }
 
   if (error is PostgrestException) {
@@ -141,6 +158,25 @@ AppFailure mapError(Object error, [StackTrace? stackTrace]) {
   );
 }
 
+bool _isRateLimited(Object error) => switch (error) {
+  // PostgREST puts the HTTP status in `code` when the body has none of its
+  // own. A five-character code is a SQLSTATE: the database wrote that
+  // sentence, and it is shown as written.
+  PostgrestException(:final String? code, :final String message) =>
+    code == '429' ||
+        code == 'over_request_rate_limit' ||
+        (code?.length != 5 &&
+            message.toLowerCase().contains('too many requests')),
+  AuthException(:final String? statusCode, :final String? code) =>
+    statusCode == '429' ||
+        (code != null &&
+            code.startsWith('over_') &&
+            code.endsWith('_rate_limit')),
+  FunctionException(:final int status) => status == 429,
+  StorageException(:final String? statusCode) => statusCode == '429',
+  _ => false,
+};
+
 bool _isOffline(Object error) =>
     error is SocketException ||
     error is HttpException ||
@@ -158,15 +194,23 @@ AppFailure _fromPostgrest(PostgrestException error) {
   switch (code) {
     // insufficient_privilege -- RLS, a role ceiling, or a guard trigger.
     case '42501':
-      return AppFailure(FailureKind.refused, _refusedMessage,
-          cause: error, code: code);
+      return AppFailure(
+        FailureKind.refused,
+        _refusedMessage,
+        cause: error,
+        code: code,
+      );
 
     // unique_violation.
     case '23505':
       for (final entry in _duplicateMessages.entries) {
         if (message.contains(entry.key)) {
-          return AppFailure(FailureKind.duplicate, entry.value,
-              cause: error, code: code);
+          return AppFailure(
+            FailureKind.duplicate,
+            entry.value,
+            cause: error,
+            code: code,
+          );
         }
       }
       // An RPC that raises `unique_violation` by hand has already written a
@@ -177,8 +221,12 @@ AppFailure _fromPostgrest(PostgrestException error) {
       // needs translating, and it is recognisable: it always names the
       // constraint in that one fixed phrase.
       if (!message.contains('violates unique constraint')) {
-        return AppFailure(FailureKind.duplicate, message,
-            cause: error, code: code);
+        return AppFailure(
+          FailureKind.duplicate,
+          message,
+          cause: error,
+          code: code,
+        );
       }
 
       return AppFailure(
@@ -192,8 +240,7 @@ AppFailure _fromPostgrest(PostgrestException error) {
     // sentences already written for a person, so pass them through.
     case '23514':
     case '23502':
-      return AppFailure(FailureKind.invalid, message,
-          cause: error, code: code);
+      return AppFailure(FailureKind.invalid, message, cause: error, code: code);
 
     // foreign_key_violation -- almost always a stale id in a picker.
     case '23503':
@@ -206,8 +253,12 @@ AppFailure _fromPostgrest(PostgrestException error) {
 
     // no_data_found, raised explicitly by convert_visitor and friends.
     case 'P0002':
-      return AppFailure(FailureKind.notFound, message,
-          cause: error, code: code);
+      return AppFailure(
+        FailureKind.notFound,
+        message,
+        cause: error,
+        code: code,
+      );
 
     // PostgREST: `.single()` matched no rows.
     case 'PGRST116':
@@ -231,7 +282,6 @@ AppFailure _fromPostgrest(PostgrestException error) {
     default:
       // An unmapped code still surfaces the database's own words. Silence is
       // the failure mode this whole file exists to prevent.
-      return AppFailure(FailureKind.unknown, message,
-          cause: error, code: code);
+      return AppFailure(FailureKind.unknown, message, cause: error, code: code);
   }
 }

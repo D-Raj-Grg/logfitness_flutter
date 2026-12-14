@@ -96,8 +96,9 @@ class AnnouncementLiveRefresh extends _$AnnouncementLiveRefresh {
     );
   }
 
-  /// Called from `AppLifecycleState.resumed`, by the screen that owns the
-  /// lifecycle listener.
+  /// The screen came back on screen: its destination, the app in the
+  /// foreground and no route over it. One refresh immediately, because whatever
+  /// is there was painted a while ago, then the timer picks up again.
   void onResumed() {
     if (!_backgrounded) return;
     _backgrounded = false;
@@ -106,7 +107,9 @@ class AnnouncementLiveRefresh extends _$AnnouncementLiveRefresh {
     unawaited(_refreshList());
   }
 
-  /// Called from `AppLifecycleState.inactive` and `.paused`.
+  /// Nobody is looking: another destination, a route on top, or the app in
+  /// the background. The give-up clock keeps running on purpose -- it is about
+  /// how long a message is worth watching.
   void onBackgrounded() {
     if (_backgrounded) return;
     _backgrounded = true;

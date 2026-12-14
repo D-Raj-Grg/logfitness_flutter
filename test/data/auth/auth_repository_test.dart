@@ -1,7 +1,7 @@
 // No network, no real Supabase: exercises the pure error-mapping logic that
-// [AuthRepository.linkMemberAccount] relies on, against the fixed SQLSTATE
-// codes `link_member_account()` raises. See
-// `../logfitness_saas/supabase/migrations/20260905150100_member_app_auth.sql`.
+// [AuthRepository.linkStaffAccount] relies on, against the fixed SQLSTATE
+// codes `link_staff_account()` raises. See
+// `../logfitness_saas/supabase/migrations/20260927120000_staff_account_can_be_linked_by_a_manager.sql`.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/auth/auth_repository.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -19,11 +19,11 @@ void main() {
       expect(failure, LinkFailure.noInvitation);
     });
 
-    test('cardinality_violation (21000) maps to ambiguousInvitation', () {
+    test('too_many_rows (P0003) maps to ambiguousInvitation', () {
       final failure = mapLinkFailure(
         const PostgrestException(
-          message: 'That email address is invited at more than one gym',
-          code: '21000',
+          message: 'query returned more than one row',
+          code: 'P0003',
         ),
       );
 
@@ -47,9 +47,7 @@ void main() {
     });
 
     test('a missing code maps to unknown', () {
-      final failure = mapLinkFailure(
-        const PostgrestException(message: 'boom'),
-      );
+      final failure = mapLinkFailure(const PostgrestException(message: 'boom'));
 
       expect(failure, LinkFailure.unknown);
     });

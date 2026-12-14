@@ -11,6 +11,8 @@ import 'package:logfitness_flutter/data/members/member_overview.dart';
 import 'package:logfitness_flutter/data/members/members_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/features/attendance/attendance_log_controller.dart';
+import 'package:logfitness_flutter/features/attendance/in_gym_controller.dart';
 
 /// What came back from trying to check someone in.
 sealed class CheckInOutcome {
@@ -47,6 +49,13 @@ class CheckInFailed extends CheckInOutcome {
 /// handful of hits in one round trip, which is what
 /// `searchMembersForCheckIn` is for.
 class CheckInSearch extends Notifier<AsyncValue<List<MemberOverview>>> {
+  /// Counts questions, so an answer to anything but the latest is dropped.
+  int _latest = 0;
+
+  /// What the state is the answer to, or is being asked for.
+  String get term => _term;
+  String _term = '';
+
   @override
   AsyncValue<List<MemberOverview>> build() =>
       const AsyncValue<List<MemberOverview>>.data(<MemberOverview>[]);
@@ -54,25 +63,46 @@ class CheckInSearch extends Notifier<AsyncValue<List<MemberOverview>>> {
   Future<void> search(String term) async {
     final trimmed = term.trim();
     if (trimmed.isEmpty) {
-      state = const AsyncValue<List<MemberOverview>>.data(<MemberOverview>[]);
+      clear();
       return;
     }
 
+    // Already asked and not failed: the answer on screen, or on its way, is
+    // this one.
+    if (trimmed == _term && !state.hasError) {
+      return;
+    }
+
+    _term = trimmed;
+    final int request = ++_latest;
     state = const AsyncValue<List<MemberOverview>>.loading();
-    state = await AsyncValue.guard(
+    final answer = await AsyncValue.guard(
       () =>
           ref.read(membersRepositoryProvider).searchMembersForCheckIn(trimmed),
     );
+    if (request == _latest) {
+      state = answer;
+    }
   }
 
-  void clear() =>
-      state = const AsyncValue<List<MemberOverview>>.data(<MemberOverview>[]);
+  void clear() {
+    _term = '';
+    _latest++;
+    state = const AsyncValue<List<MemberOverview>>.data(<MemberOverview>[]);
+  }
 }
 
 final checkInSearchProvider =
     NotifierProvider<CheckInSearch, AsyncValue<List<MemberOverview>>>(
       CheckInSearch.new,
     );
+
+/// How often the check-in screen re-reads today's list while it is on screen:
+/// the door reader records visits this phone never hears about. The same 45 s
+/// as the request lists. A provider so a test can shrink it.
+final checkInPollIntervalProvider = Provider<Duration>(
+  (ref) => const Duration(seconds: 45),
+);
 
 /// Records check-ins. `true` while one is in flight.
 class CheckInController extends Notifier<bool> {
@@ -113,6 +143,12 @@ class CheckInController extends Notifier<bool> {
       if (result.isDuplicate) {
         return CheckInDuplicate(result);
       }
+      // Whoever just walked in belongs on "In the gym now". A no-op for a gym
+      // that does not record check-out: nothing is watching the roster then.
+      ref.invalidate(inGymNowProvider);
+      // And on today's list, the History tab and the member's Attendance tab,
+      // whether the desk typed them in or scanned them.
+      ref.invalidate(attendanceLogProvider);
       return CheckInRecorded(result);
     } catch (error, stackTrace) {
       return CheckInFailed(mapError(error, stackTrace));

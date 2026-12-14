@@ -10,6 +10,7 @@ import 'package:logfitness_flutter/data/members/member_overview.dart';
 import 'package:logfitness_flutter/data/members/member_rpc_results.dart';
 import 'package:logfitness_flutter/data/repository_guard.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/format/card_no.dart';
 import 'package:logfitness_flutter/domain/format/plain_date.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 
@@ -49,10 +50,13 @@ String sanitizeSearchTerm(String term) =>
 /// a member-code prefix, or any part of the name. Anchored for the first two
 /// because a phone number is read left to right and a prefix match can use the
 /// index; unanchored for the name because people are told surnames.
-String _searchFilter(String cleaned) =>
+String memberSearchFilter(String cleaned) =>
     'phone.ilike.$cleaned%,'
     'member_code.ilike.$cleaned%,'
-    'full_name.ilike.%$cleaned%';
+    // A short run of digits is also the number printed on a member's card, so
+    // the search finds the holder of card 0004 as well as the phones that
+    // start with 4. The clause is empty for anything that is not a number.
+    'full_name.ilike.%$cleaned%${cardNoSearchClause(cleaned)}';
 
 /// A repository is the only thing that touches `supabase` (PLANNING.md §6).
 /// Controllers call repositories; widgets call controllers.
@@ -87,6 +91,7 @@ class MembersRepository {
   Future<MemberListResult> listMembers(
     MemberListQuery query, {
     List<String>? branchIds,
+    MemberSort sort = MemberSort.name,
   }) {
     return guardFailures(() async {
       PostgrestFilterBuilder<PostgrestList> request = _client
@@ -99,7 +104,7 @@ class MembersRepository {
 
       final String cleaned = sanitizeSearchTerm(query.q);
       if (cleaned.isNotEmpty) {
-        request = request.or(_searchFilter(cleaned));
+        request = request.or(memberSearchFilter(cleaned));
       }
 
       if (branchIds != null) {
@@ -124,11 +129,21 @@ class MembersRepository {
       final int from = (query.page - 1) * query.pageSize;
       final int to = from + query.pageSize - 1;
 
-      final PostgrestResponse<PostgrestList> response = await request
-          // postgrest-dart's `order` defaults to **descending**, where
-          // supabase-js and PostgREST itself default to ascending -- so a bare
-          // `.order(col)` silently reverses the list relative to the console.
-          .order('full_name', ascending: true)
+      // postgrest-dart's `order` defaults to **descending**, where
+      // supabase-js and PostgREST itself default to ascending -- so a bare
+      // `.order(col)` silently reverses the list relative to the console.
+      final PostgrestTransformBuilder<PostgrestList> ordered = switch (sort) {
+        MemberSort.name => request.order('full_name', ascending: true),
+        MemberSort.newest => request.order('member_code', ascending: false),
+        MemberSort.endDate => request.order(
+          'days_to_expiry',
+          ascending: true,
+          nullsFirst: false,
+        ),
+        MemberSort.dues => request.order('due_paisa', ascending: false),
+      };
+
+      final PostgrestResponse<PostgrestList> response = await ordered
           // Names repeat -- duplicates, and common names in this market.
           // Without a unique final sort key the page boundary is undefined,
           // so a member can appear on two pages while another appears on
@@ -165,7 +180,7 @@ class MembersRepository {
           .from(_overview)
           .select('*')
           .isFilter('archived_at', null)
-          .or(_searchFilter(cleaned))
+          .or(memberSearchFilter(cleaned))
           .order('full_name', ascending: true)
           .limit(limit);
 
@@ -266,21 +281,25 @@ class MembersRepository {
     int amountPaidPaisa = 0,
     PaymentMethod method = PaymentMethod.cash,
     String? referenceNo,
+
     /// Sale only. Null lets the RPC resolve it, which for a member with no
     /// prior membership is the org's today -- not the device's.
     DateTime? startDate,
+
     /// Required by the RPC whenever [discountPaisa] is above zero, and
     /// refused when it is zero -- see
     /// `20260910130100_discount_reason_rpcs.sql`. Sending a discount without
     /// one raises `check_violation`, so this is not optional in practice; it
     /// is nullable only because most sales carry no discount.
     DiscountReason? discountReason,
+
     /// Required when [discountReason] is `other`, meaningless otherwise. The
     /// column caps it at 120 characters.
     String? discountNote,
   }) {
     return guardFailures(() async {
-      final Map<String, dynamic> result = await _client.rpc<Map<String, dynamic>>(
+      final Map<String, dynamic>
+      result = await _client.rpc<Map<String, dynamic>>(
         'register_member',
         params: rpcParams(<String, dynamic>{
           'p_full_name': fullName,
@@ -302,9 +321,7 @@ class MembersRepository {
           'p_amount_paid_paisa': amountPaidPaisa,
           'p_method': method.toDb(),
           'p_reference_no': referenceNo,
-          'p_start_date': startDate == null
-              ? null
-              : plainDateToWire(startDate),
+          'p_start_date': startDate == null ? null : plainDateToWire(startDate),
           'p_discount_reason': discountReason?.toDb(),
           'p_discount_note': discountNote,
         }),
@@ -361,14 +378,6 @@ class MembersRepository {
     });
   }
 
-  /// Invites a member to the mobile app. Mirrors the console's
-  /// `inviteMemberToApp`.
-  ///
-  /// A single RPC, not a column update, because `invite_member()` also decides
-  /// -- under the caller's own RLS -- whether this member may still be invited
-  /// and who gets credited as the inviter. It reads the staff id off the
-  /// claims (`20260905150500_invite_member_reads_the_staff_id_claim.sql`) and
-  /// returns the member id it invited.
   /// Points a member row at an uploaded photo, or clears it.
   ///
   /// A plain update rather than an RPC: it touches one column on one table and
@@ -390,22 +399,6 @@ class MembersRepository {
     });
   }
 
-  Future<String> inviteMemberToApp({
-    required String memberId,
-    required String email,
-  }) {
-    return guardFailures(() async {
-      final String invited = await _client.rpc<String>(
-        'invite_member',
-        params: <String, dynamic>{
-          'p_member_id': memberId,
-          'p_email': email,
-        },
-      );
-      return invited;
-    });
-  }
-
   /// Hides a member from every default list without touching a single
   /// membership, invoice or payment. Mirrors the console's `archiveMember`.
   ///
@@ -416,14 +409,14 @@ class MembersRepository {
   /// `20260907120000_member_archive.sql`.
   Future<ArchiveMemberResult> archiveMember(String memberId, {String? reason}) {
     return guardFailures(() async {
-      final Map<String, dynamic> result =
-          await _client.rpc<Map<String, dynamic>>(
-        'archive_member',
-        params: rpcParams(<String, dynamic>{
-          'p_member_id': memberId,
-          'p_reason': reason,
-        }),
-      );
+      final Map<String, dynamic> result = await _client
+          .rpc<Map<String, dynamic>>(
+            'archive_member',
+            params: rpcParams(<String, dynamic>{
+              'p_member_id': memberId,
+              'p_reason': reason,
+            }),
+          );
       return ArchiveMemberResult.fromJson(result);
     });
   }
@@ -432,11 +425,11 @@ class MembersRepository {
   /// `restoreMember`.
   Future<MemberStatusResult> restoreMember(String memberId) {
     return guardFailures(() async {
-      final Map<String, dynamic> result =
-          await _client.rpc<Map<String, dynamic>>(
-        'restore_member',
-        params: <String, dynamic>{'p_member_id': memberId},
-      );
+      final Map<String, dynamic> result = await _client
+          .rpc<Map<String, dynamic>>(
+            'restore_member',
+            params: <String, dynamic>{'p_member_id': memberId},
+          );
       return MemberStatusResult.fromJson(result);
     });
   }

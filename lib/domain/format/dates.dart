@@ -35,6 +35,12 @@ DateTime _parse(Object value) {
 DateTime _wallClock(Object value, String timeZone) =>
     _parse(value).add(_offsetFor(timeZone));
 
+/// [value] on the org's wall clock, tagged UTC so a `DateFormat` never
+/// reapplies the device's own timezone. For a formatter that needs a part of
+/// the date the three below do not print -- the weekday, say.
+DateTime orgWallClock(Object value, {String timeZone = kDefaultTimezone}) =>
+    _wallClock(value, timeZone);
+
 String formatDate(Object value, {String timeZone = kDefaultTimezone}) =>
     DateFormat('dd MMM yyyy', 'en_US').format(_wallClock(value, timeZone));
 
@@ -68,6 +74,14 @@ int daysUntil(Object value, {String timeZone = kDefaultTimezone}) {
 String formatPlainDate(DateTime value) {
   final utc = value.isUtc ? value : value.toUtc();
   return DateFormat('dd MMM yyyy', 'en_US')
+      .format(DateTime(utc.year, utc.month, utc.day));
+}
+
+/// [formatPlainDate] without the year, for a row where the year goes without
+/// saying.
+String formatPlainDayMonth(DateTime value) {
+  final utc = value.isUtc ? value : value.toUtc();
+  return DateFormat('dd MMM', 'en_US')
       .format(DateTime(utc.year, utc.month, utc.day));
 }
 

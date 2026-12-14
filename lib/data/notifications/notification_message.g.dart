@@ -16,10 +16,15 @@ _NotificationMessage _$NotificationMessageFromJson(Map<String, dynamic> json) =>
       visitorId: json['visitor_id'] as String?,
       announcementId: json['announcement_id'] as String?,
       channel: $enumDecode(_$NotificationChannelEnumMap, json['channel']),
-      event: $enumDecode(_$NotificationEventEnumMap, json['event']),
+      event: $enumDecode(
+        _$NotificationEventEnumMap,
+        json['event'],
+        unknownValue: NotificationEvent.unknown,
+      ),
       provider: $enumDecodeNullable(
         _$NotificationProviderKindEnumMap,
         json['provider'],
+        unknownValue: NotificationProviderKind.unknown,
       ),
       toAddress: json['to_address'] as String,
       subject: json['subject'] as String?,
@@ -34,6 +39,13 @@ _NotificationMessage _$NotificationMessageFromJson(Map<String, dynamic> json) =>
       sentAt: json['sent_at'] == null
           ? null
           : DateTime.parse(json['sent_at'] as String),
+      route: json['route'] as String?,
+      deviceId: json['device_id'] as String?,
+      simAttempts: (json['sim_attempts'] as num?)?.toInt() ?? 0,
+      deliveryStatus: json['delivery_status'] as String?,
+      deliveredAt: json['delivered_at'] == null
+          ? null
+          : DateTime.parse(json['delivered_at'] as String),
       dedupeKey: json['dedupe_key'] as String,
       createdBy: json['created_by'] as String?,
       createdAt: DateTime.parse(json['created_at'] as String),
@@ -64,6 +76,11 @@ Map<String, dynamic> _$NotificationMessageToJson(
   'provider_message_id': ?instance.providerMessageId,
   'last_error': ?instance.lastError,
   'sent_at': ?instance.sentAt?.toIso8601String(),
+  'route': ?instance.route,
+  'device_id': ?instance.deviceId,
+  'sim_attempts': instance.simAttempts,
+  'delivery_status': ?instance.deliveryStatus,
+  'delivered_at': ?instance.deliveredAt?.toIso8601String(),
   'dedupe_key': instance.dedupeKey,
   'created_by': ?instance.createdBy,
   'created_at': instance.createdAt.toIso8601String(),
@@ -90,6 +107,11 @@ const _$NotificationEventEnumMap = {
   NotificationEvent.paymentReceived: 'payment_received',
   NotificationEvent.duesCleared: 'dues_cleared',
   NotificationEvent.membershipRenewed: 'membership_renewed',
+  NotificationEvent.pinReset: 'pin_reset',
+  NotificationEvent.appInvite: 'app_invite',
+  NotificationEvent.appInviteIos: 'app_invite_ios',
+  NotificationEvent.appInviteAndroid: 'app_invite_android',
+  NotificationEvent.unknown: 'unknown',
 };
 
 const _$NotificationProviderKindEnumMap = {
@@ -100,6 +122,8 @@ const _$NotificationProviderKindEnumMap = {
   NotificationProviderKind.resendEmail: 'resend_email',
   NotificationProviderKind.customHttp: 'custom_http',
   NotificationProviderKind.logOnly: 'log_only',
+  NotificationProviderKind.deviceSim: 'device_sim',
+  NotificationProviderKind.unknown: 'unknown',
 };
 
 const _$NotificationStatusEnumMap = {

@@ -13,6 +13,7 @@ import 'package:logfitness_flutter/data/members/unassigned_card_scan.dart';
 import 'package:logfitness_flutter/data/photos/member_photos_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/features/cards/card_list_controllers.dart';
 import 'package:logfitness_flutter/features/members/member_detail_controller.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 
@@ -104,19 +105,6 @@ class MemberAdmin extends Notifier<bool> {
     });
   }
 
-  /// Sends the member-app invitation.
-  Future<MemberAdminOutcome> inviteToApp({
-    required String memberId,
-    required String email,
-  }) {
-    return _run(memberId, () async {
-      final invited = await ref
-          .read(membersRepositoryProvider)
-          .inviteMemberToApp(memberId: memberId, email: email);
-      return 'Invitation sent to $invited';
-    });
-  }
-
   /// Uploads a photo for this member and points the row at it.
   ///
   /// Upload first, then store the path. An upload that lands and a row update
@@ -203,10 +191,7 @@ class MemberAdmin extends Notifier<bool> {
     if (!isValidCardUid(uid)) {
       return Future<MemberAdminOutcome>.value(
         const MemberAdminFailed(
-          AppFailure(
-            FailureKind.invalid,
-            'A card number is 8 to 20 characters, using 0-9 and A-F.',
-          ),
+          AppFailure(FailureKind.invalid, kCardUidMessage),
         ),
       );
     }
@@ -218,6 +203,9 @@ class MemberAdmin extends Notifier<bool> {
       ref.invalidate(memberLiveCardProvider(memberId));
       // The RPC clears the matching unassigned scans.
       ref.invalidate(unassignedCardScansProvider);
+      // And the Cards lists: this card (or the one it replaced) is now held,
+      // or free again, and those screens say so.
+      refreshCardLists(ref);
       return 'Card $uid assigned';
     });
   }
@@ -242,6 +230,9 @@ class MemberAdmin extends Notifier<bool> {
           .read(memberCardsRepositoryProvider)
           .revoke(memberId: memberId, reason: trimmed);
       ref.invalidate(memberLiveCardProvider(memberId));
+      // A revoked printed card is free again on the Cards lists, which is what
+      // lets the desk mark it lost.
+      refreshCardLists(ref);
       return 'Card revoked';
     });
   }

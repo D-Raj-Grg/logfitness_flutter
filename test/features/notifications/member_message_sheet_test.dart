@@ -6,10 +6,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:logfitness_flutter/data/members/member.dart';
+import 'package:logfitness_flutter/data/members/member_overview.dart';
 import 'package:logfitness_flutter/data/notifications/notification_previews.dart';
 import 'package:logfitness_flutter/data/notifications/notifications_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
+import 'package:logfitness_flutter/features/members/member_detail_controller.dart';
 import 'package:logfitness_flutter/features/notifications/member_message_sheet.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -26,6 +29,34 @@ MemberMessagePreview _preview({
   optOut: optOut,
   reachable: reachable,
   hasGateway: hasGateway,
+);
+
+MemberProfile _owing(int duePaisa) => MemberProfile(
+  member: Member(
+    id: 'm-1',
+    orgId: 'org-1',
+    homeBranchId: 'branch-1',
+    memberCode: 'M-0001',
+    fullName: 'Anjali',
+    phone: '9800000000',
+    status: MemberStatus.active,
+    joinedOn: DateTime.utc(2026),
+    createdAt: DateTime.utc(2026),
+    updatedAt: DateTime.utc(2026),
+  ),
+  overview: MemberOverview(
+    id: 'm-1',
+    orgId: 'org-1',
+    homeBranchId: 'branch-1',
+    homeBranchName: 'Thamel',
+    memberCode: 'M-0001',
+    fullName: 'Anjali',
+    phone: '9800000000',
+    status: MemberStatus.active,
+    joinedOn: DateTime.utc(2026),
+    duePaisa: duePaisa,
+    hasMembershipHistory: true,
+  ),
 );
 
 class _FakeNotificationsRepository implements NotificationsRepository {
@@ -83,14 +114,18 @@ class _FakeNotificationsRepository implements NotificationsRepository {
 
 Future<void> _pump(
   WidgetTester tester,
-  _FakeNotificationsRepository repository,
-) async {
+  _FakeNotificationsRepository repository, {
+  int duePaisa = 340000,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       // Spread into an untyped literal so inference supplies `Override`,
       // which flutter_riverpod 3.1.0 does not export.
       overrides: [
         notificationsRepositoryProvider.overrideWithValue(repository),
+        memberProfileProvider.overrideWith(
+          (ref, String id) async => _owing(duePaisa),
+        ),
       ],
       child: const MaterialApp(
         home: Scaffold(
@@ -118,6 +153,15 @@ String _bodyText(WidgetTester tester) => tester
 
 void main() {
   group('MemberMessageSheet', () {
+    testWidgets('no dues reminder to a member who owes nothing', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, _FakeNotificationsRepository(), duePaisa: 0);
+
+      expect(find.text(kNothingOwedBlocker), findsOneWidget);
+      expect(_sendEnabled(tester), isFalse);
+    });
+
     testWidgets('prefills the gym’s own wording from the preview', (
       WidgetTester tester,
     ) async {
@@ -164,9 +208,10 @@ void main() {
 
       // A different reason is a different question to the database, not an
       // edit of an answer already given.
-      expect(repository.previewedEvents, contains(
-        NotificationEvent.birthdayGreeting,
-      ));
+      expect(
+        repository.previewedEvents,
+        contains(NotificationEvent.birthdayGreeting),
+      );
       expect(_bodyText(tester), 'Happy birthday, Anjali!');
     });
 
@@ -230,7 +275,9 @@ void main() {
         'Please settle Rs 3,400 today.',
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey<String>('member-message-send')));
+      await tester.tap(
+        find.byKey(const ValueKey<String>('member-message-send')),
+      );
       await tester.pumpAndSettle();
 
       // The body travels with the send rather than being re-rendered, so the
@@ -246,7 +293,8 @@ void main() {
         tester,
         _FakeNotificationsRepository(
           previewError: const PostgrestException(
-            message: 'permission denied for function member_notification_preview',
+            message:
+                'permission denied for function member_notification_preview',
             code: '42501',
           ),
         ),

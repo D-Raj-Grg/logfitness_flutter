@@ -6,21 +6,44 @@
 // way, and telling the desk that this member expired last week is the entire
 // value the software adds at the door.
 //
+// With the search box empty it lists today's check-ins, door taps included
+// (`today_check_ins.dart`). There is no realtime, so that list is re-read when
+// the destination comes on screen, on pull-to-refresh, after a check-in made
+// here, and every [checkInPollIntervalProvider] while this screen is the one
+// being looked at.
+//
+// It is the "Today" tab of the Check-in destination
+// (`check_in_destination.dart`), beside the history.
+//
 // A widget that builds a PostgREST query is a review failure (PLANNING.md §6).
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/attendance/attendance_rpc_results.dart';
 import 'package:logfitness_flutter/data/members/member_overview.dart';
+import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
+import 'package:logfitness_flutter/features/attendance/attendance_log_controller.dart';
 import 'package:logfitness_flutter/features/attendance/check_in_controller.dart';
+import 'package:logfitness_flutter/features/attendance/in_gym_controller.dart';
 import 'package:logfitness_flutter/features/attendance/scan_check_in_screen.dart';
-import 'package:logfitness_flutter/features/common/async_value_view.dart';
+import 'package:logfitness_flutter/features/attendance/today_check_ins.dart';
 import 'package:logfitness_flutter/features/members/widgets/member_avatar.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
+import 'package:logfitness_flutter/features/common/list_filter_menu.dart';
+import 'package:logfitness_flutter/features/common/list_kit.dart';
+import 'package:logfitness_flutter/features/common/motion.dart';
+import 'package:logfitness_flutter/features/common/search_view.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
+import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
+import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// What the desk is told, in words rather than enum names.
 String checkInBannerLabel(CheckInBanner banner) => switch (banner) {
@@ -36,139 +59,279 @@ String checkInBannerLabel(CheckInBanner banner) => switch (banner) {
   CheckInBanner.left => 'This member has left',
 };
 
+/// `StaffDestination.id` of the Check-in destination.
+const String checkInDestinationId = 'check-in';
+
+/// The tabs of the Check-in destination, in the order they are shown.
+enum CheckInTab { today, history }
+
+/// Which of them is showing. Held here rather than in the tab strip so this
+/// screen can tell whether it is the one being looked at.
+class CheckInTabChoice extends Notifier<CheckInTab> {
+  @override
+  CheckInTab build() => CheckInTab.today;
+
+  void select(CheckInTab tab) => state = tab;
+}
+
+final checkInTabProvider =
+    NotifierProvider.autoDispose<CheckInTabChoice, CheckInTab>(
+      CheckInTabChoice.new,
+    );
+
 class CheckInScreen extends ConsumerStatefulWidget {
   const CheckInScreen({super.key});
 
   @override
-  ConsumerState<CheckInScreen> createState() => _CheckInScreenState();
+  ConsumerState<CheckInScreen> createState() => CheckInScreenState();
 }
 
-class _CheckInScreenState extends ConsumerState<CheckInScreen> {
+/// Public only so a test can read [isPolling].
+@visibleForTesting
+class CheckInScreenState extends ConsumerState<CheckInScreen> {
   final TextEditingController _search = TextEditingController();
   CheckInResult? _lastResult;
+  final ValueNotifier<bool> _fabExtended = ValueNotifier<bool>(true);
 
-  /// This sitting's check-ins, newest first. Local and presentational: the
-  /// attendance log is the record, this is just the desk's short memory.
-  final List<CheckInResult> _recent = <CheckInResult>[];
+  final SearchDebounce _debounce = SearchDebounce();
+
+  Timer? _timer;
+  bool _foreground = true;
+  late final AppLifecycleListener _lifecycle;
+  late final ProviderSubscription<String> _active;
+  late final ProviderSubscription<CheckInTab> _tab;
+
+  bool get _onScreen =>
+      ref.read(activeStaffDestinationProvider) == checkInDestinationId &&
+      ref.read(checkInTabProvider) == CheckInTab.today;
+
+  /// Whether the poll timer is running. For tests.
+  @visibleForTesting
+  bool get isPolling => _timer != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (AppLifecycleState state) {
+        if (!mounted) return;
+        final bool foreground = state == AppLifecycleState.resumed;
+        if (foreground == _foreground) return;
+        _foreground = foreground;
+        if (foreground && _onScreen) _refresh();
+        _syncTimer();
+      },
+    );
+    // The shell keeps destinations mounted, so being built is not being seen.
+    _active = ref.listenManual<String>(activeStaffDestinationProvider, (
+      String? previous,
+      String next,
+    ) {
+      if (previous != next && _onScreen) _refresh();
+      _syncTimer();
+    });
+    _tab = ref.listenManual<CheckInTab>(checkInTabProvider, (_, _) {
+      if (_onScreen) _refresh();
+      _syncTimer();
+    });
+    _syncTimer();
+  }
+
+  void _syncTimer() {
+    final bool shouldPoll = _onScreen && _foreground;
+    if (shouldPoll && _timer == null) {
+      _timer = Timer.periodic(ref.read(checkInPollIntervalProvider), (_) {
+        // Not while the scanner or a member's record is on top of this.
+        if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+        _refresh();
+      });
+    } else if (!shouldPoll) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
 
   @override
   void dispose() {
+    _timer?.cancel();
+    _debounce.cancel();
+    _active.close();
+    _tab.close();
+    _lifecycle.dispose();
     _search.dispose();
+    _fabExtended.dispose();
     super.dispose();
+  }
+
+  /// Today's log for the branches in view -- the History tab's, for today. The day is
+  /// the gym's, and enough rows for a whole one, so a re-read never folds away
+  /// pages someone had opened.
+  AttendanceLogFilter _todayFilter(BranchScope scope) => AttendanceLogFilter(
+    branchIds: scope.effectiveBranchIds,
+    on: todayInOrgTimezone(),
+    pageSize: 200,
+  );
+
+  void _refresh() {
+    // Rebuilds so that a screen left open past midnight moves to the new day.
+    setState(() {});
+    ref.invalidate(
+      attendanceLogProvider(_todayFilter(ref.read(branchScopeProvider))),
+    );
+    ref.invalidate(inGymNowProvider);
   }
 
   @override
   Widget build(BuildContext context) {
     final results = ref.watch(checkInSearchProvider);
     final busy = ref.watch(checkInControllerProvider);
+    // Whether this gym records check-out. Off until the setting is read, and
+    // off is what an unset key means: nobody is shown a roster that cannot be
+    // trusted, and the screen is today's screen.
+    final bool trackCheckOut = ref.watch(trackCheckOutProvider).value ?? false;
 
-    final bool searching = _search.text.trim().isNotEmpty;
+    final String typed = _search.text.trim();
+    final bool searching = typed.isNotEmpty;
+    // A term nobody has asked for yet is already loading: the last term's
+    // members are not an answer to this one, and must not be checked in.
+    final AsyncValue<List<MemberOverview>> shown =
+        typed == ref.read(checkInSearchProvider.notifier).term
+        ? results
+        : const AsyncValue<List<MemberOverview>>.loading();
+
+    // The History tab's own gate (`checkin.view`). Watched while searching too, so
+    // clearing the box returns to a list that is already there.
+    final bool canSeeLog = ref
+        .watch(staffCapabilitiesProvider)
+        .contains(StaffCapability.viewCheckIns);
+    final BranchScope scope = ref.watch(branchScopeProvider);
+    final AttendanceLogFilter? today = canSeeLog ? _todayFilter(scope) : null;
+    if (today != null) {
+      ref.watch(attendanceLogProvider(today));
+    }
 
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: CollapsingFab(
         // Unique hero tag: the staff shell keeps every destination mounted, so
         // two default-tagged FABs land in one route subtree and Flutter
         // asserts. Not a test artefact — it throws in the running app too.
         heroTag: 'check-in-scan-fab',
+        icon: Icons.qr_code_scanner,
+        label: 'Scan',
+        extended: _fabExtended,
         // The reason to reach for the phone at all. Search stays the fallback
         // for a member whose screen is dead or who never opened the app.
         onPressed: () => Navigator.of(context).push<void>(
           MaterialPageRoute<void>(builder: (_) => const ScanCheckInScreen()),
         ),
-        icon: const Icon(Icons.qr_code_scanner),
-        label: const Text('Scan'),
       ),
       body: Column(
         children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              Brand.spaceMd,
-              Brand.spaceMd,
-              Brand.spaceMd,
-              Brand.spaceSm,
-            ),
-            child: TextField(
-              controller: _search,
-              // Deliberately not autofocused. The shell keeps every
-              // destination mounted in an IndexedStack, so an autofocus here
-              // fires on mount rather than on arrival: it raised the keypad
-              // over whichever screen the shell had actually opened on, and
-              // nothing put it away again. The desk taps the field.
-              keyboardType: TextInputType.phone,
-              // TextField only unfocuses on an outside tap on desktop by
-              // default, so on a phone the keypad stayed up over the results
-              // it was covering. Taps outside the field now dismiss it.
-              onTapOutside: (_) => FocusScope.of(context).unfocus(),
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search),
-                // Phone is the identity anchor (PLANNING.md §5) and what the
-                // desk is told at the door.
-                labelText: 'Phone, name or member code',
-                suffixIcon: _search.text.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(Icons.close),
-                        tooltip: 'Clear search',
-                        onPressed: () {
-                          _search.clear();
-                          ref.read(checkInSearchProvider.notifier).clear();
-                          setState(() => _lastResult = null);
+          ListSearchRow(
+            controller: _search,
+            // Phone is the identity anchor (PLANNING.md §5) and what the desk
+            // is told at the door.
+            hintText: 'Phone, name or member code',
+            // Deliberately not autofocused. The shell keeps every destination
+            // mounted in an IndexedStack, so an autofocus here fires on mount
+            // rather than on arrival: it raised the keypad over whichever
+            // screen the shell had actually opened on, and nothing put it away
+            // again. The desk taps the field.
+            keyboardType: TextInputType.phone,
+            // TextField only unfocuses on an outside tap on desktop by
+            // default, so on a phone the keypad stayed up over the results it
+            // was covering. Taps outside the field now dismiss it.
+            onTapOutside: (_) => FocusScope.of(context).unfocus(),
+            onChanged: (String value) {
+              _fabExtended.value = true;
+              setState(() {});
+              _debounce.run(value, (String term) {
+                if (mounted) {
+                  ref.read(checkInSearchProvider.notifier).search(term);
+                }
+              });
+            },
+            onClear: () {
+              _fabExtended.value = true;
+              _debounce.cancel();
+              ref.read(checkInSearchProvider.notifier).clear();
+              setState(() => _lastResult = null);
+            },
+          ),
+          Reveal(
+            child: _lastResult == null
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      Brand.spaceMd,
+                      Brand.spaceXs,
+                      Brand.spaceMd,
+                      Brand.spaceSm,
+                    ),
+                    child: CheckInOutcomeCard(
+                      result: _lastResult,
+                      onDismiss: () => setState(() => _lastResult = null),
+                    ),
+                  ),
+          ),
+          Expanded(
+            child: FabScrollListener(
+              extended: _fabExtended,
+              child: searching
+                  ? AsyncListView<List<MemberOverview>>(
+                      value: shown,
+                      onRetry: () => ref
+                          .read(checkInSearchProvider.notifier)
+                          .search(_search.text),
+                      isEmpty: (List<MemberOverview> rows) => rows.isEmpty,
+                      emptyMessage: 'Nobody matches that.',
+                      emptyIcon: Icons.search_off,
+                      skeleton: const SkeletonRows(count: 4, leading: 44),
+                      data: (List<MemberOverview> rows) => ListView.separated(
+                        // Scrolling the results is the other way the desk says
+                        // it is done typing.
+                        keyboardDismissBehavior:
+                            ScrollViewKeyboardDismissBehavior.onDrag,
+                        padding: const EdgeInsets.fromLTRB(
+                          Brand.spaceMd,
+                          Brand.spaceSm,
+                          Brand.spaceMd,
+                          // Clear of the Scan button.
+                          kListFabClearance,
+                        ),
+                        itemCount: rows.length,
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: Brand.spaceSm),
+                        itemBuilder: (BuildContext context, int index) {
+                          final MemberOverview member = rows[index];
+                          return _MemberCard(
+                            member: member,
+                            busy: busy,
+                            large: rows.length == 1,
+                            onCheckIn: () => _checkIn(member),
+                          );
                         },
                       ),
-              ),
-              onChanged: (String value) {
-                setState(() {});
-                ref.read(checkInSearchProvider.notifier).search(value);
-              },
-            ),
-          ),
-          if (_lastResult != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                Brand.spaceMd,
-                Brand.spaceXs,
-                Brand.spaceMd,
-                Brand.spaceSm,
-              ),
-              child: CheckInOutcomeCard(
-                result: _lastResult,
-                onDismiss: () => setState(() => _lastResult = null),
-              ),
-            ),
-          Expanded(
-            child: searching
-                ? AsyncValueView<List<MemberOverview>>(
-                    value: results,
-                    isEmpty: (List<MemberOverview> rows) => rows.isEmpty,
-                    emptyMessage: 'Nobody matches that.',
-                    data: (List<MemberOverview> rows) => ListView.separated(
-                      // Scrolling the results is the other way the desk says
-                      // it is done typing.
-                      keyboardDismissBehavior:
-                          ScrollViewKeyboardDismissBehavior.onDrag,
-                      padding: const EdgeInsets.fromLTRB(
-                        Brand.spaceMd,
-                        0,
-                        Brand.spaceMd,
-                        // Clear of the Scan button.
-                        88,
-                      ),
-                      itemCount: rows.length,
-                      separatorBuilder: (_, _) =>
-                          const SizedBox(height: Brand.spaceSm),
-                      itemBuilder: (BuildContext context, int index) {
-                        final MemberOverview member = rows[index];
-                        return _MemberCard(
-                          member: member,
-                          busy: busy,
-                          large: rows.length == 1,
-                          onCheckIn: () => _checkIn(member),
-                        );
+                    )
+                  : TodayCheckIns(
+                      filter: today,
+                      showBranch: scope.effectiveBranchIds?.length != 1,
+                      trackCheckOut: trackCheckOut,
+                      onRefresh: () async {
+                        _refresh();
+                        try {
+                          await Future.wait<void>(<Future<void>>[
+                            if (today != null)
+                              ref.read(attendanceLogProvider(today).future),
+                            ref.read(inGymNowProvider.future),
+                          ]);
+                        } catch (_) {
+                          // Each section shows its own failure, with its own
+                          // retry; a pull has nothing more to add.
+                        }
                       },
                     ),
-                  )
-                : _Recent(recent: _recent),
+            ),
           ),
         ],
       ),
@@ -196,18 +359,14 @@ class _CheckInScreenState extends ConsumerState<CheckInScreen> {
 
     switch (outcome) {
       case CheckInRecorded(:final result):
+        // Felt without looking: the desk's eyes are on the person.
+        unawaited(HapticFeedback.mediumImpact());
         // Clear the box so the next person in the queue can be typed straight
         // away; the banner above stays until the next result replaces it.
         _search.clear();
         ref.read(checkInSearchProvider.notifier).clear();
         FocusScope.of(context).unfocus();
-        setState(() {
-          _lastResult = result;
-          _recent.insert(0, result);
-          if (_recent.length > 8) {
-            _recent.removeLast();
-          }
-        });
+        setState(() => _lastResult = result);
       case CheckInDuplicate(:final result):
         final reason = await _askOverrideReason(context, result);
         if (reason != null && mounted) {
@@ -483,124 +642,6 @@ class _MemberCard extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// The desk's short memory, shown when the search box is empty.
-class _Recent extends StatelessWidget {
-  const _Recent({required this.recent});
-
-  final List<CheckInResult> recent;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final ColorScheme scheme = theme.colorScheme;
-
-    if (recent.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.all(Brand.spaceXl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            Icon(Icons.dialpad, size: 40, color: scheme.onSurfaceVariant),
-            const SizedBox(height: Brand.spaceMd),
-            Text(
-              'Type a phone number to find a member.',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyLarge?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 88),
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            Brand.spaceMd,
-            Brand.spaceSm,
-            Brand.spaceMd,
-            Brand.spaceXs,
-          ),
-          child: Text(
-            'Checked in this session',
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-        for (final CheckInResult r in recent)
-          Builder(
-            builder: (BuildContext context) {
-              final tone = _tone(scheme, r.banner);
-              return Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: Brand.spaceMd,
-                  vertical: Brand.spaceSm,
-                ),
-                child: Row(
-                  children: <Widget>[
-                    Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        color: tone.bg,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(tone.icon, size: 18, color: tone.fg),
-                    ),
-                    const SizedBox(width: Brand.spaceMd),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            r.member?.fullName ?? 'Member',
-                            style: theme.textTheme.titleSmall,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          Text(
-                            <String>[
-                              if (r.banner != null)
-                                checkInBannerLabel(r.banner!),
-                              if (r.member?.memberCode != null)
-                                r.member!.memberCode!,
-                            ].join(' · '),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (r.duePaisa > 0) ...<Widget>[
-                      const SizedBox(width: Brand.spaceSm),
-                      Text(
-                        formatMoney(r.duePaisa),
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: scheme.error,
-                          fontFeatures: const <FontFeature>[
-                            FontFeature.tabularFigures(),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              );
-            },
-          ),
-      ],
     );
   }
 }

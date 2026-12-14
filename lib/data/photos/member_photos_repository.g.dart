@@ -55,7 +55,7 @@ final class MemberPhotosRepositoryProvider
 }
 
 String _$memberPhotosRepositoryHash() =>
-    r'4d928691ebe3ccce99cfcf47f665ab62c03018dd';
+    r'0202345c0a4089f37bb2713a8f87c7e80bb203ba';
 
 /// A signed URL for one member's photo.
 

@@ -50,50 +50,55 @@ final class OrgsRepositoryProvider
 
 String _$orgsRepositoryHash() => r'f450a5dc23172fb1d0b831dc96f15942ebbba7d3';
 
-/// The gym's list joining fee, loaded once and shared by every sale screen.
+/// Whether this gym records check-out, loaded once and shared by every
+/// attendance surface.
 ///
-/// Resolves to zero for a session with no org claim — there is nothing to
-/// read and nothing to show.
+/// Resolves to off for a session with no org claim -- there is nothing to read,
+/// and off is what an unset key means. The Preferences save invalidates it, so
+/// a switch the owner just flipped is not read from a stale answer.
 
-@ProviderFor(orgStandardSignupFee)
-final orgStandardSignupFeeProvider = OrgStandardSignupFeeProvider._();
+@ProviderFor(trackCheckOut)
+final trackCheckOutProvider = TrackCheckOutProvider._();
 
-/// The gym's list joining fee, loaded once and shared by every sale screen.
+/// Whether this gym records check-out, loaded once and shared by every
+/// attendance surface.
 ///
-/// Resolves to zero for a session with no org claim — there is nothing to
-/// read and nothing to show.
+/// Resolves to off for a session with no org claim -- there is nothing to read,
+/// and off is what an unset key means. The Preferences save invalidates it, so
+/// a switch the owner just flipped is not read from a stale answer.
 
-final class OrgStandardSignupFeeProvider
-    extends $FunctionalProvider<AsyncValue<int>, int, FutureOr<int>>
-    with $FutureModifier<int>, $FutureProvider<int> {
-  /// The gym's list joining fee, loaded once and shared by every sale screen.
+final class TrackCheckOutProvider
+    extends $FunctionalProvider<AsyncValue<bool>, bool, FutureOr<bool>>
+    with $FutureModifier<bool>, $FutureProvider<bool> {
+  /// Whether this gym records check-out, loaded once and shared by every
+  /// attendance surface.
   ///
-  /// Resolves to zero for a session with no org claim — there is nothing to
-  /// read and nothing to show.
-  OrgStandardSignupFeeProvider._()
+  /// Resolves to off for a session with no org claim -- there is nothing to read,
+  /// and off is what an unset key means. The Preferences save invalidates it, so
+  /// a switch the owner just flipped is not read from a stale answer.
+  TrackCheckOutProvider._()
     : super(
         from: null,
         argument: null,
         retry: null,
-        name: r'orgStandardSignupFeeProvider',
+        name: r'trackCheckOutProvider',
         isAutoDispose: true,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
 
   @override
-  String debugGetCreateSourceHash() => _$orgStandardSignupFeeHash();
+  String debugGetCreateSourceHash() => _$trackCheckOutHash();
 
   @$internal
   @override
-  $FutureProviderElement<int> $createElement($ProviderPointer pointer) =>
+  $FutureProviderElement<bool> $createElement($ProviderPointer pointer) =>
       $FutureProviderElement(pointer);
 
   @override
-  FutureOr<int> create(Ref ref) {
-    return orgStandardSignupFee(ref);
+  FutureOr<bool> create(Ref ref) {
+    return trackCheckOut(ref);
   }
 }
 
-String _$orgStandardSignupFeeHash() =>
-    r'e28a6f5e827b49f674eaa2d3109a790437f0884f';
+String _$trackCheckOutHash() => r'31a254a7150ce6fee859181647baf52844fcccdc';

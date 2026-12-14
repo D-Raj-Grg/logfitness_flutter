@@ -12,32 +12,50 @@
 //
 // A widget that builds a PostgREST query is a review failure (PLANNING.md §6):
 // everything here goes through `member_list_controller.dart`.
+//
+// **Who is on the member app** (Task 4.4): each row carries "On app" (signed in)
+// or "Invited" (invite sent, not signed in), a line under the search counts the
+// active members by app state, and an owner or manager can invite many at once
+// from the filter menu beside the search box. The shell owns the app bar, so there
+// is no app bar here to hang that on.
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
+import 'package:logfitness_flutter/data/members/app_invite.dart';
 import 'package:logfitness_flutter/data/members/member_list_query.dart';
 import 'package:logfitness_flutter/data/members/member_overview.dart';
 import 'package:logfitness_flutter/data/members/members_repository.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
+import 'package:logfitness_flutter/domain/format/last_visit.dart';
 import 'package:logfitness_flutter/data/photos/member_photos_repository.dart';
-import 'package:logfitness_flutter/features/common/async_value_view.dart';
-import 'package:logfitness_flutter/features/common/docked_action.dart';
+import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/members/widgets/member_avatar.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
-import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
+import 'package:logfitness_flutter/features/common/list_filter_menu.dart';
+import 'package:logfitness_flutter/features/common/list_kit.dart';
+import 'package:logfitness_flutter/features/common/motion.dart';
+import 'package:logfitness_flutter/features/common/search_view.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
+import 'package:logfitness_flutter/features/members/app_invite_controller.dart';
+import 'package:logfitness_flutter/features/members/app_invite_sheet.dart';
 import 'package:logfitness_flutter/features/members/member_labels.dart';
 import 'package:logfitness_flutter/features/members/member_list_controller.dart';
-import 'package:logfitness_flutter/features/members/register_member_screen.dart';
-import 'package:logfitness_flutter/features/notifications/member_message_sheet.dart';
+import 'package:logfitness_flutter/features/members/member_row_menu.dart';
+import 'package:logfitness_flutter/features/members/member_search.dart';
+import 'package:logfitness_flutter/features/staff/active_staff_destination.dart';
+import 'package:logfitness_flutter/features/staff/branch_scope.dart';
+import 'package:logfitness_flutter/features/staff/staff_add_actions.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
-/// The chips, in the console's order (`STATUS_OPTIONS` in
+/// The status filters, in the console's order (`STATUS_OPTIONS` in
 /// `components/members/member-search.tsx`). `null` leads because it is the
 /// unfiltered list; Archived trails because it is the one option that widens
 /// rather than narrows.
-const List<MemberListFilter?> _filterChips = <MemberListFilter?>[
+const List<MemberListFilter?> _filters = <MemberListFilter?>[
   null,
   MemberListFilter.active,
   MemberListFilter.expiring,
@@ -48,9 +66,21 @@ const List<MemberListFilter?> _filterChips = <MemberListFilter?>[
   MemberListFilter.archived,
 ];
 
-/// The widget key for one chip, so a test can tap "Archived" by name.
+/// The widget key for one filter in the menu, so a test can tap "Archived" by
+/// name.
 Key memberFilterChipKey(MemberListFilter? filter) =>
     ValueKey<String>('member-filter-${filter?.wire ?? 'all'}');
+
+/// `StaffDestination.id` of the Members destination. Spelled here, not read
+/// from `staff_destinations.dart`, which imports this screen. The tests in
+/// `active_staff_destination_test.dart` and `member_list_app_state_test.dart`
+/// select it by this id, so a rename fails a test rather than silently
+/// stopping the refresh.
+const String _membersDestinationId = 'members';
+
+/// A [MemberAvatar] at its default radius, and the space after it.
+const double _avatarSize = 44;
+const double _avatarGap = Brand.spaceSm + Brand.spaceXs;
 
 class MemberListScreen extends ConsumerStatefulWidget {
   const MemberListScreen({super.key});
@@ -60,8 +90,21 @@ class MemberListScreen extends ConsumerStatefulWidget {
 }
 
 class _MemberListScreenState extends ConsumerState<MemberListScreen> {
+  /// Signed URLs by storage path, for the rows seen so far.
+  final Map<String, String> _photoUrls = <String, String>{};
+
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
+
+  final SearchDebounce _debounce = SearchDebounce();
+
+  /// Skeleton rows from the first keystroke, and the unsearched rows back the
+  /// moment the box is emptied.
+  final SearchView<MemberListState> _view = SearchView<MemberListState>();
+
+  /// The term on its way: what the box asks for, which for one typed letter is
+  /// still the unsearched list.
+  String _typed = '';
 
   @override
   void initState() {
@@ -71,6 +114,7 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
 
   @override
   void dispose() {
+    _debounce.cancel();
     _scroll
       ..removeListener(_onScroll)
       ..dispose();
@@ -80,6 +124,11 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
 
   void _onScroll() {
     if (!_scroll.hasClients) {
+      return;
+    }
+    // Told to slow down: only the snackbar's Retry asks again.
+    final failure = ref.read(memberListProvider).value?.appendFailure;
+    if (failure?.kind == FailureKind.rateLimited) {
       return;
     }
     final double remaining =
@@ -92,25 +141,73 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
     }
   }
 
+  void _onTyped(String value) {
+    final String term = liveSearchTerm(value);
+    setState(() => _typed = term);
+    _debounce.run(term, ref.read(memberQueryProvider.notifier).setQuery);
+  }
+
+  /// Asks now: the search key, and the ways of emptying the box.
+  void _ask(String term) {
+    _debounce.cancel();
+    setState(() => _typed = term);
+    ref.read(memberQueryProvider.notifier).setQuery(term);
+  }
+
+  /// A new question starts at the top. The old rows stay on screen while a
+  /// filter or sort is answered, so the list would otherwise keep their scroll position.
+  void _toTop() {
+    if (_scroll.hasClients) {
+      _scroll.jumpTo(0);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(memberQueryProvider, (_, _) => _toTop());
+    ref.listen(memberSortProvider, (_, _) => _toTop());
+    ref.listen(branchScopeProvider, (_, _) => _toTop());
     final MemberListQuery query = ref.watch(memberQueryProvider);
-    final AsyncValue<MemberListState> listing = ref.watch(memberListProvider);
+    final AsyncValue<MemberListState> read = ref.watch(memberListProvider);
+    final MemberSort sort = ref.watch(memberSortProvider);
+    final bool filtered = query.status != null || sort != kDefaultMemberSort;
+    final AsyncValue<MemberListState> listing = _view.resolve(
+      value: read,
+      typed: _typed,
+      applied: query.q,
+      scope: (
+        query.status,
+        sort,
+        ref.watch(branchScopeProvider).effectiveBranchIds?.join(','),
+      ),
+    );
     // UX only. Role gating hides a button; RLS is what refuses, and its
     // refusal is always rendered (CLAUDE.md, "Role gates the shell, RLS gates
     // the data").
     final Set<StaffCapability> capabilities = ref.watch(
       staffCapabilitiesProvider,
     );
-    final bool canRegister = capabilities.contains(
-      StaffCapability.walkInSignup,
+    final bool canRegister = canAddMember(capabilities);
+    // Owner and manager, as the RPCs themselves say. UX only.
+    final bool canBulkInvite = capabilities.contains(
+      StaffCapability.bulkInviteToApp,
     );
-    // The desk's real path: chase this month's dues straight off the list,
-    // without opening a record it does not need to read. Same gate as the
-    // profile's own action, and `member_message_target` refuses a trainer
-    // independently.
-    final bool canSendMessage = capabilities.contains(
-      StaffCapability.sendMemberMessage,
+
+    // The shell keeps this screen mounted behind the other destinations, so
+    // the chips and the adoption line below would otherwise be whatever they
+    // were the first time they were read. Coming back to Members is the
+    // moment the desk next looks at them: read them again. Only the change
+    // *to* active counts, so the first build (and a screen mounted outside
+    // the shell) does not double-fetch.
+    ref.listen<bool>(
+      activeStaffDestinationProvider.select(
+        (String id) => id == _membersDestinationId,
+      ),
+      (bool? wasActive, bool isActive) {
+        if (isActive && wasActive == false) {
+          _refreshAppState();
+        }
+      },
     );
 
     // An append that failed has to be said out loud: a list that silently
@@ -137,24 +234,57 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
     return Scaffold(
       body: Column(
         children: <Widget>[
-          _SearchField(
+          ListSearchRow(
+            fieldKey: const ValueKey<String>('member-search'),
             controller: _search,
-            onSubmitted: (String value) =>
-                ref.read(memberQueryProvider.notifier).setQuery(value),
+            // The console's placeholder, and the three things the
+            // repository's `or()` actually matches on.
+            hintText: 'Phone, name, or member code',
+            onChanged: _onTyped,
+            onSubmitted: (String value) => _ask(value.trim()),
+            onClear: () => _ask(''),
+            trailing: _FilterButton(
+              active: filtered,
+              onInviteToApp: canBulkInvite
+                  ? () => showBulkAppInviteSheet(context)
+                  : null,
+            ),
           ),
-          _StatusChips(
-            selected: query.status,
-            onSelected: (MemberListFilter? filter) =>
-                ref.read(memberQueryProvider.notifier).setStatus(filter),
+          Reveal(
+            child: !filtered
+                ? null
+                : ActiveFilterChip(
+                    key: const ValueKey<String>('member-active-filter'),
+                    label: <String>[
+                      if (query.status != null)
+                        memberListFilterLabel(query.status),
+                      if (sort != kDefaultMemberSort) sort.label,
+                    ].join(' · '),
+                    onRemoved: () {
+                      ref.read(memberQueryProvider.notifier).setStatus(null);
+                      ref
+                          .read(memberSortProvider.notifier)
+                          .set(kDefaultMemberSort);
+                    },
+                  ),
           ),
+          const _AppAdoptionLine(),
           _CountLine(listing: listing),
           Expanded(
             child: RefreshIndicator(
-              onRefresh: () => ref.read(memberListProvider.notifier).refresh(),
-              child: AsyncValueView<MemberListState>(
+              // Pull-to-refresh is the desk saying "show me now", and "who is
+              // on the app" is half of what this list shows: re-read it with
+              // the rows, not just the rows.
+              onRefresh: () {
+                _refreshAppState();
+                return ref.read(memberListProvider.notifier).refresh();
+              },
+              child: AsyncListView<MemberListState>(
                 value: listing,
                 onRetry: () => ref.invalidate(memberListProvider),
                 isEmpty: (MemberListState state) => state.rows.isEmpty,
+                skeleton: const SkeletonRows(leading: _avatarSize),
+                emptyIcon: Icons.people_outline,
                 // The console's two empty copies, kept apart for the same
                 // reason it keeps them apart: "nobody matched" and "nobody
                 // yet" call for different next actions.
@@ -170,64 +300,63 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
                       )
                     : canRegister
                     ? FilledButton.tonal(
-                        onPressed: () => _openRegister(context),
+                        onPressed: () => openRegisterMember(context),
                         child: const Text('Register a member'),
                       )
                     : null,
                 data: (MemberListState state) {
                   // One signing round trip for the page, not one per row.
-                  final photoUrls =
-                      ref
-                          .watch(
-                            memberPhotoUrlsProvider(
-                              MemberPhotoPaths(
-                                state.rows.map(
-                                  (MemberOverview m) => m.photoPath,
+                  // Kept across pages: a longer list is a new provider, and
+                  // faces already shown must not blink while it signs.
+                  _photoUrls.addAll(
+                    ref
+                            .watch(
+                              memberPhotoUrlsProvider(
+                                MemberPhotoPaths(
+                                  state.rows.map(
+                                    (MemberOverview m) => m.photoPath,
+                                  ),
                                 ),
                               ),
-                            ),
-                          )
-                          .value ??
-                      const <String, String>{};
+                            )
+                            .value ??
+                        const <String, String>{},
+                  );
+                  // Who is on the app, a chunk of the list at a time.
+                  final Map<String, MemberAppState> appState = _watchAppState(
+                    ref,
+                    state.rows,
+                  );
                   return ListView.separated(
                     controller: _scroll,
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
                     physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.only(
+                      bottom:
+                          MediaQuery.paddingOf(context).bottom +
+                          kListBottomPadding,
+                    ),
                     itemCount: state.rows.length + (state.loadingMore ? 1 : 0),
                     separatorBuilder: (_, _) => const Divider(
                       height: 1,
-                      indent: Brand.spaceMd + 44 + Brand.spaceMd,
+                      indent: Brand.spaceMd + _avatarSize + _avatarGap,
                       endIndent: Brand.spaceMd,
                     ),
                     itemBuilder: (BuildContext context, int index) {
                       if (index >= state.rows.length) {
-                        return const Padding(
-                          padding: EdgeInsets.all(Brand.spaceMd),
-                          child: Center(
-                            child: SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          ),
+                        return const SkeletonRows(
+                          count: 1,
+                          leading: _avatarSize,
                         );
                       }
                       final MemberOverview row = state.rows[index];
                       return MemberTile(
                         member: row,
-                        photoUrl: photoUrls[row.photoPath],
-                        onTap: () => Navigator.of(context).push<void>(
-                          MaterialPageRoute<void>(
-                            builder: (_) =>
-                                MemberDetailScreen(memberId: row.id),
-                          ),
-                        ),
-                        onSendMessage: !canSendMessage
-                            ? null
-                            : () => showMemberMessageSheet(
-                                context,
-                                memberId: row.id,
-                                fullName: row.fullName,
-                              ),
+                        photoUrl: _photoUrls[row.photoPath],
+                        appState: appState[row.id],
+                        onTap: () => openMemberProfile(context, row.id),
+                        menu: MemberRowMenu(member: row),
                       );
                     },
                   );
@@ -237,93 +366,114 @@ class _MemberListScreenState extends ConsumerState<MemberListScreen> {
           ),
         ],
       ),
-      // Docked, not floating: a member's status, dues and expiry all live down
-      // the right-hand edge, which is precisely where an extended FAB parks.
-      bottomNavigationBar: canRegister
-          ? DockedAction(
-              label: 'Register',
-              icon: Icons.person_add_alt,
-              onPressed: () => _openRegister(context),
-            )
-          : null,
     );
   }
 
   void _clearFilters() {
     _search.clear();
-    ref.read(memberQueryProvider.notifier)
-      ..setQuery('')
-      ..setStatus(null);
+    _ask('');
+    ref.read(memberQueryProvider.notifier).setStatus(null);
   }
 
-  Future<void> _openRegister(BuildContext context) async {
-    await Navigator.of(context).push<String>(
-      MaterialPageRoute<String>(builder: (_) => const RegisterMemberScreen()),
-    );
-    if (!mounted) {
-      return;
-    }
-    // A registration that landed is a row this list does not have yet.
-    await ref.read(memberListProvider.notifier).refresh();
-    ref.invalidate(memberStatusCountsProvider);
+  /// Re-reads the "On app" / "Invited" chips and the adoption line. Both stay
+  /// on screen with what they had until the new answer lands (`.value` keeps
+  /// the previous data while a provider reloads), so nothing blanks.
+  void _refreshAppState() {
+    ref.invalidate(memberAppStateProvider);
+    ref.invalidate(memberAppAdoptionProvider);
   }
 }
 
-class _SearchField extends StatelessWidget {
-  const _SearchField({required this.controller, required this.onSubmitted});
+/// Invite state for the rows on screen, merged from one query per chunk so the
+/// `in (...)` filter never grows with how far the desk has scrolled. A chunk
+/// that has not loaded, or failed, simply has no chips.
+Map<String, MemberAppState> _watchAppState(
+  WidgetRef ref,
+  List<MemberOverview> rows,
+) {
+  final Map<String, MemberAppState> merged = <String, MemberAppState>{};
+  for (int i = 0; i < rows.length; i += kAppStateChunk) {
+    final MemberIdSet chunk = MemberIdSet(
+      rows
+          .sublist(i, math.min(i + kAppStateChunk, rows.length))
+          .map((MemberOverview m) => m.id),
+    );
+    merged.addAll(
+      ref.watch(memberAppStateProvider(chunk)).value ??
+          const <String, MemberAppState>{},
+    );
+  }
+  return merged;
+}
 
-  final TextEditingController controller;
-  final ValueChanged<String> onSubmitted;
+/// The status filters, the sorts, and -- for an owner or manager -- what can be
+/// done to the whole list rather than to one member.
+///
+/// The menu is the only place the status counts are shown: each entry carries
+/// its own number. `expiring` is a subset of `active`, not a sixth bucket. A
+/// failed count read just drops the numbers; the entries still filter.
+class _FilterButton extends ConsumerWidget {
+  const _FilterButton({required this.active, this.onInviteToApp});
+
+  final bool active;
+
+  /// Null hides the entry: the role may not invite in bulk.
+  final VoidCallback? onInviteToApp;
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        Brand.spaceMd,
-        Brand.spaceSm,
-        Brand.spaceMd,
-        Brand.spaceSm,
-      ),
-      // Rebuilds on typing so the clear button appears as soon as there is
-      // something to clear, not only after the next submit.
-      child: ListenableBuilder(
-        listenable: controller,
-        builder: (BuildContext context, _) => TextField(
-          key: const ValueKey<String>('member-search'),
-          controller: controller,
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(
-            prefixIcon: const Icon(Icons.search),
-            // The console's placeholder, and the three things the
-            // repository's `or()` actually matches on.
-            hintText: 'Phone, name, or member code',
-            suffixIcon: controller.text.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: 'Clear search',
-                    icon: const Icon(Icons.close),
-                    onPressed: () {
-                      controller.clear();
-                      onSubmitted('');
-                    },
-                  ),
-          ),
-          onSubmitted: onSubmitted,
-        ),
-      ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    return FilterMenuButton(
+      key: const ValueKey<String>('member-list-more'),
+      active: active,
+      itemBuilder: (BuildContext context) {
+        final MemberListFilter? status = ref.read(memberQueryProvider).status;
+        final MemberSort sort = ref.read(memberSortProvider);
+        return <PopupMenuEntry<VoidCallback>>[
+          filterMenuHeading(context, 'Show'),
+          for (final MemberListFilter? filter in _filters)
+            filterMenuChoice(
+              key: memberFilterChipKey(filter),
+              label: memberListFilterLabel(filter),
+              checked: filter == status,
+              trailing: _FilterCount(filter),
+              onChosen: () =>
+                  ref.read(memberQueryProvider.notifier).setStatus(filter),
+            ),
+          const PopupMenuDivider(),
+          filterMenuHeading(context, 'Sort by'),
+          for (final MemberSort option in MemberSort.values)
+            filterMenuChoice(
+              key: ValueKey<String>('member-sort-${option.name}'),
+              label: option.label,
+              checked: option == sort,
+              onChosen: () => ref.read(memberSortProvider.notifier).set(option),
+            ),
+          if (onInviteToApp
+              case final VoidCallback invite) ...<PopupMenuEntry<VoidCallback>>[
+            const PopupMenuDivider(),
+            filterMenuHeading(context, 'Member app'),
+            PopupMenuItem<VoidCallback>(
+              key: const ValueKey<String>('member-list-invite-to-app'),
+              value: invite,
+              child: const ListTile(
+                leading: Icon(Icons.group_add_outlined),
+                title: Text('Invite to app'),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+          ],
+        ];
+      },
     );
   }
 }
 
-/// The filter row and the only place the status counts are shown: each chip
-/// carries its own number, so there is no separate summary strip repeating the
-/// same five facts. `expiring` is a subset of `active`, not a sixth bucket.
-/// A failed count read just drops the numbers; the chips still filter.
-class _StatusChips extends ConsumerWidget {
-  const _StatusChips({required this.selected, required this.onSelected});
+/// One entry's number. The counts are first read when the menu that holds
+/// these is first opened, and fill in while it is open.
+class _FilterCount extends ConsumerWidget {
+  const _FilterCount(this.filter);
 
-  final MemberListFilter? selected;
-  final ValueChanged<MemberListFilter?> onSelected;
+  final MemberListFilter? filter;
 
   static int? _countFor(MemberListFilter? filter, MemberStatusCounts? c) {
     if (c == null) {
@@ -341,51 +491,68 @@ class _StatusChips extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final MemberStatusCounts? counts = ref
-        .watch(memberStatusCountsProvider)
-        .value;
-    final TextTheme text = Theme.of(context).textTheme;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: Brand.spaceMd),
-      child: Row(
-        children: <Widget>[
-          for (final MemberListFilter? filter in _filterChips)
-            Padding(
-              padding: const EdgeInsets.only(right: Brand.spaceSm),
-              child: FilterChip(
-                key: memberFilterChipKey(filter),
-                showCheckmark: false,
-                label: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(memberListFilterLabel(filter)),
-                    if (_countFor(filter, counts) case final int n) ...<Widget>[
-                      const SizedBox(width: Brand.spaceXs + 2),
-                      Text(
-                        '$n',
-                        style: text.labelMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: const <FontFeature>[
-                            FontFeature.tabularFigures(),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                selected: filter == selected,
-                onSelected: (_) => onSelected(filter),
-              ),
-            ),
-        ],
+    final int? n = _countFor(
+      filter,
+      ref.watch(memberStatusCountsProvider).value,
+    );
+    return n == null ? const SizedBox.shrink() : Text('$n');
+  }
+}
+
+/// "Active: 12 on app · 3 invited · 40 not invited", the console's
+/// `AppAdoptionLine` shortened to a phone's width. It counts active members
+/// only, and says so: the list's own count sits under it. "Invited" is invited
+/// and not signed in yet, and the semantics label says so. Absent until it
+/// loads, and absent if it fails: a courtesy line, not the list.
+class _AppAdoptionLine extends ConsumerWidget {
+  const _AppAdoptionLine();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppAdoption? adoption = ref.watch(memberAppAdoptionProvider).value;
+    if (adoption == null) {
+      return const SizedBox.shrink();
+    }
+    final ThemeData theme = Theme.of(context);
+    final TextStyle? muted = ListCountLine.styleOf(context);
+    final TextStyle? strong = muted?.copyWith(
+      color: theme.colorScheme.onSurface,
+      fontWeight: FontWeight.w600,
+    );
+    return Container(
+      key: const ValueKey<String>('member-app-adoption'),
+      width: double.infinity,
+      alignment: Alignment.centerLeft,
+      padding: const EdgeInsets.fromLTRB(
+        Brand.spaceMd,
+        Brand.spaceSm,
+        Brand.spaceMd,
+        0,
+      ),
+      child: Text.rich(
+        TextSpan(
+          style: muted,
+          children: <InlineSpan>[
+            const TextSpan(text: 'Active: '),
+            TextSpan(text: '${adoption.signedIn}', style: strong),
+            const TextSpan(text: ' on app · '),
+            TextSpan(text: '${adoption.invitedWaiting}', style: strong),
+            const TextSpan(text: ' invited · '),
+            TextSpan(text: '${adoption.notInvited}', style: strong),
+            const TextSpan(text: ' not invited'),
+          ],
+        ),
+        semanticsLabel:
+            'Member app, active members: ${adoption.signedIn} signed in, '
+            '${adoption.invitedWaiting} invited and not signed in yet, '
+            '${adoption.notInvited} not invited',
       ),
     );
   }
 }
 
-/// One results line under the filters. Fixed height so the list does not jump
-/// when it appears.
+/// One results line above the list. It keeps its height while empty so the
+/// list does not jump when the number appears.
 class _CountLine extends StatelessWidget {
   const _CountLine({required this.listing});
 
@@ -393,7 +560,8 @@ class _CountLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final MemberListState? state = listing.value;
+    // A failed re-read keeps the old value; its count is no longer true.
+    final MemberListState? state = listing.hasError ? null : listing.value;
     String? label;
     if (state != null && state.rows.isNotEmpty) {
       // Both numbers, because "25" alone does not say whether the desk is
@@ -402,38 +570,39 @@ class _CountLine extends StatelessWidget {
           ? '${state.rows.length} of ${state.total}'
           : '${state.total} member${state.total == 1 ? '' : 's'}';
     }
-    return Container(
-      height: 32,
-      alignment: Alignment.centerLeft,
-      padding: const EdgeInsets.symmetric(horizontal: Brand.spaceMd),
-      child: label == null
-          ? null
-          : Text(
-              label,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-    );
+    return ListCountLine(label);
   }
 }
 
-/// One member on the list: three lines, one job each.
+/// One member on the list: three lines, one job each, and the same fact in the
+/// same place on every row.
 ///
 ///  1. who: name, with the status mark on the right edge;
-///  2. identity: code and phone, secondary;
-///  3. plan: name (the only part that may be cut) and when it ends, with the
-///     amount owed on the right edge, shown only when something is owed.
+///  2. identity: code and phone, secondary, with when they last came in on the
+///     right edge, directly under the status;
+///  3. plan: name (cut first) and when it ends, then the app badge, with the
+///     amount owed on the right edge, shown only when something is owed (on a
+///     line of its own where the row cannot hold both).
 class MemberTile extends StatelessWidget {
   const MemberTile({
     required this.member,
     this.photoUrl,
     this.onTap,
-    this.onSendMessage,
+    this.menu,
+    this.today,
+    this.appState,
     super.key,
   });
 
   final MemberOverview member;
+
+  /// The org's today, for "last visit" and the end date. Defaults to `todayInOrgTimezone()`;
+  /// passed only by a test that needs a fixed day.
+  final DateTime? today;
+
+  /// Whether this member has been invited to, or signed in to, the member app.
+  /// Null when unknown (still loading, or the read failed): no chip.
+  final MemberAppState? appState;
 
   /// Signed by the list in one round trip for the whole page -- see
   /// `memberPhotoUrlsProvider`. Null is a member with no photo, or a photo
@@ -441,10 +610,8 @@ class MemberTile extends StatelessWidget {
   final String? photoUrl;
   final VoidCallback? onTap;
 
-  /// Texting a member is a one-tap action from the list, for the same reason
-  /// dialling a walk-in is (`visitor_tile.dart`): the desk works the list, not
-  /// the record. Null hides it -- the capability is checked by the caller.
-  final VoidCallback? onSendMessage;
+  /// The row's three-dot actions ([MemberRowMenu]), at the right edge.
+  final Widget? menu;
 
   @override
   Widget build(BuildContext context) {
@@ -455,45 +622,88 @@ class MemberTile extends StatelessWidget {
       color: scheme.onSurfaceVariant,
     );
 
+    final DateTime now = today ?? todayInOrgTimezone();
+    final LastVisit visit = lastVisitLabel(member.lastVisitOn, now);
+    final bool showAppChip =
+        appState != null && (appState!.isOnApp || appState!.isInvited);
+
+    // The badge moves to a line of its own before the plan's name is cut; the
+    // name is cut only when it and the date alone are wider than the row. The
+    // date answers "do they need to renew", so it goes last of all.
+    final Widget plan = Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: Brand.spaceSm,
+      children: <Widget>[
+        LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints box) => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Flexible(
+                child: Text(
+                  _planName(member),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: muted,
+                ),
+              ),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: box.maxWidth),
+                child: Text(
+                  _planTail(member, now),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (showAppChip) _AppChip(state: appState!),
+      ],
+    );
+
     return InkWell(
       onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 72),
-        child: Padding(
-          padding: const EdgeInsets.only(
-            left: Brand.spaceMd,
-            top: Brand.spaceSm + Brand.spaceXs,
-            bottom: Brand.spaceSm + Brand.spaceXs,
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: <Widget>[
-              // The face is the fastest identification at a counter.
-              MemberAvatar(fullName: member.fullName, signedUrl: photoUrl),
-              const SizedBox(width: Brand.spaceMd),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          flex: 3,
-                          child: Text(
-                            member.fullName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: text.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          Brand.spaceMd,
+          kListRowVerticalPadding,
+          // The dots are a narrow glyph in the middle of their button, which
+          // is gutter enough.
+          menu == null ? Brand.spaceMd : 0,
+          kListRowVerticalPadding,
+        ),
+        child: Row(
+          children: <Widget>[
+            // The face is the fastest identification at a counter.
+            MemberAvatar(fullName: member.fullName, signedUrl: photoUrl),
+            const SizedBox(width: _avatarGap),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints box) {
+                  // The right-hand column never takes more than half.
+                  final BoxConstraints right = BoxConstraints(
+                    maxWidth: box.maxWidth / 2,
+                  );
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              member.fullName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: text.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: Brand.spaceSm),
-                        Flexible(
-                          flex: 2,
-                          child: Align(
-                            alignment: Alignment.centerRight,
+                          const SizedBox(width: Brand.spaceSm),
+                          ConstrainedBox(
+                            constraints: right,
                             child: MemberStatusMark(
                               status: member.status,
                               daysToExpiry: member.daysToExpiry,
@@ -501,90 +711,86 @@ class MemberTile extends StatelessWidget {
                               hasMembershipHistory: member.hasMembershipHistory,
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      // Only ever seen under the Archived chip, where it says
-                      // why these rows are missing from every other view.
-                      '${member.memberCode} · ${member.phone}'
-                      '${member.isArchived ? ' · Archived' : ''}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: muted,
-                    ),
-                    const SizedBox(height: 2),
-                    // Split so the plan name is the only thing that can be
-                    // cut: the date is the half that answers "do they need to
-                    // renew".
-                    Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Row(
-                            children: <Widget>[
-                              Flexible(
-                                child: Text(
-                                  _planName(member),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: muted,
-                                ),
-                              ),
-                              Text(
-                                _planTail(member),
-                                maxLines: 1,
-                                style: muted,
-                              ),
-                            ],
+                        ],
+                      ),
+                      const SizedBox(height: Brand.spaceXs / 2),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              // "Archived" is only ever seen under that chip,
+                              // where it says why these rows are missing from
+                              // every other view.
+                              '${member.memberCode} · ${member.phone}'
+                              '${member.isArchived ? ' · Archived' : ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: muted,
+                            ),
                           ),
-                        ),
-                        if (member.hasDues) ...<Widget>[
                           const SizedBox(width: Brand.spaceSm),
-                          Text(
-                            // Money is integer paisa everywhere but here, the
-                            // render boundary (CLAUDE.md).
-                            'Due ${formatMoney(member.duePaisa)}',
-                            maxLines: 1,
-                            style: text.labelMedium?.copyWith(
-                              color: scheme.error,
-                              fontWeight: FontWeight.w700,
+                          // "Gone quiet" is what a desk scans a list for, and
+                          // the console's Last visit column answers it the
+                          // same way.
+                          ConstrainedBox(
+                            constraints: right,
+                            child: Text(
+                              visit.short,
+                              key: ValueKey<String>(
+                                'member-last-visit-${member.id}',
+                              ),
+                              semanticsLabel: 'Last visit ${visit.label}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: muted,
                             ),
                           ),
                         ],
-                      ],
-                    ),
-                  ],
-                ),
+                      ),
+                      const SizedBox(height: Brand.spaceXs / 2),
+                      SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: Brand.spaceSm,
+                          children: <Widget>[
+                            plan,
+                            if (member.hasDues)
+                              Text(
+                                // Money is integer paisa everywhere but here,
+                                // the render boundary (CLAUDE.md).
+                                'Due ${formatMoney(member.duePaisa)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: text.labelMedium?.copyWith(
+                                  color: scheme.error,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
-              if (onSendMessage != null)
-                IconButton(
-                  key: ValueKey<String>('member-send-sms-${member.id}'),
-                  onPressed: onSendMessage,
-                  icon: const Icon(Icons.sms_outlined),
-                  tooltip: 'Send ${member.fullName} an SMS',
-                  // 48dp target, flush to the edge so the status and dues
-                  // above it keep one right margin.
-                  constraints: const BoxConstraints(
-                    minWidth: 48,
-                    minHeight: 48,
-                  ),
-                )
-              else
-                const SizedBox(width: Brand.spaceMd),
-            ],
-          ),
+            ),
+            ?menu,
+          ],
         ),
       ),
     );
   }
 
-  /// The part that may be truncated: the plan's own name.
+  /// The part that may be truncated: the plan's own name. The view carries no
+  /// current plan for a lapsed member, so history tells that from "never".
   static String _planName(MemberOverview member) =>
-      member.currentPlanName ?? 'No plan';
+      member.currentPlanName ??
+      (member.hasMembershipHistory ? 'Plan ended' : 'No plan');
 
   /// The part that must survive: when it ends, or what is left of it.
-  static String _planTail(MemberOverview member) {
+  static String _planTail(MemberOverview member, DateTime today) {
     if (member.currentPlanName == null) {
       return '';
     }
@@ -592,12 +798,62 @@ class MemberTile extends StatelessWidget {
     if (ends != null) {
       // A `date` column: formatted with no timezone shift, because a calendar
       // day moved by an offset is simply the wrong day (see plain_date.dart).
-      return ' · ends ${formatPlainDate(ends)}';
+      // The year goes without saying for this year and the next 11 months.
+      final bool near =
+          ends.year == today.year ||
+          (ends.isAfter(today) &&
+              !ends.isAfter(
+                DateTime.utc(today.year, today.month + 11, today.day),
+              ));
+      return ' · ends '
+          '${near ? formatPlainDayMonth(ends) : formatPlainDate(ends)}';
     }
     final int? sessions = member.sessionsRemaining;
     if (sessions != null) {
       return ' · $sessions sessions left';
     }
     return ' · no end date';
+  }
+}
+
+/// "On app" or "Invited", at the end of the member's plan line. Console:
+/// the two badges in `members-table.tsx`.
+class _AppChip extends StatelessWidget {
+  const _AppChip({required this.state});
+
+  final MemberAppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final bool onApp = state.isOnApp;
+    final String label = onApp ? 'On app' : 'Invited';
+    final DateTime? when = onApp ? state.firstLoginAt : state.invitedAt;
+    return Tooltip(
+      // The console's titles.
+      message: onApp
+          ? 'Signed in to the app ${formatDate(when!)}'
+          : 'App invite sent ${formatDate(when!)}, not signed in yet',
+      child: Container(
+        key: ValueKey<String>(onApp ? 'member-on-app' : 'member-invited'),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+        decoration: BoxDecoration(
+          // "On app" is filled, "Invited" is an outline: the console's
+          // secondary and outline badges.
+          color: onApp ? scheme.secondaryContainer : null,
+          border: onApp ? null : Border.all(color: scheme.outlineVariant),
+          borderRadius: BorderRadius.circular(Brand.radiusLarge),
+        ),
+        child: Text(
+          label,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: onApp
+                ? scheme.onSecondaryContainer
+                : scheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
   }
 }

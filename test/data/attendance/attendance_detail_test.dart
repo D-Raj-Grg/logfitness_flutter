@@ -101,7 +101,7 @@ void main() {
     expect(visit.method, AttendanceMethod.card);
     expect(visit.deviceId, '88888888-8888-8888-8888-888888888888');
     expect(visit.deviceName, 'Front door');
-    expect(visit.checkedInByLabel, 'Device · Front door');
+    expect(visit.checkedInByLabel, 'Front door');
   });
 
   test('a row with neither a person nor a device shows a placeholder', () {
@@ -113,6 +113,23 @@ void main() {
     );
 
     expect(visit.checkedInByLabel, '—');
+  });
+
+  test('minutesIn is the stay, and null while the visit is open', () {
+    expect(AttendanceDetail.fromJson(_row()).minutesIn, isNull);
+
+    // In at 00:45, out at 02:00.
+    final visit = AttendanceDetail.fromJson(
+      _row(checkedOutAt: '2026-09-09T02:00:00Z'),
+    );
+    expect(visit.minutesIn, 75);
+
+    // Fractional, as the console's `minutesIn` is: rounding is the
+    // formatter's job.
+    final short = AttendanceDetail.fromJson(
+      _row(checkedOutAt: '2026-09-09T00:45:30Z'),
+    );
+    expect(short.minutesIn, 0.5);
   });
 
   test('AttendanceMethod covers the whole Postgres enum', () {

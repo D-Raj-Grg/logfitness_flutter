@@ -6,17 +6,28 @@
 // `staff_capabilities.dart` for the full statement of that rule: RLS is what
 // actually refuses, and its refusal must always be rendered.
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:logfitness_flutter/features/attendance/check_in_screen.dart';
+import 'package:logfitness_flutter/features/attendance/check_in_destination.dart';
+import 'package:logfitness_flutter/features/cards/cards_screen.dart';
+import 'package:logfitness_flutter/features/dashboard/dashboard_screen.dart';
 import 'package:logfitness_flutter/features/members/member_list_screen.dart';
 import 'package:logfitness_flutter/features/notifications/messages_screen.dart';
 import 'package:logfitness_flutter/features/settings/settings_screen.dart';
-import 'package:logfitness_flutter/features/payments/arrears_screen.dart';
 import 'package:logfitness_flutter/features/payments/collection_sheet_screen.dart';
+import 'package:logfitness_flutter/features/phone/inbox_screen.dart';
+import 'package:logfitness_flutter/features/phone/phone_unread_controller.dart';
+import 'package:logfitness_flutter/features/reports/reports_home_screen.dart';
+
+import 'package:logfitness_flutter/features/requests/requests_controller.dart';
+import 'package:logfitness_flutter/features/requests/requests_screen.dart';
+import 'package:logfitness_flutter/features/staff/staff_badge_refresh.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
+import 'package:logfitness_flutter/features/staff/staff_no_screens_screen.dart';
+import 'package:logfitness_flutter/features/staff_admin/staff_list_screen.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_log_screen.dart';
 
-/// The labelled sections of the More menu, in the order they are shown.
+/// The labelled sections of the side menu, in the order they are shown.
 enum StaffDestinationGroup {
   daily('Front desk'),
   insight('Reports and messages'),
@@ -36,16 +47,15 @@ class StaffDestination {
     required this.selectedIcon,
     this.requires,
     this.requiresAny,
-    this.builder,
-    this.alwaysOverflow = false,
+    required this.builder,
+    this.badge,
     this.group = StaffDestinationGroup.daily,
-    this.description = '',
   });
 
   /// Stable identifier, used as the widget key and in tests. Never shown.
   final String id;
 
-  /// The label under the bottom-bar icon and in the More sheet.
+  /// The label under the bottom-bar icon and in the side menu.
   final String label;
 
   final IconData icon;
@@ -65,27 +75,25 @@ class StaffDestination {
   /// `messages_screen.dart`.
   final Set<StaffCapability>? requiresAny;
 
-  /// The screen behind this destination. `null` until the sub-project that
-  /// owns it lands (TASKS.md, "Staff parity programme"), at which point the
-  /// shell renders [StaffPlaceholderScreen] instead — so adding a
-  /// destination stays a single entry here whether or not its screen exists.
-  final Widget Function()? builder;
+  /// The screen behind this destination. Required: a destination is not listed
+  /// until its screen exists.
+  final Widget Function() builder;
 
-  /// Keeps this destination out of the bottom bar even when there is room
-  /// for it, so it is only ever reached through More.
+  /// A count to show on this destination's icon -- pending requests, say --
+  /// in the side menu and, for a destination on it, the bottom bar. `null`
+  /// (the default) means this destination never carries a badge.
   ///
-  /// Check-in is the one entry that wants this. The counter's phone is not
-  /// the door: check-in happens on the scanner/kiosk, and putting it in a
-  /// bar slot cost a slot and made it the shell's landing screen — which is
-  /// how an owner signing in got a check-in console and a keyboard instead
-  /// of their members.
-  final bool alwaysOverflow;
+  /// Called while the menu or bar builds, with that widget's [WidgetRef], so
+  /// the hook may `ref.watch` a provider and the badge then follows it. It
+  /// returns `null` or `0` for "nothing to show": the badge is hidden rather
+  /// than rendered as a zero.
+  ///
+  /// A top-level function rather than a closure, for the same reason as
+  /// [builder]: it keeps [staffDestinations] `const`.
+  final int? Function(WidgetRef ref)? badge;
 
-  /// Which labelled section of the More menu this belongs to.
+  /// Which labelled section of the side menu this belongs to.
   final StaffDestinationGroup group;
-
-  /// One short line under the label in the More menu. Empty for none.
-  final String description;
 
   /// Whether [capabilities] is offered this destination.
   bool isVisibleTo(Set<StaffCapability> capabilities) {
@@ -101,22 +109,32 @@ class StaffDestination {
 
 /// Every staff destination, in the order they are offered.
 ///
-/// Ordering is load-bearing: [primaryDestinations] takes the first few
-/// visible entries for the bottom bar and [overflowDestinations] takes the
-/// rest, so the most-used counter screens are listed first. The eventual
-/// target is parity with the console's ~19 routes (TASKS.md, "Staff parity
-/// programme"), which is why the tail of this list is expected to grow and
-/// why the split is computed rather than hand-maintained.
+/// Ordering is load-bearing in two ways. [primaryDestinations] takes the
+/// first few visible entries for the bottom bar, so the most-used counter
+/// screens are listed first and a destination that should be reachable only
+/// from the side menu (Check-in, today) is declared after them. And the side
+/// menu lists everything visible, grouped by [StaffDestination.group] and in
+/// declaration order within a group. The eventual target is parity with the
+/// console's ~19 routes (TASKS.md, "Staff parity programme"), which is why the
+/// tail of this list is expected to grow and why the bar is computed rather
+/// than hand-maintained.
 const List<StaffDestination> staffDestinations = <StaffDestination>[
-  // Members is first because it is what the shell opens on: the record is
-  // the thing every other counter task starts from — renew, collect, freeze,
-  // record a departure — and it is the one screen no staff role is without.
+  // The console's home page, and what the shell opens on. Ungated: each of its
+  // panels decides for itself what this person may see.
+  StaffDestination(
+    id: dashboardDestinationId,
+    label: 'Home',
+    icon: Icons.dashboard_outlined,
+    selectedIcon: Icons.dashboard,
+    builder: _dashboardScreen,
+  ),
+  // Members comes next because the record is the thing every other counter
+  // task starts from — renew, collect, freeze, record a departure.
   StaffDestination(
     id: 'members',
     label: 'Members',
     icon: Icons.people_outline,
     selectedIcon: Icons.people,
-    description: 'Find, renew and look after members',
     requires: StaffCapability.lookUpMember,
     builder: _membersScreen,
   ),
@@ -125,41 +143,27 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
     label: 'Visitors',
     icon: Icons.meeting_room_outlined,
     selectedIcon: Icons.meeting_room,
-    description: 'Walk-ins and follow-ups',
     requires: StaffCapability.walkInSignup,
     builder: _visitorsScreen,
+    // App bookings nobody has acted on yet (Task 2.4).
+    badge: visitorsBadge,
   ),
   StaffDestination(
     id: 'collection',
     label: 'Collection',
     icon: Icons.payments_outlined,
     selectedIcon: Icons.payments,
-    description: 'Payments taken today and the cash drawer',
     requires: StaffCapability.viewTodaysCollection,
     builder: _collectionScreen,
   ),
-  // Trainers have no other destination — PLANNING.md §4 gives them classes
-  // and nothing else — so this entry is what keeps their shell from being
-  // empty. It is not in the brief's initial list; it is in §4.
-  StaffDestination(
-    id: 'classes',
-    label: 'Classes',
-    icon: Icons.event_outlined,
-    selectedIcon: Icons.event,
-    description: 'Your classes and who is booked',
-    requires: StaffCapability.manageOwnClasses,
-  ),
-  // Arrears is the only report built, and it is the one a counter acts on
-  // rather than reads, so it is what Reports opens on. Phase 6's ranged
-  // collection and expiring-soon dashboards land beside it later; when they
-  // do this becomes an index and arrears becomes a row in it.
+  // The console's `/reports`: the overview and a way into each report,
+  // Arrears among them (`reports_home_screen.dart`).
   StaffDestination(
     id: 'reports',
     label: 'Reports',
     icon: Icons.bar_chart_outlined,
     selectedIcon: Icons.bar_chart,
     group: StaffDestinationGroup.insight,
-    description: 'Who owes money and for how long',
     requires: StaffCapability.viewBranchReports,
     builder: _reportsScreen,
   ),
@@ -169,50 +173,117 @@ const List<StaffDestination> staffDestinations = <StaffDestination>[
   // alerts — rather than as the SMS the gym sent a member last night. The
   // console can call it Notifications because a browser has no such shade.
   //
-  // Landing behind More is correct rather than a compromise. With five bar
-  // slots an owner reaches this through one extra tap, and this is a screen
-  // the desk *reads* — did last night's reminders go out — not one it works
-  // from. Members, Collection and Check-in are the working surfaces and they
-  // keep the slots.
+  // Being declared after the bar's four slots is correct rather than a
+  // compromise: this is a screen the desk *reads* — did last night's
+  // reminders go out — not one it works from, so for an owner it lives in the
+  // side menu. (A front desk has no Reports, so Messages is its fourth tab.)
   StaffDestination(
     id: 'notifications',
     label: 'Messages',
     icon: Icons.sms_outlined,
     selectedIcon: Icons.sms,
     group: StaffDestinationGroup.insight,
-    description: 'Messages sent, and announcements to everyone',
     requiresAny: <StaffCapability>{
       StaffCapability.viewNotificationLog,
       StaffCapability.sendAnnouncement,
     },
     builder: _messagesScreen,
   ),
-  // Behind More by [alwaysOverflow], not by ordering — see that field.
+  // The gym SIM as a phone: the SMS members text back, the calls nobody
+  // answered, the numbers that get no offers. It is not "Messages" above, which
+  // is what the gym *sent*; this is what came *in*, and the reply box. Drawer
+  // only, by ordering (declared after the bar's four), owner and manager only
+  // (`usePhone`). The badge is unread texts plus unseen calls; when and how it
+  // is re-read is written on `phoneBadge`'s file.
+  StaffDestination(
+    id: kPhoneDestinationId,
+    label: 'Phone',
+    icon: Icons.phone_outlined,
+    selectedIcon: Icons.phone,
+    group: StaffDestinationGroup.insight,
+    requires: StaffCapability.usePhone,
+    badge: phoneBadge,
+    builder: _phoneScreen,
+  ),
+  // Side menu only for every role with a counter, by ordering: this is
+  // declared after their first four, so it never takes a bar slot and never
+  // becomes the shell's landing screen. The counter's phone is not the
+  // door: check-in happens on the scanner/kiosk, and when it did take a bar
+  // slot an owner signing in landed on a check-in console and a keyboard
+  // instead of their members. `staff_shell_test.dart` pins this per role.
   StaffDestination(
     id: 'check-in',
     label: 'Check-in',
     icon: Icons.qr_code_scanner_outlined,
     selectedIcon: Icons.qr_code_scanner,
-    description: 'Scan or look up a member at the door',
-    requires: StaffCapability.checkIn,
+    // Two tabs, each with its own gate: the console (`checkIn`) and the
+    // history (`checkin.view`, as the console's `/check-in/history`). Either
+    // one is enough to be offered the destination -- see
+    // `check_in_destination.dart`.
+    requiresAny: <StaffCapability>{
+      StaffCapability.checkIn,
+      StaffCapability.viewCheckIns,
+    },
     builder: _checkInScreen,
-    alwaysOverflow: true,
+  ),
+  // Side menu only, by the same ordering: the desk reaches for a card when a
+  // member asks for one or hands one back, which is a thing it does from a
+  // member's profile or this list, not the screen it works from all day. The
+  // console lists Cards beside Members; here it follows Check-in, which is
+  // also a lookup by something the desk is holding.
+  StaffDestination(
+    id: 'cards',
+    label: 'Cards',
+    icon: Icons.credit_card_outlined,
+    selectedIcon: Icons.credit_card,
+    requires: StaffCapability.manageCards,
+    builder: _cardsScreen,
+  ),
+  // Staff administration, moved here from the console by an owner decision
+  // on 2026-12-10 (CLAUDE.md, "Scope discipline"). Side menu only, by
+  // ordering: it is declared after every role's first four destinations, so
+  // it never takes a bar slot. Owners and managers (`manageStaff`); RLS
+  // bounds a manager to front desk and trainers at their own branches.
+  StaffDestination(
+    id: 'staff',
+    label: 'Staff',
+    icon: Icons.badge_outlined,
+    selectedIcon: Icons.badge,
+    group: StaffDestinationGroup.account,
+    requires: StaffCapability.manageStaff,
+    builder: _staffScreen,
+  ),
+  // What members asked for from outside the counter: renewals from the card
+  // balance page and new PINs from the LOG Fitness app. Side menu only, by ordering -- declared after every role's
+  // first four -- because the count on its badge is what brings the desk
+  // here, not a tap at thumb reach. The console's `/members/requests`.
+  StaffDestination(
+    id: 'requests',
+    label: 'Requests',
+    icon: Icons.notifications_active_outlined,
+    selectedIcon: Icons.notifications_active,
+    requires: StaffCapability.handleMemberRequests,
+    builder: _requestsScreen,
+    badge: requestsBadge,
   ),
   // Settings is the signed-in person's own account and preferences — sign
   // out, app version, theme — not the org administration the console keeps
-  // under `/settings`. Branch and staff administration stays on the web
-  // console (CLAUDE.md, "Scope discipline"), so no role is gated out of this
-  // one.
+  // under `/settings`. Creating branches stays on the web console (CLAUDE.md,
+  // "Scope discipline"), and staff administration is its own destination
+  // above, so no role is gated out of this one.
   StaffDestination(
     id: 'settings',
     label: 'Settings',
     icon: Icons.settings_outlined,
     selectedIcon: Icons.settings,
     group: StaffDestinationGroup.account,
-    description: 'Gym details, messaging and appearance',
     builder: _settingsScreen,
   ),
 ];
+
+/// Today at a glance. A top-level function rather than a closure so
+/// [staffDestinations] can stay `const`.
+Widget _dashboardScreen() => const DashboardScreen();
 
 /// The member list, sub-project C's screen. It replaces the Phase 1 phone
 /// lookup panel, which searched one column and could not say which people it
@@ -224,9 +295,13 @@ Widget _membersScreen() => const MemberListScreen();
 /// [staffDestinations] can stay `const`.
 Widget _settingsScreen() => const SettingsScreen();
 
-/// The counter's check-in console. A top-level function rather than a closure
-/// so [staffDestinations] can stay `const`.
-Widget _checkInScreen() => const CheckInScreen();
+/// The check-in console and the attendance log. A top-level function rather
+/// than a closure so [staffDestinations] can stay `const`.
+Widget _checkInScreen() => const CheckInDestination();
+
+/// Printed card stock and who holds a card. A top-level function rather than
+/// a closure so [staffDestinations] can stay `const`.
+Widget _cardsScreen() => const CardsScreen();
 
 /// The visitor log, sub-project B's screen. A top-level function rather than
 /// a closure so [staffDestinations] can stay `const`.
@@ -236,55 +311,105 @@ Widget _visitorsScreen() => const VisitorLogScreen();
 /// closure so [staffDestinations] can stay `const`.
 Widget _collectionScreen() => const CollectionSheetScreen();
 
-/// Who owes money, sub-project D's other screen. A top-level function rather
-/// than a closure so [staffDestinations] can stay `const`.
-Widget _reportsScreen() => const ArrearsScreen();
+/// The reports overview and index. A top-level function rather than a closure
+/// so [staffDestinations] can stay `const`.
+Widget _reportsScreen() => const ReportsHomeScreen();
 
 /// The delivery log, sub-project H's screen. A top-level function rather than
 /// a closure so [staffDestinations] can stay `const`.
 Widget _messagesScreen() => const MessagesScreen();
 
-/// How many destinations the bottom bar shows before the rest move behind
-/// "More".
-///
-/// Five, which is Material 3's maximum for a [NavigationBar]. It was four,
-/// and four was costing more than it saved: with the fifth slot spent on More
-/// itself, an owner reached only three real destinations from the bar and
-/// Collection — the day's money, which a desk opens constantly — sat behind an
-/// extra tap. At five, a front desk gets its whole surface with no overflow at
-/// all, and an owner gets Collection on the bar.
-const int maxPrimaryDestinations = 5;
+/// Staff administration. A top-level function rather than a closure so
+/// [staffDestinations] can stay `const`.
+Widget _staffScreen() => const StaffListScreen();
 
-/// The destinations [capabilities] is offered, in declaration order.
-List<StaffDestination> destinationsFor(Set<StaffCapability> capabilities) =>
-    staffDestinations
-        .where((destination) => destination.isVisibleTo(capabilities))
-        .toList(growable: false);
+/// The SIM inbox, Task 5.3's screen. A top-level function rather than a
+/// closure so [staffDestinations] can stay `const`.
+Widget _phoneScreen() => const PhoneInboxScreen();
 
-/// The destinations that get a slot in the bottom bar.
+/// Member requests. A top-level function rather than a closure so
+/// [staffDestinations] can stay `const`.
+Widget _requestsScreen() => const RequestsScreen();
+
+/// How many destinations the bottom bar shows; every other destination is
+/// reached from the side menu, which lists all of them.
 ///
-/// [StaffDestination.alwaysOverflow] entries never take a slot. When what is
-/// left fits and nothing was forced out, More is not rendered and all of them
-/// are primary; otherwise one slot is surrendered to More so the overflow is
-/// reachable.
-List<StaffDestination> primaryDestinations(List<StaffDestination> visible) {
-  final List<StaffDestination> barred = visible
-      .where((destination) => !destination.alwaysOverflow)
+/// Four, so the desk's counter screens stay one tap away at thumb reach. The
+/// bar does not have a "More" slot any more: the side menu is the way to
+/// everything else, so the bar is simply the first four visible destinations
+/// (Material 3 allows up to five).
+const int maxPrimaryDestinations = 4;
+
+/// The destinations the app offers, as a provider so a test can swap the list
+/// (to give one a badge, say) without the shell, the menu and
+/// [ActiveStaffDestination] each needing a seam of their own. In the app it is
+/// always [staffDestinations].
+final staffDestinationsProvider = Provider<List<StaffDestination>>(
+  (ref) => staffDestinations,
+);
+
+/// Stands first when a role is offered nothing but the ungated destinations
+/// (Settings): the account works, there is just no screen for it here.
+const StaffDestination noScreensDestination = StaffDestination(
+  id: 'no-screens',
+  label: 'Welcome',
+  icon: Icons.waving_hand_outlined,
+  selectedIcon: Icons.waving_hand,
+  builder: _noScreensScreen,
+);
+
+Widget _noScreensScreen() => const StaffNoScreensScreen();
+
+/// The destinations [capabilities] is offered, in declaration order, led by
+/// [noScreensDestination] when none of the gated ones is among them.
+///
+/// [from] is the list to filter -- [staffDestinations] unless a caller read it
+/// from [staffDestinationsProvider].
+List<StaffDestination> destinationsFor(
+  Set<StaffCapability> capabilities, {
+  List<StaffDestination> from = staffDestinations,
+}) {
+  final List<StaffDestination> offered = from
+      .where((destination) => destination.isVisibleTo(capabilities))
       .toList(growable: false);
-  final bool needsMore =
-      barred.length != visible.length || barred.length > maxPrimaryDestinations;
-  if (!needsMore) return barred;
-  final int slots = maxPrimaryDestinations - 1;
-  return barred.length <= slots ? barred : barred.sublist(0, slots);
+  final bool nothingGated = from.any(_isGated) && !offered.any(_isGated);
+  return nothingGated
+      ? <StaffDestination>[noScreensDestination, ...offered]
+      : offered;
 }
 
-/// The destinations that live behind More, in declaration order. Empty when
-/// everything fits in the bar.
-List<StaffDestination> overflowDestinations(List<StaffDestination> visible) {
-  final Set<String> primary = primaryDestinations(
-    visible,
-  ).map((destination) => destination.id).toSet();
-  return visible
-      .where((destination) => !primary.contains(destination.id))
-      .toList(growable: false);
+bool _isGated(StaffDestination destination) =>
+    destination.requires != null || destination.requiresAny != null;
+
+/// The destinations that get a slot in the bottom bar: the first
+/// [maxPrimaryDestinations] of [visible], in declaration order.
+///
+/// Fewer than that when the role is offered fewer; the shell draws no bar at
+/// all for fewer than two, which `NavigationBar` asserts on.
+List<StaffDestination> primaryDestinations(List<StaffDestination> visible) =>
+    visible.length <= maxPrimaryDestinations
+    ? visible
+    : visible.sublist(0, maxPrimaryDestinations);
+
+/// [icon] for [destination], wearing its count badge when
+/// [StaffDestination.badge] yields a positive number.
+///
+/// Used by the side menu and the bottom bar, so a destination that is on both
+/// shows the same count on both. Must be called while building a widget that
+/// owns [ref]: the hook may `ref.watch`, and the badge follows what it
+/// watches.
+Widget staffDestinationIcon(
+  WidgetRef ref,
+  StaffDestination destination,
+  IconData icon,
+) {
+  final int count = destination.badge?.call(ref) ?? 0;
+  final Icon glyph = Icon(icon);
+  return count > 0 ? Badge.count(count: count, child: glyph) : glyph;
 }
+
+/// Whether [destination] has a count to show right now. For the shell's menu
+/// button, which asks about destinations that are not on the bar. Same rules
+/// and same caller requirements as [staffDestinationIcon].
+bool staffDestinationHasBadge(WidgetRef ref, StaffDestination destination) =>
+    (destination.badge?.call(ref) ?? 0) > 0;

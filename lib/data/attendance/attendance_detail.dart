@@ -63,12 +63,23 @@ abstract class AttendanceDetail with _$AttendanceDetail {
   /// console's TASKS.md, which is why a very old open visit is possible.
   bool get isOpen => checkedOutAt == null;
 
+  /// Minutes between check-in and check-out; null while the visit is open.
+  /// The console's `minutesIn`: fractional, rounded only when spoken
+  /// (`formatMinutesIn`).
+  double? get minutesIn {
+    final DateTime? out = checkedOutAt;
+    final DateTime? inAt = checkedInAt;
+    if (out == null || inAt == null) {
+      return null;
+    }
+    return out.difference(inAt).inMilliseconds / 60000;
+  }
+
   /// Let in despite the membership saying otherwise. Worth surfacing: it is
   /// the row a manager looks for when a month's numbers do not add up.
   bool get wasOverridden => isOverride;
 
   /// Who let them in: the staff member, else the reader that took the tap,
   /// else a placeholder -- never a guess.
-  String get checkedInByLabel =>
-      checkedInByName ?? (deviceName == null ? '—' : 'Device · $deviceName');
+  String get checkedInByLabel => checkedInByName ?? deviceName ?? '—';
 }

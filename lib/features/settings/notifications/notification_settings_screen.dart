@@ -1,13 +1,14 @@
 // Settings → Notifications. Owner only.
 //
-// Port of `logfitness_saas/app/(app)/settings/notifications/page.tsx`, laid out
-// the same way and for the same reason: three channel tabs carrying one gateway
-// form each, and then -- outside the tabs, because they are not per-channel --
-// the reminder schedule and the gym's own wording.
+// Port of `logfitness_saas/app/(app)/settings/notifications/page.tsx`, in the
+// same three parts: "Sending" (the SMS route, then one collapsible gateway per
+// channel), "Automatic messages" (which rules are on, and when) and "Wording".
 //
-// **The tab labels carry the state of all three channels.** That tri-state is
-// the console's 2026-09-12 change and it exists so a gym with SMS working and
-// email half-configured does not have to click twice to find that out.
+// Where the phone differs from the console is layout: everything is collapsed
+// until asked for, and the longer explanations sit behind info buttons.
+//
+// **Each gateway row carries that channel's state**, so a gym with SMS working
+// and email half-configured does not have to open anything to see it.
 //
 // Owner-only twice over. `StaffCapability.configureNotifications` decides
 // whether the row in Settings is offered and whether this screen renders; RLS
@@ -22,14 +23,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/notifications/notification_provider.dart';
+import 'package:logfitness_flutter/data/notifications/sms_route.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_view.dart';
 import 'package:logfitness_flutter/features/notifications/notification_labels.dart';
+import 'package:logfitness_flutter/features/notifications/sms_route_controllers.dart';
+import 'package:logfitness_flutter/features/settings/notifications/disclosure.dart';
 import 'package:logfitness_flutter/features/settings/notifications/gateway_form.dart';
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_controllers.dart';
 import 'package:logfitness_flutter/features/settings/notifications/rules_form.dart';
+import 'package:logfitness_flutter/features/settings/notifications/sms/sms_sending_section.dart';
 import 'package:logfitness_flutter/features/settings/notifications/template_editor.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
@@ -40,9 +46,9 @@ const List<NotificationChannel> kNotificationChannels = <NotificationChannel>[
   NotificationChannel.email,
 ];
 
-/// What one channel's tab says under its name.
+/// What one channel's row says about itself.
 enum ChannelReadiness {
-  /// An active gateway with a token stored. Messages on this channel go out.
+  /// An active gateway with a token stored.
   connected,
 
   /// A gateway exists but `is_active` is false. Nothing goes out, and nothing
@@ -62,7 +68,7 @@ enum ChannelReadiness {
 String channelReadinessLabel(ChannelReadiness readiness) => switch (readiness) {
   ChannelReadiness.connected => 'Connected',
   ChannelReadiness.paused => 'Paused',
-  ChannelReadiness.noToken => 'No token yet',
+  ChannelReadiness.noToken => 'No token',
   ChannelReadiness.notSetUp => 'Not set up',
 };
 
@@ -80,7 +86,6 @@ class NotificationSettingsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final ThemeData theme = Theme.of(context);
     final bool allowed = ref
         .watch(staffCapabilitiesProvider)
         .contains(StaffCapability.configureNotifications);
@@ -97,34 +102,48 @@ class NotificationSettingsScreen extends ConsumerWidget {
       );
     }
 
-    final AsyncValue<GatewaySettings> gateways = ref.watch(
-      notificationGatewaysProvider,
-    );
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Notifications')),
-      body: AsyncValueView<GatewaySettings>(
-        value: gateways,
-        onRetry: () => ref.invalidate(notificationGatewaysProvider),
-        data: (GatewaySettings settings) => ListView(
-          padding: const EdgeInsets.all(Brand.spaceMd),
+    // Nothing above the tabs waits on a read: a save invalidates the reads, and
+    // a spinner in place of the tabs would throw the owner back to the first.
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Notifications')),
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Text(
-              'Choose how each channel sends, when reminders go out, and what '
-              'they say. Your gym uses its own SMS account, so the credits and '
-              'sender ID are yours. Tokens are stored encrypted and can be '
-              'replaced or cleared, never read back.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+            const TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              tabs: <Widget>[
+                Tab(
+                  key: ValueKey<String>('notifications-tab-sending'),
+                  text: 'Sending',
+                ),
+                Tab(
+                  key: ValueKey<String>('notifications-tab-messages'),
+                  text: 'Automatic messages',
+                ),
+                Tab(
+                  key: ValueKey<String>('notifications-tab-wording'),
+                  text: 'Wording',
+                ),
+              ],
+            ),
+            const Expanded(
+              child: TabBarView(
+                children: <Widget>[
+                  _TabPage(
+                    children: <Widget>[
+                      SmsSendingSection(),
+                      SizedBox(height: Brand.spaceMd),
+                      _Gateways(),
+                    ],
+                  ),
+                  _TabPage(children: <Widget>[RulesForm()]),
+                  _TabPage(children: <Widget>[TemplateEditor()]),
+                ],
               ),
             ),
-            const SizedBox(height: Brand.spaceMd),
-            _ChannelTabs(settings: settings),
-            const SizedBox(height: Brand.spaceLg),
-            const RulesForm(),
-            const SizedBox(height: Brand.spaceLg),
-            const TemplateEditor(),
-            const SizedBox(height: Brand.spaceXl),
           ],
         ),
       ),
@@ -132,104 +151,188 @@ class NotificationSettingsScreen extends ConsumerWidget {
   }
 }
 
-/// The three tabs and the one gateway form under whichever is selected.
-///
-/// A `TabBarView` is deliberately not used here. It sizes itself to its
-/// constraints, and inside a scrolling column there are none -- while the form
-/// under each tab is a different height depending on the gateway chosen, so
-/// there is no honest fixed height to give it either. Rendering only the
-/// selected channel's form keeps the tabs, the scroll and the variable height
-/// all working together.
-class _ChannelTabs extends StatelessWidget {
-  const _ChannelTabs({required this.settings});
+/// One tab's scroll view, kept alive once visited so that half-typed text
+/// survives a look at another tab.
+class _TabPage extends StatefulWidget {
+  const _TabPage({required this.children});
 
+  final List<Widget> children;
+
+  @override
+  State<_TabPage> createState() => _TabPageState();
+}
+
+class _TabPageState extends State<_TabPage> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(
+        Brand.spaceMd,
+        Brand.spaceMd,
+        Brand.spaceMd,
+        Brand.spaceXl,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: widget.children,
+      ),
+    );
+  }
+}
+
+const String _kGatewaysAbout =
+    'Your own accounts, so the credits and sender IDs are yours. Tokens are '
+    'stored encrypted and cannot be read back, only replaced or cleared.';
+
+/// The three channels' own gateway accounts, one collapsed row each. On the SIM
+/// route the lot sits behind a single row.
+class _Gateways extends ConsumerWidget {
+  const _Gateways();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ThemeData theme = Theme.of(context);
+    final AsyncValue<GatewaySettings> gateways = ref.watch(
+      notificationGatewaysProvider,
+    );
+    final AsyncValue<SmsSendingStatus?> sending = ref.watch(
+      smsSendingStatusProvider,
+    );
+
+    if (gateways.hasError) {
+      return AsyncValueView<GatewaySettings>(
+        skeleton: const SkeletonRows(count: 3),
+        value: gateways,
+        onRetry: () => ref.invalidate(notificationGatewaysProvider),
+        data: (GatewaySettings _) => const SizedBox.shrink(),
+      );
+    }
+    // The rows decide whether SMS starts open once, when first built, so the
+    // route has to be known (or have failed) by then.
+    if (!gateways.hasValue || !(sending.hasValue || sending.hasError)) {
+      return const SkeletonRows(count: 3);
+    }
+
+    final GatewaySettings settings = gateways.requireValue;
+    final SmsRoute? route = (sending.value?.routeGuessed ?? true)
+        ? null
+        : sending.value!.route;
+    final Widget rows = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (final NotificationChannel channel in kNotificationChannels)
+          _GatewayRow(
+            key: ValueKey<String>('gateway-row-${channel.wire}'),
+            channel: channel,
+            settings: settings,
+            initiallyExpanded:
+                channel == NotificationChannel.sms && route == SmsRoute.gateway,
+          ),
+      ],
+    );
+    const Widget about = InfoButton(
+      title: 'Gateways',
+      message: _kGatewaysAbout,
+    );
+
+    if (route == SmsRoute.sim) {
+      return Card(
+        clipBehavior: Clip.antiAlias,
+        child: ExpansionTile(
+          key: const ValueKey<String>('paid-gateways'),
+          expansionAnimationStyle: disclosureAnimation(context),
+          maintainState: true,
+          shape: const Border(),
+          collapsedShape: const Border(),
+          title: const Row(
+            children: <Widget>[
+              Flexible(child: Text('Paid gateways')),
+              about,
+            ],
+          ),
+          // Viber and email still go out through theirs.
+          subtitle: const Text('SMS: not used while SMS go through the SIM'),
+          children: <Widget>[rows],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Flexible(
+              child: Text('Gateways', style: theme.textTheme.titleSmall),
+            ),
+            about,
+          ],
+        ),
+        Card(clipBehavior: Clip.antiAlias, child: rows),
+      ],
+    );
+  }
+}
+
+class _GatewayRow extends StatelessWidget {
+  const _GatewayRow({
+    required this.channel,
+    required this.settings,
+    required this.initiallyExpanded,
+    super.key,
+  });
+
+  final NotificationChannel channel;
   final GatewaySettings settings;
+  final bool initiallyExpanded;
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final NotificationProvider? gateway = settings.forChannel(channel);
+    final bool hasToken = settings.tokenFor(gateway);
+    final ChannelReadiness readiness = channelReadiness(gateway, hasToken);
 
-    return DefaultTabController(
-      length: kNotificationChannels.length,
-      child: Builder(
-        builder: (BuildContext context) {
-          final TabController controller = DefaultTabController.of(context);
-
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              TabBar(
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                tabs: <Widget>[
-                  for (final NotificationChannel channel
-                      in kNotificationChannels)
-                    Tab(
-                      key: ValueKey<String>('channel-tab-${channel.wire}'),
-                      // Two lines, so the default 46 is not enough: the state
-                      // word sits under the channel name rather than beside
-                      // it, which is what keeps three tabs on a phone.
-                      height:
-                          56 *
-                          MediaQuery.textScalerOf(context).scale(1).clamp(1, 2),
-                      child: Builder(
-                        builder: (BuildContext context) {
-                          final ChannelReadiness readiness = channelReadiness(
-                            settings.forChannel(channel),
-                            settings.tokenFor(settings.forChannel(channel)),
-                          );
-                          final bool ok =
-                              readiness == ChannelReadiness.connected;
-                          final bool problem =
-                              readiness == ChannelReadiness.noToken;
-                          return Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Text(notificationChannelLabel(channel)),
-                              Text(
-                                channelReadinessLabel(readiness),
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: problem
-                                      ? theme.colorScheme.error
-                                      : ok
-                                      ? theme.colorScheme.primary
-                                      : theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: Brand.spaceMd),
-              AnimatedBuilder(
-                animation: controller,
-                builder: (BuildContext context, Widget? _) {
-                  final NotificationChannel channel =
-                      kNotificationChannels[controller.index];
-                  final NotificationProvider? gateway = settings.forChannel(
-                    channel,
-                  );
-
-                  return GatewayForm(
-                    // Keyed on the row itself, so a save rebuilds the form
-                    // from what the database ended up with rather than from
-                    // whatever was typed into it.
-                    key: ValueKey<String>(
-                      'gateway-${channel.wire}-${gateway?.id}-${gateway?.updatedAt}',
-                    ),
-                    channel: channel,
-                    gateway: gateway,
-                    hasToken: settings.tokenFor(gateway),
-                  );
-                },
-              ),
-            ],
-          );
-        },
+    return ExpansionTile(
+      key: ValueKey<String>('channel-tab-${channel.wire}'),
+      initiallyExpanded: initiallyExpanded,
+      expansionAnimationStyle: disclosureAnimation(context),
+      // Closing a row must not throw away what was typed into it.
+      maintainState: true,
+      shape: const Border(),
+      collapsedShape: const Border(),
+      leading: Icon(switch (channel) {
+        NotificationChannel.sms => Icons.sms_outlined,
+        NotificationChannel.email => Icons.mail_outline,
+        _ => Icons.chat_bubble_outline,
+      }),
+      title: Text(notificationChannelLabel(channel)),
+      subtitle: Text(
+        channelReadinessLabel(readiness),
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: switch (readiness) {
+            ChannelReadiness.noToken => theme.colorScheme.error,
+            ChannelReadiness.connected => theme.colorScheme.primary,
+            _ => theme.colorScheme.onSurfaceVariant,
+          },
+        ),
       ),
+      children: <Widget>[
+        GatewayForm(
+          // Keyed on the row itself, so a save rebuilds the form from what the
+          // database ended up with rather than from whatever was typed into it.
+          key: ValueKey<String>(
+            'gateway-${channel.wire}-${gateway?.id}-${gateway?.updatedAt}',
+          ),
+          channel: channel,
+          gateway: gateway,
+          hasToken: hasToken,
+        ),
+      ],
     );
   }
 }

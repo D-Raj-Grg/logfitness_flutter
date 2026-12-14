@@ -42,6 +42,8 @@ class MemberQuery extends Notifier<MemberListQuery> {
   }
 
   void setQuery(String q) {
+    // The same term again is not a new question.
+    if (q.trim() == state.q) return;
     state = MemberListQuery(
       q: q.trim(),
       status: state.status,
@@ -52,6 +54,21 @@ class MemberQuery extends Notifier<MemberListQuery> {
 
 final memberQueryProvider = NotifierProvider<MemberQuery, MemberListQuery>(
   MemberQuery.new,
+);
+
+/// The order the list opens in. Anything else wears the filter dot and chip.
+const MemberSort kDefaultMemberSort = MemberSort.newest;
+
+/// The order the list is in.
+class MemberSortChoice extends Notifier<MemberSort> {
+  @override
+  MemberSort build() => kDefaultMemberSort;
+
+  void set(MemberSort sort) => state = sort;
+}
+
+final memberSortProvider = NotifierProvider<MemberSortChoice, MemberSort>(
+  MemberSortChoice.new,
 );
 
 /// What the list screen renders: the rows loaded so far, and whether asking
@@ -119,16 +136,22 @@ class MemberListState {
 }
 
 class MemberList extends AsyncNotifier<MemberListState> {
+  /// Which read of page one this is, so a [loadMore] can tell that the list it
+  /// was appending to has since been thrown away and re-read.
+  int _generation = 0;
+
   @override
   Future<MemberListState> build() async {
-    // Watching both is what makes an edit -- to the chips, the search box, or
-    // the shell's branch switcher -- re-query from page one.
+    _generation++;
+    // Watching all three is what makes an edit -- to the filter menu, the
+    // search box, or the shell's branch switcher -- re-query from page one.
+    final MemberSort sort = ref.watch(memberSortProvider);
     final MemberListQuery query = ref.watch(memberQueryProvider);
     final BranchScope scope = ref.watch(branchScopeProvider);
 
     final MemberListResult result = await ref
         .read(membersRepositoryProvider)
-        .listMembers(query, branchIds: scope.effectiveBranchIds);
+        .listMembers(query, branchIds: scope.effectiveBranchIds, sort: sort);
 
     return MemberListState(
       rows: result.rows,
@@ -138,12 +161,45 @@ class MemberList extends AsyncNotifier<MemberListState> {
     );
   }
 
+  /// Re-reads one row after something was done to that member, keeping the
+  /// pages and the scroll position. A member who has left this list (gone,
+  /// archived or restored) re-reads the whole of it.
+  Future<void> refreshRow(String memberId) async {
+    final int generation = _generation;
+    MemberOverview? row;
+    try {
+      row = await ref
+          .read(membersRepositoryProvider)
+          .fetchOverviewById(memberId);
+    } catch (_) {
+      // Re-reading the list shows the failure, with its own retry.
+      row = null;
+    }
+    if (!ref.mounted || generation != _generation || state.isLoading) return;
+    final MemberListState? current = state.value;
+    final int at =
+        current?.rows.indexWhere((MemberOverview m) => m.id == memberId) ?? -1;
+    if (current == null || at < 0) return;
+    if (row == null || row.isArchived != current.rows[at].isArchived) {
+      ref.invalidateSelf();
+      return;
+    }
+    state = AsyncValue<MemberListState>.data(
+      current.copyWith(rows: <MemberOverview>[...current.rows]..[at] = row),
+    );
+  }
+
   /// Appends the next page. Does nothing when there is no more to fetch or a
   /// fetch is already in flight, so a fling at the bottom of the list cannot
   /// queue five identical requests.
   Future<void> loadMore() async {
     final MemberListState? current = state.value;
-    if (current == null || !current.hasMore || current.loadingMore) {
+    // `isLoading`: the rows on screen are the last question's while a new one
+    // is being answered, and a page appended to them would belong to neither.
+    if (state.isLoading ||
+        current == null ||
+        !current.hasMore ||
+        current.loadingMore) {
       return;
     }
 
@@ -160,10 +216,18 @@ class MemberList extends AsyncNotifier<MemberListState> {
       pageSize: query.pageSize,
     );
 
+    final int generation = _generation;
     try {
       final MemberListResult result = await ref
           .read(membersRepositoryProvider)
-          .listMembers(next, branchIds: scope.effectiveBranchIds);
+          .listMembers(
+            next,
+            branchIds: scope.effectiveBranchIds,
+            sort: ref.read(memberSortProvider),
+          );
+      // The filter, sort or branch moved on, or the list was re-read, while
+      // this was in flight: the page belongs to a list that is gone.
+      if (generation != _generation) return;
       state = AsyncValue<MemberListState>.data(
         MemberListState(
           rows: <MemberOverview>[...current.rows, ...result.rows],
@@ -173,6 +237,7 @@ class MemberList extends AsyncNotifier<MemberListState> {
         ),
       );
     } catch (error, stackTrace) {
+      if (generation != _generation) return;
       // A failed *append* must not blank the rows already on screen, so this
       // stays a data state and carries the failure in it. It still has to
       // reach the person -- a `42501` on page four means this desk may not

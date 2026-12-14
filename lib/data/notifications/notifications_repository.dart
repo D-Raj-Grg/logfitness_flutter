@@ -19,6 +19,8 @@ import 'package:logfitness_flutter/data/notifications/notification_provider.dart
 import 'package:logfitness_flutter/data/notifications/notification_queries.dart';
 import 'package:logfitness_flutter/data/notifications/notification_rule.dart';
 import 'package:logfitness_flutter/data/notifications/notification_template.dart';
+import 'package:logfitness_flutter/data/notifications/send_now.dart';
+import 'package:logfitness_flutter/data/notifications/sms_route.dart';
 import 'package:logfitness_flutter/data/repository_guard.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
@@ -138,6 +140,26 @@ class NotificationsRepository {
           .limit(limit);
 
       return rows.map(NotificationMessage.fromJson).toList(growable: false);
+    });
+  }
+
+  /// App invites and Forgot PIN texts still queued or sending, PIN masked by
+  /// the database. RLS hides these rows from the log until they are final
+  /// (the body holds the PIN), so without this a bulk invite looks as if
+  /// nothing happened. Org and branch scope are the RPC's own.
+  Future<List<NotificationMessage>> listPinMessagesWaiting(
+    List<String>? branchIds,
+  ) async {
+    return guardFailures(() async {
+      final List<dynamic> rows = await _client.rpc<List<dynamic>>(
+        'pin_messages_waiting',
+        params: rpcParams(<String, dynamic>{'p_branch_ids': branchIds}),
+      );
+
+      return rows
+          .cast<Map<String, dynamic>>()
+          .map(pinWaitingAsRow)
+          .toList(growable: false);
     });
   }
 
@@ -296,6 +318,87 @@ class NotificationsRepository {
   }
 
   // ------------------------------------------------------------------
+  // the SMS route -- one per gym, no fallback
+  // ------------------------------------------------------------------
+
+  /// Which route SMS takes for this org and whether it can send at all.
+  ///
+  /// Mirrors `getSmsSendingStatus` in `lib/db/notifications.ts`: it asks the
+  /// database (`sms_route`, `org_can_send`) and, if either RPC cannot be called,
+  /// works the same answer out from the rows the owner can read. **The two
+  /// RPC failures are swallowed on purpose, and nothing else here is** -- the
+  /// banner this feeds is a hint, and it must never take a screen down. That is
+  /// the console's stated reason, copied. A failure to read [providers] or
+  /// [modems] is the *caller's* to surface.
+  ///
+  /// [providers] is the owner's `notification_providers` (a manager reads none)
+  /// and [modems] the SIM devices; [simOnline] is judged by the caller against
+  /// its own clock. The decision itself is `resolveSmsSendingStatus`.
+  Future<SmsSendingStatus> getSmsSendingStatus(
+    String orgId, {
+    required List<NotificationProvider> providers,
+    required List<SmsModemDevice> modems,
+    required bool simOnline,
+  }) async {
+    final Object? routeAnswer = await _rpcOrNull(
+      'sms_route',
+      <String, dynamic>{'p_org_id': orgId},
+    );
+    final Object? canSendAnswer = await _rpcOrNull(
+      'org_can_send',
+      <String, dynamic>{
+        'p_org_id': orgId,
+        'p_channel': NotificationChannel.sms.toDb(),
+      },
+    );
+
+    final SmsSendingStatus first = resolveSmsSendingStatus(
+      routeAnswer: routeAnswer,
+      canSendAnswer: canSendAnswer,
+      providers: providers,
+      modems: modems,
+      simOnline: simOnline,
+    );
+
+    // Only a gateway route that looks able to send needs the token question.
+    final NotificationProvider? gateway = activeSmsGateway(providers);
+    if (!first.canSend || first.route != SmsRoute.gateway || gateway == null) {
+      return first;
+    }
+
+    // `.catch(() => true)` in the console: not being able to ask is not the
+    // same as there being no token, and the banner must not accuse on a guess.
+    bool hasToken;
+    try {
+      hasToken = await notificationHasCredential(gateway.id);
+    } catch (_) {
+      hasToken = true;
+    }
+    if (hasToken) return first;
+
+    return resolveSmsSendingStatus(
+      routeAnswer: routeAnswer,
+      canSendAnswer: canSendAnswer,
+      providers: providers,
+      modems: modems,
+      simOnline: simOnline,
+      gatewayHasToken: false,
+    );
+  }
+
+  /// An RPC's answer, or null when it could not be had. Only for the two
+  /// `getSmsSendingStatus` reads whose failure the console treats as "work it
+  /// out from the rows"; everything else in this file goes through
+  /// [guardFailures] and raises.
+  Future<Object?> _rpcOrNull(String function, Map<String, dynamic> params) async {
+    try {
+      return await _client.rpc<Object?>(function, params: params);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ------------------------------------------------------------------
   // rules -- any staff reads, an owner writes
   // ------------------------------------------------------------------
 
@@ -320,19 +423,19 @@ class NotificationsRepository {
 
   Future<void> updateNotificationRule(
     String ruleId, {
-    required bool enabled,
-    required int minAmountPaisa,
-    required int repeatAfterDays,
-    required String sendAtLocal,
+    bool? enabled,
+    int? minAmountPaisa,
+    int? repeatAfterDays,
+    String? sendAtLocal,
   }) async {
     return guardFailures(() async {
       await _client
           .from(_rules)
           .update(<String, dynamic>{
-            'enabled': enabled,
-            'min_amount_paisa': minAmountPaisa,
-            'repeat_after_days': repeatAfterDays,
-            'send_at_local': sendAtLocal,
+            'enabled': ?enabled,
+            'min_amount_paisa': ?minAmountPaisa,
+            'repeat_after_days': ?repeatAfterDays,
+            'send_at_local': ?sendAtLocal,
           })
           .eq('id', ruleId);
     });
@@ -563,6 +666,50 @@ class NotificationsRepository {
   }
 
   // ------------------------------------------------------------------
+  // everyone a message applies to, by hand -- owner only
+  // ------------------------------------------------------------------
+
+  /// Who "Send now" would reach, and one message worded exactly as it goes out.
+  /// Mirrors the console's `previewSendNow`.
+  ///
+  /// Owner only: a manager is refused `42501` ("Only an owner can send this by
+  /// hand"), so the button is only offered to an owner and the refusal is still
+  /// shown if it is reached anyway.
+  Future<SendNowPreview> previewSendNow(NotificationEvent event) async {
+    return guardFailures(() async {
+      final Map<String, dynamic> raw = await _client
+          .rpc<Map<String, dynamic>>(
+            'send_now_preview',
+            params: sendNowPreviewParams(event),
+          );
+      return SendNowPreview.fromJson(raw);
+    });
+  }
+
+  /// Queue [event] for everyone it applies to today. Mirrors the console's
+  /// `sendNotificationNow`.
+  ///
+  /// Raises `check_violation` with a whole sentence when there is no SIM or SMS
+  /// gateway ("There is no SIM or SMS gateway set up yet, so nothing would go
+  /// out") or the message has no wording yet; both are answers, not crashes.
+  Future<SendNowResult> sendNotificationNow(
+    NotificationEvent event, {
+    bool includeRecent = false,
+  }) async {
+    return guardFailures(() async {
+      final Map<String, dynamic> raw = await _client
+          .rpc<Map<String, dynamic>>(
+            'send_notification_now',
+            params: sendNotificationNowParams(
+              event,
+              includeRecent: includeRecent,
+            ),
+          );
+      return SendNowResult.fromJson(raw);
+    });
+  }
+
+  // ------------------------------------------------------------------
   // one visitor, by hand
   // ------------------------------------------------------------------
 
@@ -604,6 +751,23 @@ class NotificationsRepository {
         }),
       );
       return id as String;
+    });
+  }
+
+  /// Where one message stands, or `null` when RLS hides it.
+  ///
+  /// Not an export of `lib/db/notifications.ts`: the console's `inviteStaff`
+  /// action runs this same select inline, to tell "an email is on its way"
+  /// from a `skipped` row when the gym has no email gateway.
+  Future<NotificationStatus?> notificationStatus(String notificationId) async {
+    return guardFailures(() async {
+      final Map<String, dynamic>? row = await _client
+          .from(_messages)
+          .select('status')
+          .eq('id', notificationId)
+          .maybeSingle();
+      final Object? status = row?['status'];
+      return status is String ? NotificationStatus.fromDb(status) : null;
     });
   }
 }

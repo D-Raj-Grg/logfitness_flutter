@@ -60,7 +60,7 @@ final class NotificationFilterProvider
 }
 
 String _$notificationFilterHash() =>
-    r'f8a04a4442e969c388126f800093d09b0dd5e4be';
+    r'4c53b7cefd1ddd2f62e1eebea8f2b374e21b5ca7';
 
 /// The slice of the log the screen is currently showing.
 ///
@@ -112,7 +112,7 @@ final class NotificationLogProvider
   NotificationLog create() => NotificationLog();
 }
 
-String _$notificationLogHash() => r'c6fff15ec782c2c2b9ac6076399279f72e317f4a';
+String _$notificationLogHash() => r'31a666f5c8267b8d2d871824885f55e97149bd86';
 
 abstract class _$NotificationLog extends $AsyncNotifier<NotificationLogState> {
   FutureOr<NotificationLogState> build();
@@ -197,4 +197,4 @@ final class NotificationStatusCountsProvider
 }
 
 String _$notificationStatusCountsHash() =>
-    r'f31e6ff1195a64a421244aa404af5e9879b21dc6';
+    r'0090aab7e1d4e1769f77e9a4b9093309ebeda629';

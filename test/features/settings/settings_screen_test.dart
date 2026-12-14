@@ -3,7 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/app/legal_links.dart';
 import 'package:logfitness_flutter/app/theme_mode_controller.dart';
+import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/features/settings/schedule/schedule_screen.dart';
 import 'package:logfitness_flutter/features/settings/settings_screen.dart';
+import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<ProviderContainer> _pump(WidgetTester tester, ThemeMode start) async {
@@ -58,6 +61,99 @@ void main() {
       expect(themeModeLabel(m), isNotEmpty);
       expect(themeModeIcon(m), isNotNull);
     }
+  });
+
+  group('gym schedule row', () {
+    // `Override` is not exported by flutter_riverpod 3.1.0, so the overrides
+    // list stays an untyped literal.
+    Future<void> pumpAs(WidgetTester tester, StaffRole role) async {
+      final container = ProviderContainer(
+        overrides: [
+          themeModeStartupProvider.overrideWithValue(ThemeMode.light),
+          // Only the capability under test: the owner's own rows would read
+          // gateways and plans, which is not what is being asserted here.
+          staffCapabilitiesProvider.overrideWithValue(
+            capabilitiesFor(role).intersection(<StaffCapability>{
+              StaffCapability.manageGymSchedule,
+            }),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: Scaffold(body: SettingsScreen())),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    const row = ValueKey<String>('settings-schedule');
+
+    testWidgets('an owner and a manager are offered it', (tester) async {
+      for (final role in <StaffRole>[StaffRole.owner, StaffRole.manager]) {
+        await pumpAs(tester, role);
+        expect(find.byKey(row), findsOneWidget, reason: role.wire);
+        expect(find.text('Gym schedule'), findsOneWidget);
+      }
+    });
+
+    testWidgets('a front desk and a trainer are not', (tester) async {
+      for (final role in <StaffRole>[StaffRole.frontDesk, StaffRole.trainer]) {
+        await pumpAs(tester, role);
+        expect(find.byKey(row), findsNothing, reason: role.wire);
+      }
+    });
+
+    testWidgets('opens the schedule screen', (tester) async {
+      await pumpAs(tester, StaffRole.manager);
+
+      await tester.tap(find.byKey(row));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ScheduleScreen), findsOneWidget);
+    });
+  });
+
+  group('devices row', () {
+    Future<void> pumpWith(
+      WidgetTester tester,
+      Set<StaffCapability> caps,
+    ) async {
+      final container = ProviderContainer(
+        overrides: [
+          themeModeStartupProvider.overrideWithValue(ThemeMode.light),
+          staffCapabilitiesProvider.overrideWithValue(caps),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: Scaffold(body: SettingsScreen())),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    const row = ValueKey<String>('settings-devices');
+
+    testWidgets('offered with manageDevices, on one short line', (
+      tester,
+    ) async {
+      await pumpWith(tester, <StaffCapability>{StaffCapability.manageDevices});
+      expect(find.byKey(row), findsOneWidget);
+      final Text subtitle = tester.widget<Text>(
+        find.text('RFID door readers and the SIM modem'),
+      );
+      expect(subtitle.maxLines, 1);
+    });
+
+    testWidgets('not offered without it', (tester) async {
+      await pumpWith(tester, const <StaffCapability>{});
+      expect(find.byKey(row), findsNothing);
+    });
   });
 
   group('legal and support', () {

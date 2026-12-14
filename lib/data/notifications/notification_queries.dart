@@ -91,6 +91,67 @@ String? notificationSearchFilter(String? term) {
   return 'to_address.ilike.%$escaped%,body.ilike.%$escaped%';
 }
 
+/// A `pin_messages_waiting` row as a log row, so a queued app invite or Forgot
+/// PIN text sits in the same list as every other message. The console's
+/// `pinWaitingAsRow`.
+///
+/// What the RPC does not return is filled with nothing: the row is not final,
+/// so it has no provider answer and no delivery report, and no screen reads an
+/// org id or a dedupe key off it.
+NotificationMessage pinWaitingAsRow(Map<String, dynamic> row) {
+  return NotificationMessage.fromJson(<String, dynamic>{
+    ...row,
+    'org_id': '',
+    'dedupe_key': '',
+    'sim_attempts': 0,
+    'scheduled_for': row['created_at'],
+    'next_attempt_at': row['created_at'],
+    'updated_at': row['created_at'],
+  });
+}
+
+/// The waiting PIN texts [filter] would have shown, had RLS let the log read
+/// them. The same narrowing as the console's notifications page; the branch
+/// scope is not here because the RPC takes it.
+List<NotificationMessage> pinWaitingForFilter(
+  List<NotificationMessage> waiting,
+  NotificationListFilter filter,
+) {
+  final String term = filter.query?.trim().toLowerCase() ?? '';
+  return waiting
+      .where(
+        (NotificationMessage row) =>
+            (filter.status == null || row.status == filter.status) &&
+            (filter.event == null || row.event == filter.event) &&
+            (filter.channel == null || row.channel == filter.channel) &&
+            (term.isEmpty ||
+                row.toAddress.toLowerCase().contains(term) ||
+                row.body.toLowerCase().contains(term)),
+      )
+      .toList(growable: false);
+}
+
+/// [waiting] and [rows] as one list, newest first.
+///
+/// A row in both -- it became final between the two reads -- keeps the table's
+/// version, which is the newer fact.
+List<NotificationMessage> mergePinWaiting(
+  List<NotificationMessage> waiting,
+  List<NotificationMessage> rows,
+) {
+  if (waiting.isEmpty) return rows;
+  final Set<String> listed = <String>{
+    for (final NotificationMessage row in rows) row.id,
+  };
+  return <NotificationMessage>[
+    ...waiting.where((NotificationMessage row) => !listed.contains(row.id)),
+    ...rows,
+  ]..sort((NotificationMessage a, NotificationMessage b) {
+    final int byTime = b.createdAt.compareTo(a.createdAt);
+    return byTime != 0 ? byTime : b.id.compareTo(a.id);
+  });
+}
+
 /// The four states the log's summary strip counts, in the order it shows them.
 const List<NotificationStatus> kSummaryStatuses = <NotificationStatus>[
   NotificationStatus.sent,

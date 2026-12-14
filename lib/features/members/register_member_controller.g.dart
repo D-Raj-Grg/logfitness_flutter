@@ -41,7 +41,7 @@ final class RegisterMemberProvider
   }
 }
 
-String _$registerMemberHash() => r'4c30563d9f1dcae120c85867ccb829dc7c85d4ac';
+String _$registerMemberHash() => r'b407380c5d35f98b28287b024170a09f8004fd7f';
 
 abstract class _$RegisterMember extends $Notifier<bool> {
   bool build();

@@ -3,6 +3,16 @@
 // exactly — an unrecognised wire value must fail loudly, never fall back to
 // a silent default. See PLANNING.md §5.
 //
+// ONE DELIBERATE EXCEPTION, owner-approved 2026-12-10: [NotificationEvent] and
+// [NotificationProviderKind] carry an `unknown` member and decode anything
+// they do not recognise to it. A delivery log is read to find out what
+// happened, and it must not die because the server learned a new kind of
+// message -- production wrote `pin_reset`, `app_invite*` and `device_sim` rows
+// before this app knew them, and the strict decoder turned every one of them
+// into a log that showed nothing but "Something went wrong". `unknown` is
+// read-only: `toDb()` throws, and every picker leaves it out. Every other enum
+// below still fails loudly.
+//
 // Each enum:
 //   - carries a `wire` field holding the exact Postgres string;
 //   - exposes `static X fromDb(String value)` that throws
@@ -42,9 +52,9 @@ enum MemberStatus {
   final String wire;
 
   static MemberStatus fromDb(String value) => MemberStatus.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('MemberStatus', value),
-      );
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('MemberStatus', value),
+  );
 
   String toDb() => wire;
 }
@@ -63,9 +73,9 @@ enum MemberGender {
   final String wire;
 
   static MemberGender fromDb(String value) => MemberGender.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('MemberGender', value),
-      );
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('MemberGender', value),
+  );
 
   String toDb() => wire;
 }
@@ -82,9 +92,32 @@ enum PlanType {
   final String wire;
 
   static PlanType fromDb(String value) => PlanType.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('PlanType', value),
-      );
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('PlanType', value),
+  );
+
+  String toDb() => wire;
+}
+
+/// Mirrors `public.fee_charge_rule`.
+///
+/// [once] is charged on a member's first membership and shown taken back off
+/// on every later one; [everySale] is charged on every sale and has nothing to
+/// take off.
+enum FeeChargeRule {
+  @JsonValue('once')
+  once('once'),
+  @JsonValue('every_sale')
+  everySale('every_sale');
+
+  const FeeChargeRule(this.wire);
+
+  final String wire;
+
+  static FeeChargeRule fromDb(String value) => FeeChargeRule.values.firstWhere(
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('FeeChargeRule', value),
+  );
 
   String toDb() => wire;
 }
@@ -134,11 +167,10 @@ enum PaymentMethod {
 
   final String wire;
 
-  static PaymentMethod fromDb(String value) =>
-      PaymentMethod.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('PaymentMethod', value),
-      );
+  static PaymentMethod fromDb(String value) => PaymentMethod.values.firstWhere(
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('PaymentMethod', value),
+  );
 
   String toDb() => wire;
 }
@@ -196,9 +228,9 @@ enum PaymentKind {
   final String wire;
 
   static PaymentKind fromDb(String value) => PaymentKind.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('PaymentKind', value),
-      );
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('PaymentKind', value),
+  );
 
   String toDb() => wire;
 }
@@ -218,11 +250,10 @@ enum InvoiceStatus {
 
   final String wire;
 
-  static InvoiceStatus fromDb(String value) =>
-      InvoiceStatus.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('InvoiceStatus', value),
-      );
+  static InvoiceStatus fromDb(String value) => InvoiceStatus.values.firstWhere(
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('InvoiceStatus', value),
+  );
 
   String toDb() => wire;
 }
@@ -243,9 +274,9 @@ enum StaffRole {
   final String wire;
 
   static StaffRole fromDb(String value) => StaffRole.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('StaffRole', value),
-      );
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('StaffRole', value),
+  );
 
   String toDb() => wire;
 }
@@ -266,9 +297,9 @@ enum VisitorKind {
   final String wire;
 
   static VisitorKind fromDb(String value) => VisitorKind.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('VisitorKind', value),
-      );
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('VisitorKind', value),
+  );
 
   String toDb() => wire;
 }
@@ -293,9 +324,9 @@ enum VisitorStatus {
   final String wire;
 
   static VisitorStatus fromDb(String value) => VisitorStatus.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('VisitorStatus', value),
-      );
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('VisitorStatus', value),
+  );
 
   String toDb() => wire;
 }
@@ -317,9 +348,9 @@ enum BranchStatus {
   final String wire;
 
   static BranchStatus fromDb(String value) => BranchStatus.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('BranchStatus', value),
-      );
+    (e) => e.wire == value,
+    orElse: () => throw UnknownEnumValue('BranchStatus', value),
+  );
 
   String toDb() => wire;
 }
@@ -375,11 +406,11 @@ enum NotificationChannel {
   String toDb() => wire;
 }
 
-/// Mirrors `public.notification_event`.
+/// Mirrors `public.notification_event`, plus [unknown].
 ///
-/// Twelve values, grown in five migrations: the five the schema shipped with,
-/// `custom_message` (the desk sending a member something by hand), the two
-/// visitor events, `announcement`, and the three acknowledgements from
+/// Seventeen values, grown in eight migrations: the five the schema shipped
+/// with, `custom_message` (the desk sending a member something by hand), the
+/// two visitor events, `announcement`, and the three acknowledgements from
 /// `20260920100000` -- `member_welcome` on a member's first membership,
 /// `payment_received` on every payment, `dues_cleared` when nothing is left
 /// outstanding. `staff_invite` and `test_message` are here because the column
@@ -400,6 +431,19 @@ enum NotificationChannel {
 /// this mirror has to be in a shipped build before that checkbox is ticked.
 /// They are no more manually sendable than `announcement` is -- each rides a
 /// trigger on the row that causes it.
+///
+/// `membership_renewed` (20261011100000) is the thirteenth. `pin_reset`
+/// (20261209150000) and the three app invites -- `app_invite`,
+/// `app_invite_ios`, `app_invite_android` (20261210050000) -- are written by
+/// the server when a PIN is reset or an invite is sent; no desk surface sends
+/// one by hand, and each carries a PIN that the database scrubs once sent.
+///
+/// [unknown] is not a database value. It is what any wire string this build
+/// has not been taught decodes to, so a log row for a future event still
+/// renders (as "Other") instead of failing the page. It is never sent:
+/// [toDb] throws on it, and [selectable] -- what every filter and template
+/// list should iterate -- leaves it out. (A *rule* for an unknown event is
+/// still listed, under "Other", as the console does.)
 enum NotificationEvent {
   @JsonValue('renewal_reminder')
   renewalReminder('renewal_reminder'),
@@ -426,22 +470,51 @@ enum NotificationEvent {
   @JsonValue('dues_cleared')
   duesCleared('dues_cleared'),
   @JsonValue('membership_renewed')
-  membershipRenewed('membership_renewed');
+  membershipRenewed('membership_renewed'),
+  @JsonValue('pin_reset')
+  pinReset('pin_reset'),
+  @JsonValue('app_invite')
+  appInvite('app_invite'),
+  @JsonValue('app_invite_ios')
+  appInviteIos('app_invite_ios'),
+  @JsonValue('app_invite_android')
+  appInviteAndroid('app_invite_android'),
+  @JsonValue('unknown')
+  unknown('unknown');
 
   const NotificationEvent(this.wire);
 
   final String wire;
 
-  static NotificationEvent fromDb(String value) =>
-      NotificationEvent.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('NotificationEvent', value),
+  /// Every real value, in declared order: [values] without [unknown]. What a
+  /// picker or a list of reasons iterates, so the stand-in can never be chosen.
+  static final List<NotificationEvent> selectable =
+      List<NotificationEvent>.unmodifiable(
+        values.where((NotificationEvent e) => e != unknown),
       );
 
-  String toDb() => wire;
+  /// Never throws: a string this build does not know is [unknown]. The one
+  /// exception to PLANNING.md §5; see this file's header.
+  static NotificationEvent fromDb(String value) => values.firstWhere(
+    (NotificationEvent e) => e.wire == value,
+    orElse: () => unknown,
+  );
+
+  /// Throws [StateError] on [unknown]: it stands for a value this build cannot
+  /// name, so there is nothing true to send.
+  String toDb() {
+    if (this == unknown) {
+      throw StateError(
+        'NotificationEvent.unknown stands for a value this build cannot name '
+        'and is never sent to the server.',
+      );
+    }
+    return wire;
+  }
 }
 
-/// Mirrors `public.notification_provider` -- the *gateway*, not the row.
+/// Mirrors `public.notification_provider` -- the *gateway*, not the row --
+/// plus [unknown].
 ///
 /// Named `...Kind` because `NotificationProvider` is the table's row model and
 /// Postgres lets an enum and a table share a name where Dart does not.
@@ -450,6 +523,15 @@ enum NotificationEvent {
 /// deliberately absent from the gateway picker, exactly as it is absent from
 /// the console's `CHOICES`: it is a development sink, not something an owner
 /// should be able to select and then wonder why nothing arrives.
+///
+/// `deviceSim` (20261206120000) is what a message sent from a gym's own phone
+/// carries in `notification_messages.provider`. It is read-only here for the
+/// same reason as `logOnly` and a sharper one: it is not a gateway account at
+/// all, and the SIM is set up from the console.
+///
+/// [unknown] is not a database value. It is what any gateway name this build
+/// has not been taught decodes to, so the log row still renders. [toDb] throws
+/// on it and the gateway picker has no entry for it.
 enum NotificationProviderKind {
   @JsonValue('sparrow_sms')
   sparrowSms('sparrow_sms'),
@@ -464,19 +546,34 @@ enum NotificationProviderKind {
   @JsonValue('custom_http')
   customHttp('custom_http'),
   @JsonValue('log_only')
-  logOnly('log_only');
+  logOnly('log_only'),
+  @JsonValue('device_sim')
+  deviceSim('device_sim'),
+  @JsonValue('unknown')
+  unknown('unknown');
 
   const NotificationProviderKind(this.wire);
 
   final String wire;
 
-  static NotificationProviderKind fromDb(String value) =>
-      NotificationProviderKind.values.firstWhere(
-        (e) => e.wire == value,
-        orElse: () => throw UnknownEnumValue('NotificationProviderKind', value),
-      );
+  /// Never throws: a string this build does not know is [unknown]. The one
+  /// exception to PLANNING.md §5; see this file's header.
+  static NotificationProviderKind fromDb(String value) => values.firstWhere(
+    (NotificationProviderKind e) => e.wire == value,
+    orElse: () => unknown,
+  );
 
-  String toDb() => wire;
+  /// Throws [StateError] on [unknown]: it stands for a gateway this build
+  /// cannot name, so there is nothing true to send.
+  String toDb() {
+    if (this == unknown) {
+      throw StateError(
+        'NotificationProviderKind.unknown stands for a gateway this build '
+        'cannot name and is never sent to the server.',
+      );
+    }
+    return wire;
+  }
 }
 
 /// Mirrors `public.notification_status`.
@@ -560,6 +657,86 @@ enum AnnouncementStatus {
       AnnouncementStatus.values.firstWhere(
         (e) => e.wire == value,
         orElse: () => throw UnknownEnumValue('AnnouncementStatus', value),
+      );
+
+  String toDb() => wire;
+}
+
+/// Mirrors `public.card_stock_status`.
+///
+/// Only the three states a printed card can be *put into*. "Assigned" is never
+/// stored: whether a card is in somebody's hand is derived from the live
+/// `member_cards` / `staff_cards` row for its chip, so taking a card back
+/// frees the stock with no second write to forget. The list's "Assigned"
+/// badge is `CardStockEffectiveStatus`, which is not this enum.
+enum CardStockStatus {
+  @JsonValue('free')
+  free('free'),
+  @JsonValue('lost')
+  lost('lost'),
+  @JsonValue('retired')
+  retired('retired');
+
+  const CardStockStatus(this.wire);
+
+  final String wire;
+
+  static CardStockStatus fromDb(String value) =>
+      CardStockStatus.values.firstWhere(
+        (e) => e.wire == value,
+        orElse: () => throw UnknownEnumValue('CardStockStatus', value),
+      );
+
+  String toDb() => wire;
+}
+
+/// Mirrors `public.renewal_request_status` (20261108100100).
+///
+/// A request opens `pending`; the desk closes it `done` or `rejected` through
+/// `handle_renewal_request`, and renewing the member closes it `done` by
+/// itself (a trigger on `memberships`). The RPC refuses `pending` as a target.
+enum RenewalRequestStatus {
+  @JsonValue('pending')
+  pending('pending'),
+  @JsonValue('done')
+  done('done'),
+  @JsonValue('rejected')
+  rejected('rejected');
+
+  const RenewalRequestStatus(this.wire);
+
+  final String wire;
+
+  static RenewalRequestStatus fromDb(String value) =>
+      RenewalRequestStatus.values.firstWhere(
+        (e) => e.wire == value,
+        orElse: () => throw UnknownEnumValue('RenewalRequestStatus', value),
+      );
+
+  String toDb() => wire;
+}
+
+/// Mirrors `public.pin_reset_request_status` (20261209150100).
+///
+/// A "Forgot your PIN?" request opens `pending`. Any new PIN for the member
+/// closes it `done` (a trigger on `member_pins`, with `delivery` 'sms' or
+/// 'desk'); the desk's Dismiss closes it `rejected` (`handle_pin_reset_request`).
+enum PinResetRequestStatus {
+  @JsonValue('pending')
+  pending('pending'),
+  @JsonValue('done')
+  done('done'),
+  @JsonValue('rejected')
+  rejected('rejected');
+
+  const PinResetRequestStatus(this.wire);
+
+  final String wire;
+
+  static PinResetRequestStatus fromDb(String value) =>
+      PinResetRequestStatus.values.firstWhere(
+        (e) => e.wire == value,
+        orElse: () => throw UnknownEnumValue('PinResetRequestStatus', value),
       );
 
   String toDb() => wire;

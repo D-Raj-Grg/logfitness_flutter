@@ -9,6 +9,9 @@
 // A widget that builds a PostgREST query is a review failure (PLANNING.md
 // §6): the read comes from `payment_queries.dart`. The bucket chips filter a
 // list already in hand — no round trip, no query.
+//
+// Opened from the Reports destination. Export CSV writes what the bucket filter
+// shows, as the console's `/api/reports/arrears/csv` does.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -20,9 +23,15 @@ import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
+import 'package:logfitness_flutter/features/common/list_kit.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/payments/payment_queries.dart';
 import 'package:logfitness_flutter/features/payments/record_payment_screen.dart';
 import 'package:logfitness_flutter/features/payments/renew_membership_screen.dart';
+import 'package:logfitness_flutter/features/reports/report_csv.dart';
+import 'package:logfitness_flutter/features/reports/report_math.dart';
+import 'package:logfitness_flutter/features/reports/widgets/report_charts.dart';
+import 'package:logfitness_flutter/features/reports/widgets/report_widgets.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
@@ -30,6 +39,26 @@ import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 /// the list. Free text from the function rather than a Postgres enum, so they
 /// are matched as strings.
 const List<String> arrearsBuckets = <String>['0-30', '31-60', '61-90', '90+'];
+
+/// What each age bucket holds and its share of everything owed, over the whole
+/// report whatever bucket is filtered.
+List<BarItem> arrearsAgeing(List<ArrearsRow> rows) {
+  final int total = rows.fold(0, (int a, ArrearsRow r) => a + r.duePaisa);
+  return <BarItem>[
+    for (final String bucket in arrearsBuckets)
+      () {
+        final int paisa = rows
+            .where((ArrearsRow r) => r.bucket == bucket)
+            .fold(0, (int a, ArrearsRow r) => a + r.duePaisa);
+        return (
+          label: '$bucket days',
+          value: paisa,
+          display: formatMoney(paisa),
+          hint: '${jsRound(100 * paisa / (total > 0 ? total : 1))}%',
+        );
+      }(),
+  ];
+}
 
 class ArrearsScreen extends ConsumerStatefulWidget {
   const ArrearsScreen({super.key});
@@ -53,17 +82,40 @@ class _ArrearsScreenState extends ConsumerState<ArrearsScreen> {
       arrearsProvider(query),
     );
 
+    final List<ArrearsRow>? loaded = report.hasError ? null : report.value;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Arrears')),
+      appBar: AppBar(
+        title: const Text('Arrears'),
+        actions: <Widget>[
+          CsvButton(
+            export: loaded == null
+                ? null
+                : (
+                    fileName: csvUndatedFileName(
+                      'arrears',
+                      oneBranch: scope.selectedBranchId != null,
+                      today: todayInOrgTimezone(),
+                    ),
+                    table: () => arrearsCsv(<ArrearsRow>[
+                      for (final ArrearsRow r in loaded)
+                        if (_bucket == null || r.bucket == _bucket) r,
+                    ]),
+                  ),
+          ),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: () async => ref.invalidate(arrearsProvider(query)),
-        child: AsyncValueView<List<ArrearsRow>>(
+        child: AsyncListView<List<ArrearsRow>>(
           value: report,
+          skeleton: const SkeletonRows(leading: 44),
           onRetry: () => ref.invalidate(arrearsProvider(query)),
           // Empty means nobody owes at all. An empty *bucket* keeps the filter
           // row on screen so the desk can move to another one.
           isEmpty: (List<ArrearsRow> rows) => rows.isEmpty,
           emptyMessage: 'Nobody owes anything. Every invoice is settled.',
+          emptyIcon: Icons.task_alt,
           data: (List<ArrearsRow> rows) => _Body(
             all: rows,
             bucket: _bucket,
@@ -102,9 +154,21 @@ class _Body extends StatelessWidget {
     final int total = rows.fold(0, (int a, ArrearsRow r) => a + r.duePaisa);
 
     return ListView(
-      padding: const EdgeInsets.only(bottom: Brand.spaceXl),
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.only(bottom: kListBottomPadding),
       children: <Widget>[
         _BucketRow(all: all, selected: bucket, onSelect: onSelect),
+        Padding(
+          padding: reportGutter,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text('How old the money is', style: theme.textTheme.titleMedium),
+              const SizedBox(height: Brand.spaceSm),
+              BarList(items: arrearsAgeing(all)),
+            ],
+          ),
+        ),
         // One results line: who and how much, for the filter above.
         Padding(
           padding: const EdgeInsets.fromLTRB(
@@ -119,9 +183,7 @@ class _Body extends StatelessWidget {
                 child: Text(
                   '${rows.length} ${rows.length == 1 ? 'member' : 'members'} '
                   'owing',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+                  style: ListCountLine.styleOf(context),
                 ),
               ),
               Text(
@@ -139,19 +201,17 @@ class _Body extends StatelessWidget {
         ),
         const Divider(height: 1),
         if (rows.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(Brand.spaceXl),
-            child: Text(
-              'Nobody is $bucket days behind.',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyLarge?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
+          EmptyView(
+            message: 'Nobody is $bucket days behind.',
+            icon: Icons.task_alt,
           ),
         for (final ArrearsRow row in rows) ...<Widget>[
           _ArrearsTile(row: row),
-          const Divider(height: 1, indent: Brand.spaceMd),
+          const Divider(
+            height: 1,
+            indent: Brand.spaceMd + 44 + Brand.spaceSm + Brand.spaceXs,
+            endIndent: Brand.spaceMd,
+          ),
         ],
       ],
     );
@@ -338,14 +398,17 @@ class _ArrearsTile extends ConsumerWidget {
       key: ValueKey<String>('arrears-${row.memberId}'),
       onTap: () => _showActions(context, ref),
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: Brand.spaceMd,
-          vertical: Brand.spaceSm + Brand.spaceXs,
+        padding: const EdgeInsets.fromLTRB(
+          Brand.spaceMd,
+          kListRowVerticalPadding,
+          // The chevron's glyph already sits inside its own box.
+          Brand.spaceSm,
+          kListRowVerticalPadding,
         ),
         child: Row(
           children: <Widget>[
             _AgeMark(days: row.ageDays),
-            const SizedBox(width: Brand.spaceMd),
+            const SizedBox(width: Brand.spaceSm + Brand.spaceXs),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -384,6 +447,8 @@ class _ArrearsTile extends ConsumerWidget {
                 fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
               ),
             ),
+            const SizedBox(width: Brand.spaceXs),
+            Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
           ],
         ),
       ),

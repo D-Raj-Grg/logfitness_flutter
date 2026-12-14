@@ -21,6 +21,7 @@ _MembershipPlan _$MembershipPlanFromJson(Map<String, dynamic> json) =>
           .map((e) => e as String)
           .toList(),
       isActive: json['is_active'] as bool,
+      freezeDays: (json['freeze_days'] as num?)?.toInt() ?? 0,
       sortOrder: (json['sort_order'] as num).toInt(),
       createdAt: DateTime.parse(json['created_at'] as String),
       updatedAt: DateTime.parse(json['updated_at'] as String),
@@ -39,6 +40,7 @@ Map<String, dynamic> _$MembershipPlanToJson(_MembershipPlan instance) =>
       'signup_fee_paisa': instance.signupFeePaisa,
       'branch_ids': instance.branchIds,
       'is_active': instance.isActive,
+      'freeze_days': instance.freezeDays,
       'sort_order': instance.sortOrder,
       'created_at': instance.createdAt.toIso8601String(),
       'updated_at': instance.updatedAt.toIso8601String(),

@@ -205,3 +205,27 @@ abstract class QrVerifyResult with _$QrVerifyResult {
   /// fix in a second; the others are not.
   bool get isRetryable => reason == QrRefusal.expired;
 }
+
+/// What `check_out_member` hands back.
+///
+/// `ok: false` with `reason: already_checked_out` is not an error: two desks
+/// (or a desk and a card reader) closed the same visit. The console says "They
+/// were already checked out." and so does this app. A visit that does not exist
+/// is not here: the function raises `no_data_found` for it instead.
+@freezed
+abstract class CheckOutResult with _$CheckOutResult {
+  @JsonSerializable(fieldRename: FieldRename.snake)
+  const factory CheckOutResult({
+    required bool ok,
+    // Plain text rather than an enum: the console only ever asks `ok`, and a
+    // reason this build does not know must not turn a recorded check-out into
+    // an error.
+    String? reason,
+    String? attendanceId,
+    DateTime? checkedInAt,
+    DateTime? checkedOutAt,
+  }) = _CheckOutResult;
+
+  factory CheckOutResult.fromJson(Map<String, dynamic> json) =>
+      _$CheckOutResultFromJson(json);
+}

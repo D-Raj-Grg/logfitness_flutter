@@ -2,9 +2,12 @@
 // network, no real Supabase client. The fake `implements` the repository, the
 // house pattern from auth_controller_test.dart, so the controller is tested
 // through the same surface a screen calls.
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/visitors/visitor.dart';
+import 'package:logfitness_flutter/data/visitors/visitor_booking.dart';
 import 'package:logfitness_flutter/data/visitors/visitors_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
@@ -34,6 +37,9 @@ class FakeVisitorsRepository implements VisitorsRepository {
   Object? listError;
   Object? writeError;
 
+  /// Holds back any page after the first until completed.
+  Completer<void>? nextPageGate;
+
   int convertCallCount = 0;
   String? lastConvertedVisitorId;
   String? lastConvertedMemberId;
@@ -42,10 +48,20 @@ class FakeVisitorsRepository implements VisitorsRepository {
   int deleteCallCount = 0;
 
   @override
+  Future<String?> findVisitorByPhone(
+    String phone, {
+    String? excludingId,
+  }) async => null;
+
+  @override
   Future<VisitorPage> listVisitors(VisitorListFilter filter) async {
     listCalls.add(filter);
     if (listError != null) {
       throw listError!;
+    }
+    final gate = nextPageGate;
+    if (gate != null && filter.page > 1) {
+      await gate.future;
     }
     return VisitorPage(
       rows: <Visitor>[_visitor('v-${filter.page}')],
@@ -110,6 +126,20 @@ class FakeVisitorsRepository implements VisitorsRepository {
       throw writeError!;
     }
   }
+
+  // App bookings have their own tests (visitor_app_bookings_test.dart); these
+  // keep this fake whole.
+  @override
+  Future<int> countNewAppBookings([List<String>? branchIds]) async => 0;
+
+  @override
+  Future<void> markVisitorArrived(String visitorId) async {}
+
+  @override
+  Future<Map<String, AppBookingHint>> listAppBookingHints(
+    List<Visitor> rows,
+  ) async =>
+      const <String, AppBookingHint>{};
 }
 
 void main() {
@@ -201,6 +231,22 @@ void main() {
       expect(repository.listCalls, hasLength(callsBefore));
     });
 
+    test('a page that arrives after the filter moved on is dropped', () async {
+      container.listen(visitorListProvider, (_, _) {});
+      await container.read(visitorListProvider.future);
+      final gate = repository.nextPageGate = Completer<void>();
+      final late = container.read(visitorListProvider.notifier).loadMore();
+
+      container.read(visitorFilterProvider.notifier).setQuery('9800');
+      await container.read(visitorListProvider.future);
+      gate.complete();
+      await late;
+
+      final state = container.read(visitorListProvider).value!;
+      expect(state.rows.map((Visitor v) => v.id), <String>['v-1']);
+      expect(state.page, 1);
+    });
+
     test('a failed append keeps the rows and reports why', () async {
       await container.read(visitorListProvider.future);
       repository.listError = const SocketExceptionStub();
@@ -234,7 +280,24 @@ void main() {
       expect((result as VisitorActionSucceeded).visitorId, 'v-new');
       expect(repository.insertCallCount, 1);
       // The log is the screen behind the action, so it is stale afterwards.
+      await container.read(visitorListProvider.future);
       expect(repository.listCalls.length, greaterThan(callsBefore));
+    });
+
+    test('a saved walk-in stays saved when the re-read fails', () async {
+      await container.read(visitorListProvider.future);
+      repository.listError = const SocketExceptionStub();
+
+      final result =
+          await container.read(visitorActionsProvider.notifier).log(
+                orgId: 'org-1',
+                branchId: 'branch-1',
+                fullName: 'Anjali Shrestha',
+                phone: '9800000000',
+              );
+
+      expect(result, isA<VisitorActionSucceeded>());
+      expect(repository.insertCallCount, 1);
     });
 
     test('a database refusal comes back as a refusal, not a generic error',

@@ -21,6 +21,7 @@ import 'package:logfitness_flutter/data/orgs/orgs_repository.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/domain/validation/org_letterhead.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/docked_action.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
@@ -43,6 +44,7 @@ class LetterheadScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Letterhead & invoice')),
       body: AsyncValueView<OrgProfile?>(
+        skeleton: const SkeletonBlocks(count: 6),
         value: profile,
         onRetry: () => ref.invalidate(orgProfileProvider),
         isEmpty: (OrgProfile? p) => p == null,

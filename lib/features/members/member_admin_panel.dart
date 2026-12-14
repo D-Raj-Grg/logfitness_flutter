@@ -1,5 +1,5 @@
-// The administrative actions for one member: edit, archive or restore, invite
-// into the member app, and the access card they tap at the door.
+// The administrative actions for one member: edit, archive or restore, the
+// member app (invite and activity), and the access card they tap at the door.
 //
 // Deliberately separate from the membership lifecycle panel. Those actions
 // change what a member *has*; these change what the gym *knows about* them or
@@ -15,12 +15,15 @@ import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/members/member.dart';
 import 'package:logfitness_flutter/data/members/member_card.dart';
 import 'package:logfitness_flutter/data/members/member_cards_repository.dart';
+import 'package:logfitness_flutter/domain/format/card_no.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/reason_dialog.dart';
 import 'package:logfitness_flutter/features/members/member_admin_controller.dart';
+import 'package:logfitness_flutter/features/members/member_app_access.dart';
 import 'package:logfitness_flutter/features/members/member_card_sheet.dart';
 import 'package:logfitness_flutter/features/members/member_edit_screen.dart';
+import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 
 /// Actions for one member.
@@ -29,9 +32,13 @@ import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 /// inside something that scrolls — nesting a scrollable inside another one is
 /// the alternative and it is worse.
 class MemberAdminPanel extends ConsumerWidget {
-  const MemberAdminPanel({required this.member, super.key});
+  const MemberAdminPanel({required this.member, this.cardNo, super.key});
 
   final Member member;
+
+  /// The number printed on the card they hold ("NO. 0004"), when it is a
+  /// printed one. Null for an older chip with no number, and while unread.
+  final int? cardNo;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -40,39 +47,39 @@ class MemberAdminPanel extends ConsumerWidget {
 
     // UX only. RLS is the boundary and refuses independently; a hidden button
     // is a courtesy, never an access control (CLAUDE.md).
-    final canManage = capabilities.contains(StaffCapability.manageMembers);
+    // Archive and restore: the console's `members.edit`, and only at the
+    // member's home branch, which is where RLS lets the RPCs write.
+    final Set<String>? branches = ref.watch(writableBranchIdsProvider);
+    final canManage =
+        capabilities.contains(StaffCapability.manageMembers) &&
+        (branches == null || branches.contains(member.homeBranchId));
+    // Front desk and up; the console's `members.edit` (`updateMember`).
+    final canEdit = capabilities.contains(StaffCapability.editMembers);
     // A card is a way of checking in, so whoever may check a member in may
-    // hand them one: front desk and up, as `jwt_can_serve_members()` says.
-    final canIssueCard = capabilities.contains(StaffCapability.checkIn);
+    // hand them one: front desk and up, as `jwt_can_serve_members()` says,
+    // narrowed by the console's `cards.view`.
+    final canIssueCard = capabilities.contains(
+      StaffCapability.issueMemberCards,
+    );
+    // Front desk and up, the console's `DESK_ROLES`; the RPCs refuse a trainer.
+    final canInvite = capabilities.contains(StaffCapability.inviteToApp);
 
     final ThemeData theme = Theme.of(context);
     final ColorScheme scheme = theme.colorScheme;
 
     final List<Widget> tiles = <Widget>[
-      ListTile(
-        key: const ValueKey<String>('member-edit'),
-        leading: const Icon(Icons.edit_outlined),
-        title: const Text('Edit details'),
-        subtitle: const Text('Name, phone, contact and message consent'),
-        onTap: busy ? null : () => _edit(context),
-      ),
-      if (member.email != null && member.email!.trim().isNotEmpty)
+      if (canEdit)
         ListTile(
-          key: const ValueKey<String>('member-invite'),
-          leading: const Icon(Icons.phone_iphone),
-          title: Text(
-            member.hasPendingInvite
-                ? 'Resend app invitation'
-                : 'Invite to the member app',
-          ),
-          subtitle: Text(
-            member.acceptedAt != null ? 'Already using the app' : member.email!,
-          ),
-          // Already linked means there is nothing to send.
-          onTap: busy || member.acceptedAt != null
-              ? null
-              : () => _invite(context, ref),
+          key: const ValueKey<String>('member-edit'),
+          leading: const Icon(Icons.edit_outlined),
+          title: const Text('Edit details'),
+          subtitle: const Text('Name, phone, contact and message consent'),
+          onTap: busy ? null : () => _edit(context),
         ),
+      // The member app: where they stand, the invite, and what became of past
+      // invites. Replaces the old email-link invitation tile, which the console
+      // no longer has -- members sign in with a PIN now (Task 4.4).
+      if (canInvite) MemberAppAccess(member: member),
       // Not for an archived member: the door treats them as `left` and
       // refuses the tap, so a card would open nothing.
       if (canIssueCard && !member.isArchived)
@@ -151,7 +158,8 @@ class MemberAdminPanel extends ConsumerWidget {
 
     final String subtitle = switch (card) {
       AsyncData(value: final MemberCard c) =>
-        'Card ${c.cardUid} · since ${formatDate(c.assignedAt)}',
+        '${cardNo == null ? '' : '${cardLabel(cardNo!)} · '}'
+            'Card ${c.cardUid} · since ${formatDate(c.assignedAt)}',
       AsyncData() => 'No card. Tap to assign one.',
       AsyncError() => 'Could not load the card. Tap to retry.',
       _ => 'Loading…',
@@ -247,25 +255,6 @@ class MemberAdminPanel extends ConsumerWidget {
     await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(builder: (_) => MemberEditScreen(member: member)),
     );
-  }
-
-  Future<void> _invite(BuildContext context, WidgetRef ref) async {
-    final outcome = await ref
-        .read(memberAdminProvider.notifier)
-        .inviteToApp(memberId: member.id, email: member.email!.trim());
-    if (!context.mounted) {
-      return;
-    }
-    switch (outcome) {
-      case MemberAdminSucceeded(:final message):
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          // Says which address it went to: a typo is otherwise only discovered
-          // when the member says they never got it.
-          ..showSnackBar(SnackBar(content: Text(message ?? 'Invitation sent')));
-      case MemberAdminFailed(:final failure):
-        showFailureSnackBar(context, failure);
-    }
   }
 
   Future<void> _archive(BuildContext context, WidgetRef ref) async {

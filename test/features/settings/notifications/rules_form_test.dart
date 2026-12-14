@@ -1,8 +1,8 @@
 // The reminder schedule.
 //
-// Three things are worth a test here and the rest is layout: money survives the
-// trip to the form and back as integer paisa, the welcome rule does not offer
-// an hour it cannot honour, and a `time` column stays text.
+// Money survives the trip to the form and back as integer paisa, an immediate
+// rule offers no hour it cannot honour, and each change saves only itself and
+// goes back when the write fails.
 //
 // `Override` is not exported by flutter_riverpod 3.1.0, so every overrides list
 // stays an untyped literal (TASKS.md, Discovered, 2026-09-05).
@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:logfitness_flutter/data/notifications/notification_rule.dart';
 import 'package:logfitness_flutter/data/notifications/notifications_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/settings/notifications/rules_form.dart';
 
 NotificationRule _rule({
@@ -40,7 +41,8 @@ class _FakeRepository implements NotificationsRepository {
   _FakeRepository(this.rules);
 
   List<NotificationRule> rules;
-  Map<String, Object?>? lastUpdate;
+  final List<Map<String, Object?>> updates = <Map<String, Object?>>[];
+  AppFailure? refuse;
 
   @override
   Future<List<NotificationRule>> listNotificationRules() async => rules;
@@ -48,18 +50,19 @@ class _FakeRepository implements NotificationsRepository {
   @override
   Future<void> updateNotificationRule(
     String ruleId, {
-    required bool enabled,
-    required int minAmountPaisa,
-    required int repeatAfterDays,
-    required String sendAtLocal,
+    bool? enabled,
+    int? minAmountPaisa,
+    int? repeatAfterDays,
+    String? sendAtLocal,
   }) async {
-    lastUpdate = <String, Object?>{
+    if (refuse != null) throw refuse!;
+    updates.add(<String, Object?>{
       'ruleId': ruleId,
-      'enabled': enabled,
-      'minAmountPaisa': minAmountPaisa,
-      'repeatAfterDays': repeatAfterDays,
-      'sendAtLocal': sendAtLocal,
-    };
+      'enabled': ?enabled,
+      'minAmountPaisa': ?minAmountPaisa,
+      'repeatAfterDays': ?repeatAfterDays,
+      'sendAtLocal': ?sendAtLocal,
+    });
   }
 
   @override
@@ -69,6 +72,7 @@ class _FakeRepository implements NotificationsRepository {
 }
 
 Future<void> _pump(WidgetTester tester, _FakeRepository repository) async {
+  await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -81,6 +85,17 @@ Future<void> _pump(WidgetTester tester, _FakeRepository repository) async {
   );
   await tester.pumpAndSettle();
 }
+
+Finder _key(String key) => find.byKey(ValueKey<String>(key));
+
+/// Tap the rule's name, which opens its fields.
+Future<void> _expand(WidgetTester tester, NotificationRule rule) async {
+  await tester.tap(find.text(notificationRuleTitle(rule)).last);
+  await tester.pumpAndSettle();
+}
+
+Switch _switch(WidgetTester tester, String id) =>
+    tester.widget<Switch>(_key('rule-enabled-$id'));
 
 void main() {
   group('rupees and paisa', () {
@@ -111,181 +126,225 @@ void main() {
     });
   });
 
-  group('notificationRuleTitle', () {
-    test('T-7 and T-1 read as sentences, not as offsets', () {
-      expect(
-        notificationRuleTitle(_rule(offsetDays: 7)),
-        '7 days before a membership ends',
-      );
-      expect(
-        notificationRuleTitle(_rule(offsetDays: 1)),
-        'The day before a membership ends',
-      );
-    });
-
-    test('the three acknowledgements read as moments, not offsets', () {
-      // None of them waits, so none of the sentences may mention a number of
-      // days: `offsetDays` is 0 on all three and carried only because it is
-      // part of the rule's uniqueness key.
-      expect(
-        notificationRuleTitle(
-          _rule(event: NotificationEvent.memberWelcome, offsetDays: 0),
-        ),
-        'When somebody buys their first membership',
-      );
-      expect(
-        notificationRuleTitle(
-          _rule(event: NotificationEvent.paymentReceived, offsetDays: 0),
-        ),
-        'Every time money is handed over',
-      );
-      expect(
-        notificationRuleTitle(
-          _rule(event: NotificationEvent.duesCleared, offsetDays: 0),
-        ),
-        'When a member has nothing left outstanding',
-      );
-    });
-
-    test('dues read from zero days upward', () {
-      expect(
-        notificationRuleTitle(
-          _rule(event: NotificationEvent.duesReminder, offsetDays: 0),
-        ),
-        'As soon as money is outstanding',
-      );
-      expect(
-        notificationRuleTitle(
-          _rule(event: NotificationEvent.duesReminder, offsetDays: 3),
-        ),
-        'When money has been outstanding for 3 days',
-      );
-    });
-  });
-
-  testWidgets('the visitor welcome offers no hour', (
-    WidgetTester tester,
-  ) async {
-    // It rides an `after insert` trigger on `visitors`, so a time picker here
-    // would promise a schedule that does not exist.
-    final _FakeRepository repository = _FakeRepository(<NotificationRule>[
-      _rule(
-        id: 'rule-welcome',
-        event: NotificationEvent.visitorWelcome,
-        offsetDays: 0,
-      ),
-    ]);
-    await _pump(tester, repository);
-
-    expect(find.text('As soon as a visitor is logged at the desk'), findsOne);
-    expect(find.text('Goes out within a minute'), findsOne);
+  test('the names carry the timing, as on the console', () {
     expect(
-      find.byKey(const ValueKey<String>('rule-time-rule-welcome')),
-      findsNothing,
+      notificationRuleTitle(_rule(offsetDays: 7)),
+      'Renewal reminder (7 days before)',
+    );
+    expect(
+      notificationRuleTitle(_rule(offsetDays: 1)),
+      'Renewal reminder (1 day before)',
+    );
+    expect(
+      notificationRuleTitle(
+        _rule(event: NotificationEvent.duesReminder, offsetDays: 0),
+      ),
+      'Dues reminder',
+    );
+    expect(
+      notificationRuleTitle(
+        _rule(event: NotificationEvent.duesReminder, offsetDays: 3),
+      ),
+      'Dues reminder (3 days overdue)',
+    );
+    expect(
+      notificationRuleTitle(
+        _rule(event: NotificationEvent.visitorFollowUp, offsetDays: 3),
+      ),
+      'Visitor follow-up (3 days after)',
+    );
+    expect(
+      notificationRuleTitle(_rule(event: NotificationEvent.unknown)),
+      'Other',
     );
   });
 
-  testWidgets('send_at_local round-trips 09:00:00 as 09:00', (
+  testWidgets('a closed rule is its name, a switch and a summary', (
     WidgetTester tester,
   ) async {
-    // A `time` column has no date and no zone. It stays text end to end;
-    // parsing it into a `DateTime` invents both, and the org's timezone is not
-    // the phone's.
+    await _pump(
+      tester,
+      _FakeRepository(<NotificationRule>[
+        _rule(
+          id: 'dues',
+          event: NotificationEvent.duesReminder,
+          offsetDays: 0,
+          sendAtLocal: '10:00:00',
+        ),
+      ]),
+    );
+
+    expect(find.text('Payments'), findsOne);
+    expect(find.text('10:00 · every 7 days'), findsOne);
+    expect(_key('rule-enabled-dues'), findsOne);
+    expect(_key('rule-time-dues'), findsNothing);
+    expect(_key('rule-min-amount-dues'), findsNothing);
+  });
+
+  testWidgets('a rule for an unknown event sits under Other', (
+    WidgetTester tester,
+  ) async {
     final _FakeRepository repository = _FakeRepository(<NotificationRule>[
-      _rule(sendAtLocal: '09:00:00'),
+      _rule(id: 'known'),
+      _rule(id: 'new', event: NotificationEvent.unknown, enabled: false),
     ]);
     await _pump(tester, repository);
 
-    expect(find.text('Send at 09:00'), findsOne);
+    final Finder heading = _key('rules-other-heading');
+    expect(heading, findsOne);
+    expect(
+      tester.getTopLeft(heading).dy,
+      greaterThan(tester.getTopLeft(_key('rule-enabled-known')).dy),
+    );
+    expect(
+      tester.getTopLeft(_key('rule-enabled-new')).dy,
+      greaterThan(tester.getTopLeft(heading).dy),
+    );
 
-    await tester.tap(find.byKey(const ValueKey<String>('rule-save-rule-1')));
+    await tester.tap(_key('rule-enabled-new'));
+    await tester.pumpAndSettle();
+    expect(repository.updates.single, <String, Object?>{
+      'ruleId': 'new',
+      'enabled': true,
+    });
+    expect(find.text('Other: Turned on.'), findsOne);
+  });
+
+  testWidgets('a refused switch goes back and says why', (
+    WidgetTester tester,
+  ) async {
+    final _FakeRepository repository = _FakeRepository(<NotificationRule>[
+      _rule(id: 'r'),
+    ])..refuse = const AppFailure(FailureKind.refused, 'Only an owner can.');
+    await _pump(tester, repository);
+
+    await tester.tap(_key('rule-enabled-r'));
     await tester.pumpAndSettle();
 
-    expect(repository.lastUpdate?['sendAtLocal'], '09:00');
-  });
-
-  testWidgets('a dues threshold is edited in rupees and saved in paisa', (
-    WidgetTester tester,
-  ) async {
-    final _FakeRepository repository = _FakeRepository(<NotificationRule>[
-      _rule(
-        id: 'rule-dues',
-        event: NotificationEvent.duesReminder,
-        offsetDays: 0,
-        minAmountPaisa: 250000,
-      ),
-    ]);
-    await _pump(tester, repository);
-
-    expect(find.text('2500'), findsOne);
-
-    await tester.enterText(
-      find.byKey(const ValueKey<String>('rule-min-amount-rule-dues')),
-      '3000',
-    );
-    await tester.tap(find.byKey(const ValueKey<String>('rule-save-rule-dues')));
-    await tester.pumpAndSettle();
-
-    expect(repository.lastUpdate?['minAmountPaisa'], 300000);
-    expect(repository.lastUpdate?['minAmountPaisa'], isA<int>());
-  });
-
-  testWidgets('the receipt takes a floor but no cadence', (
-    WidgetTester tester,
-  ) async {
-    // It fires every time money arrives, so "ask again after" is not a
-    // question it has an answer to -- but an owner may still not want to spend
-    // a message on small change.
-    final _FakeRepository repository = _FakeRepository(<NotificationRule>[
-      _rule(
-        id: 'rule-receipt',
-        event: NotificationEvent.paymentReceived,
-        offsetDays: 0,
-        minAmountPaisa: 50000,
-      ),
-    ]);
-    await _pump(tester, repository);
-
-    expect(find.text('Every time money is handed over'), findsOne);
-    expect(find.text('Goes out within a minute'), findsOne);
+    expect(_switch(tester, 'r').value, isTrue);
     expect(
-      find.byKey(const ValueKey<String>('rule-time-rule-receipt')),
-      findsNothing,
-    );
-    expect(
-      find.byKey(const ValueKey<String>('rule-min-amount-rule-receipt')),
+      find.text('Renewal reminder (7 days before): Only an owner can.'),
       findsOne,
     );
-    expect(
-      find.byKey(const ValueKey<String>('rule-repeat-rule-receipt')),
-      findsNothing,
-    );
   });
 
-  testWidgets('the welcome and the clearance take neither', (
+  testWidgets('an immediate rule offers no hour', (WidgetTester tester) async {
+    for (final NotificationEvent event in <NotificationEvent>[
+      NotificationEvent.visitorWelcome,
+      NotificationEvent.memberWelcome,
+      NotificationEvent.duesCleared,
+      NotificationEvent.membershipRenewed,
+    ]) {
+      final NotificationRule rule = _rule(id: 'r', event: event, offsetDays: 0);
+      await _pump(tester, _FakeRepository(<NotificationRule>[rule]));
+      expect(find.text('Within a minute'), findsOne, reason: event.wire);
+      await _expand(tester, rule);
+
+      expect(
+        find.textContaining(' Goes out within a minute.'),
+        findsOne,
+        reason: event.wire,
+      );
+      expect(_key('rule-time-r'), findsNothing, reason: event.wire);
+      expect(_key('rule-min-amount-r'), findsNothing, reason: event.wire);
+      expect(_key('rule-repeat-r'), findsNothing, reason: event.wire);
+    }
+  });
+
+  testWidgets('a picked time saves alone, as HH:MM', (
     WidgetTester tester,
   ) async {
-    for (final (String id, NotificationEvent event)
-        in <(String, NotificationEvent)>[
-          ('rule-welcome', NotificationEvent.memberWelcome),
-          ('rule-cleared', NotificationEvent.duesCleared),
-        ]) {
-      final _FakeRepository repository = _FakeRepository(<NotificationRule>[
-        _rule(id: id, event: event, offsetDays: 0),
-      ]);
-      await _pump(tester, repository);
+    final NotificationRule rule = _rule(id: 'r', sendAtLocal: '09:00:00');
+    final _FakeRepository repository = _FakeRepository(<NotificationRule>[
+      rule,
+    ]);
+    await _pump(tester, repository);
+    await _expand(tester, rule);
 
-      expect(find.text('Goes out within a minute'), findsOne, reason: id);
-      expect(
-        find.byKey(ValueKey<String>('rule-min-amount-$id')),
-        findsNothing,
-        reason: id,
-      );
-      expect(
-        find.byKey(ValueKey<String>('rule-repeat-$id')),
-        findsNothing,
-        reason: id,
-      );
+    // OK on the same time writes nothing.
+    await tester.tap(_key('rule-time-r'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(repository.updates, isEmpty);
+
+    await tester.tap(_key('rule-time-r'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('PM'));
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(repository.updates.single, <String, Object?>{
+      'ruleId': 'r',
+      'sendAtLocal': '21:00',
+    });
+    expect(find.text('Send at 21:00'), findsOne);
+  });
+
+  testWidgets('an amount is typed in rupees and saved alone, in paisa', (
+    WidgetTester tester,
+  ) async {
+    final NotificationRule rule = _rule(
+      id: 'r',
+      event: NotificationEvent.paymentReceived,
+      offsetDays: 0,
+      minAmountPaisa: 250000,
+    );
+    final _FakeRepository repository = _FakeRepository(<NotificationRule>[
+      rule,
+    ]);
+    await _pump(tester, repository);
+    await _expand(tester, rule);
+    expect(find.text('If over (Rs)'), findsOne);
+    expect(_key('rule-repeat-r'), findsNothing);
+
+    // The console's ceiling, Rs 10,000,000, is accepted.
+    await tester.enterText(_key('rule-min-amount-r'), '10000000');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(repository.updates.single, <String, Object?>{
+      'ruleId': 'r',
+      'minAmountPaisa': 1000000000,
+    });
+  });
+
+  testWidgets('a number that cannot be saved goes back', (
+    WidgetTester tester,
+  ) async {
+    final NotificationRule rule = _rule(
+      id: 'r',
+      event: NotificationEvent.duesReminder,
+      offsetDays: 0,
+      minAmountPaisa: 250000,
+    );
+    final _FakeRepository repository = _FakeRepository(<NotificationRule>[
+      rule,
+    ]);
+    await _pump(tester, repository);
+    await _expand(tester, rule);
+
+    Future<void> type(String key, String text) async {
+      await tester.enterText(_key(key), text);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
     }
+
+    String shown(String key) =>
+        tester.widget<TextField>(_key(key)).controller!.text;
+
+    await type('rule-min-amount-r', '10000001');
+    expect(shown('rule-min-amount-r'), '2500');
+    expect(find.text('Dues reminder: That is too large'), findsOne);
+
+    // Blank is not "no minimum".
+    await type('rule-min-amount-r', '');
+    expect(shown('rule-min-amount-r'), '2500');
+
+    await type('rule-repeat-r', '400');
+    expect(shown('rule-repeat-r'), '7');
+    expect(repository.updates, isEmpty);
+
+    repository.refuse = const AppFailure(FailureKind.offline, 'No connection.');
+    await type('rule-repeat-r', '3');
+    expect(shown('rule-repeat-r'), '7');
   });
 }

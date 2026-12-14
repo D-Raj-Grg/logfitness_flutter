@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/branches/branch.dart';
 import 'package:logfitness_flutter/data/branches/branches_repository.dart';
+import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 
 class BranchesScreen extends ConsumerWidget {
@@ -17,6 +18,7 @@ class BranchesScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Branches')),
       body: AsyncValueView<List<Branch>>(
+        skeleton: const SkeletonRows(count: 4),
         value: branches,
         onRetry: () => ref.invalidate(branchesProvider),
         isEmpty: (List<Branch> b) => b.isEmpty,

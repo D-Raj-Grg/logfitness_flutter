@@ -188,111 +188,118 @@ void main() {
   });
 
   group('NotificationEvent', () {
+    // The 17 values `notification_event` carries in the database. `unknown` is
+    // this app's own: the stand-in for a value a newer server writes that this
+    // build has never heard of (PLANNING.md §5, the one deliberate exception).
+    const List<String> dbValues = <String>[
+      'renewal_reminder',
+      'dues_reminder',
+      'birthday_greeting',
+      'staff_invite',
+      'test_message',
+      'custom_message',
+      'visitor_welcome',
+      'visitor_follow_up',
+      'announcement',
+      'member_welcome',
+      'payment_received',
+      'dues_cleared',
+      'membership_renewed',
+      'pin_reset',
+      'app_invite',
+      'app_invite_ios',
+      'app_invite_android',
+    ];
+
     test('round-trips every wire value', () {
-      for (final value in [
-        'renewal_reminder',
-        'dues_reminder',
-        'birthday_greeting',
-        'staff_invite',
-        'test_message',
-        'custom_message',
-        'visitor_welcome',
-        'visitor_follow_up',
-        'announcement',
-        'member_welcome',
-        'payment_received',
-        'dues_cleared',
-        'membership_renewed',
-      ]) {
+      for (final value in dbValues) {
         expect(NotificationEvent.fromDb(value).toDb(), value);
       }
     });
 
-    test('carries exactly the thirteen values notification_event has', () {
+    test('carries the 17 notification_event values, plus unknown', () {
       // Five from the original schema, `custom_message` from the manual-send
       // migration, the two visitor events from 20260912100100,
-      // `announcement` from 20260917100000, and the three acknowledgements
-      // from 20260920100000 -- member_welcome, payment_received, dues_cleared.
+      // `announcement` from 20260917100000, the three acknowledgements from
+      // 20260920100000, `membership_renewed` from 20261011100000,
+      // `pin_reset` from 20261209150000 and the three invites from
+      // 20261210050000.
       //
-      // This test is the reason the ninth value is here at all. It was added
-      // upstream on 2026-09-17 and not mirrored, and because
-      // `NotificationMessage.event` is a required non-nullable enum, the first
-      // broadcast sent from the console stopped every row of the delivery log
-      // from parsing -- in a build that was already in App Store review. The
-      // count is not pedantry; it is the only thing that fails when the
-      // database grows a value nobody told this app about.
-      //
-      // `membership_renewed` from 20261011100000 is mirrored the same way:
-      // its rule is held back until a build carrying it ships.
-      //
-      // The three from 20260920100000 are mirrored ahead of use rather than
-      // after an incident: their rules seed disabled, so the console's
-      // checkbox is what starts them, and this build has to be on phones
-      // before that checkbox is ticked.
+      // The count is not pedantry; it is the only thing that fails when the
+      // database grows a value nobody told this app about. (The delivery log
+      // used to die on `pin_reset` and `app_invite*` for exactly that reason;
+      // `unknown` now keeps it alive, and this test is what says it is time to
+      // add the real value.)
       expect(
         NotificationEvent.values.map((e) => e.wire).toList(),
-        [
-          'renewal_reminder',
-          'dues_reminder',
-          'birthday_greeting',
-          'staff_invite',
-          'test_message',
-          'custom_message',
-          'visitor_welcome',
-          'visitor_follow_up',
-          'announcement',
-          'member_welcome',
-          'payment_received',
-          'dues_cleared',
-          'membership_renewed',
-        ],
+        <String>[...dbValues, 'unknown'],
       );
     });
 
     test('camelCase names map to their snake_case wire values', () {
       expect(NotificationEvent.renewalReminder.wire, 'renewal_reminder');
       expect(NotificationEvent.visitorFollowUp.wire, 'visitor_follow_up');
+      expect(NotificationEvent.pinReset.wire, 'pin_reset');
+      expect(NotificationEvent.appInvite.wire, 'app_invite');
+      expect(NotificationEvent.appInviteIos.wire, 'app_invite_ios');
+      expect(NotificationEvent.appInviteAndroid.wire, 'app_invite_android');
       expect(
         NotificationEvent.fromDb('custom_message'),
         NotificationEvent.customMessage,
       );
     });
 
-    test('throws UnknownEnumValue on a bogus value', () {
+    test('a value this build does not know decodes to unknown', () {
+      // A delivery log must never die because the server learned a new kind of
+      // message. This is the exception to "fail loudly" for this enum only.
       expect(
-        () => NotificationEvent.fromDb('bogus'),
-        throwsA(isA<UnknownEnumValue>()),
+        NotificationEvent.fromDb('brand_new_event'),
+        NotificationEvent.unknown,
+      );
+    });
+
+    test('unknown is never sent to the server', () {
+      expect(() => NotificationEvent.unknown.toDb(), throwsStateError);
+    });
+
+    test('selectable is every value but unknown, in declared order', () {
+      expect(
+        NotificationEvent.selectable,
+        NotificationEvent.values
+            .where((e) => e != NotificationEvent.unknown)
+            .toList(),
+      );
+      expect(
+        NotificationEvent.selectable.map((e) => e.wire).toList(),
+        dbValues,
       );
     });
   });
 
   group('NotificationProviderKind', () {
+    // The eight values `notification_provider` carries. `unknown` is this app's
+    // own stand-in for a gateway a newer server names.
+    const List<String> dbValues = <String>[
+      'sparrow_sms',
+      'aakash_sms',
+      'smspasal_sms',
+      'viber_business',
+      'resend_email',
+      'custom_http',
+      'log_only',
+      'device_sim',
+    ];
+
     test('round-trips every wire value', () {
-      for (final value in [
-        'sparrow_sms',
-        'aakash_sms',
-        'smspasal_sms',
-        'viber_business',
-        'resend_email',
-        'custom_http',
-        'log_only',
-      ]) {
+      for (final value in dbValues) {
         expect(NotificationProviderKind.fromDb(value).toDb(), value);
       }
     });
 
-    test('carries exactly the values notification_provider has', () {
+    test('carries the 8 notification_provider values, plus unknown', () {
       expect(
         NotificationProviderKind.values.map((e) => e.wire).toList(),
-        [
-          'sparrow_sms',
-          'aakash_sms',
-          'smspasal_sms',
-          'viber_business',
-          'resend_email',
-          'custom_http',
-          'log_only',
-        ],
+        <String>[...dbValues, 'unknown'],
       );
     });
 
@@ -306,11 +313,23 @@ void main() {
       );
     });
 
-    test('throws UnknownEnumValue on a bogus value', () {
+    test('device_sim is carried: a gym phone sent it, not a gateway', () {
+      // 126 rows in production were written with it before this build knew it.
       expect(
-        () => NotificationProviderKind.fromDb('twilio'),
-        throwsA(isA<UnknownEnumValue>()),
+        NotificationProviderKind.fromDb('device_sim'),
+        NotificationProviderKind.deviceSim,
       );
+    });
+
+    test('a gateway this build does not know decodes to unknown', () {
+      expect(
+        NotificationProviderKind.fromDb('twilio'),
+        NotificationProviderKind.unknown,
+      );
+    });
+
+    test('unknown is never sent to the server', () {
+      expect(() => NotificationProviderKind.unknown.toDb(), throwsStateError);
     });
   });
 
@@ -349,6 +368,26 @@ void main() {
         () => NotificationStatus.fromDb('delivered'),
         throwsA(isA<UnknownEnumValue>()),
       );
+    });
+  });
+
+  group('CardStockStatus', () {
+    test('round-trips every wire value', () {
+      for (final value in ['free', 'lost', 'retired']) {
+        expect(CardStockStatus.fromDb(value).toDb(), value);
+      }
+    });
+
+    test('throws UnknownEnumValue on a bogus value', () {
+      // "assigned" is the trap: it is what the list shows, and it is not a
+      // value the column can hold -- see the enum's own comment.
+      for (final value in ['assigned', 'bogus']) {
+        expect(
+          () => CardStockStatus.fromDb(value),
+          throwsA(isA<UnknownEnumValue>()),
+          reason: value,
+        );
+      }
     });
   });
 }

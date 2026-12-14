@@ -30,11 +30,10 @@ import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/notifications/notification_labels.dart';
+import 'package:logfitness_flutter/features/settings/notifications/disclosure.dart';
 import 'package:logfitness_flutter/features/settings/notifications/gateway_balance_controller.dart';
 import 'package:logfitness_flutter/features/settings/notifications/gateway_validator.dart';
 import 'package:logfitness_flutter/features/settings/notifications/notification_settings_actions.dart';
-import 'package:logfitness_flutter/features/settings/notifications/notification_settings_screen.dart'
-    show ChannelReadiness, channelReadiness, channelReadinessLabel;
 
 /// One entry in the gateway picker.
 class GatewayChoice {
@@ -47,7 +46,7 @@ class GatewayChoice {
   final NotificationProviderKind value;
   final String label;
 
-  /// Shown under the picker. Says what the account is and what it will ask
+  /// Behind the picker's info button. Says what the account is and what it will ask
   /// for, because the owner is usually holding a different browser tab open on
   /// the gateway's own dashboard while they read it.
   final String hint;
@@ -60,6 +59,13 @@ class GatewayChoice {
 /// pipeline can be exercised with no gateway account, and it is what the sender
 /// falls back to; offering it here would let an owner switch messages off in a
 /// way that looks exactly like switching them on.
+///
+/// **`device_sim` and `unknown` are absent too.** The first is a gym's own
+/// phone sending through its SIM, set up from the console rather than a gateway
+/// account an owner can create here; the second is this build's stand-in for a
+/// gateway a newer server names, and `toDb()` refuses to send it. The absence
+/// is structural -- the picker iterates this map, never
+/// `NotificationProviderKind.values` -- and `gateway_choices_test.dart` pins it.
 const Map<NotificationChannel, List<GatewayChoice>>
 kGatewayChoices = <NotificationChannel, List<GatewayChoice>>{
   NotificationChannel.sms: <GatewayChoice>[
@@ -155,6 +161,7 @@ class _GatewayFormState extends ConsumerState<GatewayForm> {
   late NotificationProviderKind _kind;
   late bool _isActive;
   bool _replacingToken = false;
+  final ExpansibleController _optionalIds = ExpansibleController();
   Map<GatewayField, String> _errors = const <GatewayField, String>{};
 
   List<GatewayChoice> get _choices =>
@@ -214,6 +221,7 @@ class _GatewayFormState extends ConsumerState<GatewayForm> {
     _senderNcell.dispose();
     _apiToken.dispose();
     _testTo.dispose();
+    _optionalIds.dispose();
     super.dispose();
   }
 
@@ -225,238 +233,259 @@ class _GatewayFormState extends ConsumerState<GatewayForm> {
     final bool senderless = kSenderlessGateways.contains(_kind);
     final bool custom = _kind == NotificationProviderKind.customHttp;
     final bool smspasal = _kind == NotificationProviderKind.smspasalSms;
+    const SizedBox gap = SizedBox(height: Brand.spaceSm);
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(Brand.spaceMd),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            _StatusBlock(
-              channel: widget.channel,
-              readiness: channelReadiness(row, widget.hasToken),
-            ),
-            const SizedBox(height: Brand.spaceMd),
-            DropdownButtonFormField<NotificationProviderKind>(
-              key: ValueKey<String>('gateway-picker-${widget.channel.wire}'),
-              initialValue: _kind,
-              decoration: const InputDecoration(labelText: 'Gateway'),
-              items: <DropdownMenuItem<NotificationProviderKind>>[
-                for (final GatewayChoice option in _choices)
-                  DropdownMenuItem<NotificationProviderKind>(
-                    value: option.value,
-                    child: Text(option.label),
-                  ),
-              ],
-              onChanged: (NotificationProviderKind? value) {
-                if (value == null) return;
-                setState(() => _kind = value);
-              },
-            ),
-            const SizedBox(height: Brand.spaceSm),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        Brand.spaceMd,
+        Brand.spaceXs,
+        Brand.spaceMd,
+        Brand.spaceMd,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (row != null && !widget.hasToken) ...<Widget>[
             Text(
-              _choice.hint,
+              'No token saved yet, so nothing goes out on this gateway.',
+              key: ValueKey<String>('gateway-status-${widget.channel.wire}'),
               style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+                color: theme.colorScheme.error,
               ),
             ),
-
-            if (!senderless) ...<Widget>[
-              const SizedBox(height: Brand.spaceMd),
-              TextField(
-                controller: _senderId,
-                decoration: InputDecoration(
-                  labelText: widget.channel == NotificationChannel.email
-                      ? 'From address'
-                      : 'Sender ID',
-                  hintText: widget.channel == NotificationChannel.email
-                      ? 'desk@yourgym.com'
-                      : 'YOURGYM',
-                  errorText: _errors[GatewayField.senderId],
+            gap,
+          ],
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: DropdownButtonFormField<NotificationProviderKind>(
+                  key: ValueKey<String>(
+                    'gateway-picker-${widget.channel.wire}',
+                  ),
+                  initialValue: _kind,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Gateway',
+                    isDense: true,
+                  ),
+                  items: <DropdownMenuItem<NotificationProviderKind>>[
+                    for (final GatewayChoice option in _choices)
+                      DropdownMenuItem<NotificationProviderKind>(
+                        value: option.value,
+                        child: Text(option.label),
+                      ),
+                  ],
+                  onChanged: (NotificationProviderKind? value) {
+                    if (value == null) return;
+                    setState(() => _kind = value);
+                  },
                 ),
               ),
+              InfoButton(title: _choice.label, message: _choice.hint),
             ],
+          ),
 
-            if (custom) ...<Widget>[
-              const SizedBox(height: Brand.spaceMd),
-              TextField(
-                controller: _endpointUrl,
-                keyboardType: TextInputType.url,
-                decoration: InputDecoration(
-                  labelText: 'Address',
-                  hintText: 'https://gateway.example.com/send',
-                  errorText: _errors[GatewayField.endpointUrl],
-                ),
+          if (!senderless) ...<Widget>[
+            gap,
+            TextField(
+              controller: _senderId,
+              decoration: InputDecoration(
+                isDense: true,
+                labelText: widget.channel == NotificationChannel.email
+                    ? 'From address'
+                    : 'Sender ID',
+                hintText: widget.channel == NotificationChannel.email
+                    ? 'desk@yourgym.com'
+                    : 'YOURGYM',
+                errorText: _errors[GatewayField.senderId],
               ),
-              const SizedBox(height: Brand.spaceMd),
-              TextField(
-                controller: _configJson,
-                minLines: 4,
-                maxLines: 8,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                decoration: InputDecoration(
-                  labelText: 'Request',
-                  hintText:
-                      '{"method":"GET","params":{"token":"{{token}}","to":"{{to}}","text":"{{text}}"}}',
-                  errorText: _errors[GatewayField.configJson],
-                ),
-              ),
-              const SizedBox(height: Brand.spaceXs),
-              Text(
-                'Use {{token}}, {{to}}, {{text}} and {{sender}} where your gateway wants them.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
+            ),
+          ],
 
-            if (smspasal) ...<Widget>[
-              const SizedBox(height: Brand.spaceMd),
-              TextField(
-                controller: _campaign,
-                decoration: InputDecoration(
-                  labelText: 'Campaign ID (optional)',
-                  hintText: '9768',
-                  errorText: _errors[GatewayField.campaign],
-                ),
+          if (custom) ...<Widget>[
+            gap,
+            TextField(
+              controller: _endpointUrl,
+              keyboardType: TextInputType.url,
+              decoration: InputDecoration(
+                isDense: true,
+                labelText: 'Address',
+                hintText: 'https://gateway.example.com/send',
+                errorText: _errors[GatewayField.endpointUrl],
               ),
-              const SizedBox(height: Brand.spaceMd),
-              TextField(
-                controller: _routeId,
-                decoration: InputDecoration(
-                  labelText: 'Route ID (optional)',
-                  hintText: '10259',
-                  errorText: _errors[GatewayField.routeid],
-                ),
+            ),
+            gap,
+            TextField(
+              controller: _configJson,
+              minLines: 3,
+              maxLines: 8,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+              decoration: InputDecoration(
+                isDense: true,
+                labelText: 'Request',
+                hintText:
+                    '{"method":"GET","params":{"token":"{{token}}","to":"{{to}}","text":"{{text}}"}}',
+                helperText: 'Use {{token}}, {{to}}, {{text}} and {{sender}}.',
+                helperMaxLines: 2,
+                errorText: _errors[GatewayField.configJson],
               ),
-              const SizedBox(height: Brand.spaceXs),
-              Text(
-                'Both are on the Developer API page of your SMSPasal account. '
-                'Leave them blank to use whatever that account already defaults to.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: Brand.spaceMd),
-              TextField(
-                controller: _senderNtc,
-                decoration: InputDecoration(
-                  labelText: 'NTC sender ID (optional)',
-                  hintText: 'same as above',
-                  errorText: _errors[GatewayField.senderNtc],
-                ),
-              ),
-              const SizedBox(height: Brand.spaceMd),
-              TextField(
-                controller: _senderNcell,
-                decoration: InputDecoration(
-                  labelText: 'Ncell sender ID (optional)',
-                  hintText: 'same as above',
-                  errorText: _errors[GatewayField.senderNcell],
-                ),
-              ),
-              const SizedBox(height: Brand.spaceXs),
-              // The split is decided per recipient, in the database:
-              // `nepal_mobile_carrier()` reads the operator off the number's
-              // prefix and the SMSPasal arm picks `config.sender_ntc` or
-              // `config.sender_ncell`, falling back to the gateway's own
-              // sender when the gym has registered only one.
-              Text(
-                'Operators register sender IDs separately, so a gateway can send as one '
-                'word on NTC (984, 985, 986, 974, 975, 976) and another on Ncell (980, '
-                '981, 982, 970). Fill these in only if your gateway gave you two; blank '
-                'means every number gets the sender ID above.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
+            ),
+          ],
 
-            const SizedBox(height: Brand.spaceMd),
-            _tokenField(theme, row),
+          if (smspasal) _smspasalIds(),
 
-            const SizedBox(height: Brand.spaceSm),
+          gap,
+          _tokenField(theme, row),
+
+          if (row != null)
             SwitchListTile(
               key: const ValueKey<String>('gateway-active'),
               contentPadding: EdgeInsets.zero,
+              dense: true,
               value: _isActive,
               title: const Text('Send on this channel'),
-              subtitle: Text(
-                _isActive
-                    ? 'Messages go out through this gateway.'
-                    : 'Paused. Nothing is sent, and your details are kept.',
-              ),
+              subtitle: _isActive
+                  ? null
+                  : const Text('Paused. Your details are kept.'),
               onChanged: (bool value) => setState(() => _isActive = value),
             ),
 
-            const SizedBox(height: Brand.spaceSm),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                key: const ValueKey<String>('gateway-save'),
-                onPressed: saving ? null : () => unawaited(_save()),
-                icon: saving
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Icon(row == null ? Icons.link : Icons.check),
-                label: Text(row == null ? 'Connect gateway' : 'Save gateway'),
+          gap,
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: FilledButton.icon(
+                  key: const ValueKey<String>('gateway-save'),
+                  onPressed: saving ? null : () => unawaited(_save()),
+                  icon: saving
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Icon(row == null ? Icons.link : Icons.check),
+                  label: Text(row == null ? 'Connect gateway' : 'Save gateway'),
+                ),
               ),
-            ),
+              if (row != null) _overflow(row, saving),
+            ],
+          ),
 
-            if (row != null) ...<Widget>[
-              const SizedBox(height: Brand.spaceMd),
-              const Divider(),
-              _testSend(theme, saving),
-              if (kBalanceCapableGateways.contains(row.provider) &&
-                  widget.hasToken) ...<Widget>[
-                const SizedBox(height: Brand.spaceMd),
-                _BalanceStrip(gatewayId: row.id),
-              ],
-              const SizedBox(height: Brand.spaceSm),
-              Wrap(
-                spacing: Brand.spaceSm,
-                children: <Widget>[
-                  if (widget.hasToken)
-                    TextButton(
-                      key: const ValueKey<String>('gateway-forget-token'),
-                      onPressed: saving
-                          ? null
-                          : () => unawaited(
-                              _report(
-                                ref
-                                    .read(
-                                      notificationSettingsActionsProvider
-                                          .notifier,
-                                    )
-                                    .forgetToken(row.id),
-                              ),
-                            ),
-                      child: const Text('Clear the token'),
-                    ),
-                  TextButton(
-                    key: const ValueKey<String>('gateway-remove'),
-                    onPressed: saving
-                        ? null
-                        : () => unawaited(
-                            _report(
-                              ref
-                                  .read(
-                                    notificationSettingsActionsProvider
-                                        .notifier,
-                                  )
-                                  .removeGateway(row.id),
-                            ),
-                          ),
-                    child: const Text('Remove this gateway'),
-                  ),
-                ],
-              ),
+          if (row != null) ...<Widget>[
+            const SizedBox(height: Brand.spaceMd),
+            _testSend(saving),
+            if (kBalanceCapableGateways.contains(row.provider) &&
+                widget.hasToken) ...<Widget>[
+              gap,
+              _BalanceStrip(gatewayId: row.id),
             ],
           ],
+        ],
+      ),
+    );
+  }
+
+  /// SMSPasal's four optional ids, closed until one is in use or refused.
+  Widget _smspasalIds() {
+    Widget field(
+      TextEditingController controller,
+      String label,
+      String hint,
+      GatewayField error,
+    ) => Padding(
+      padding: const EdgeInsets.only(top: Brand.spaceSm),
+      child: TextField(
+        controller: controller,
+        decoration: InputDecoration(
+          isDense: true,
+          labelText: label,
+          hintText: hint,
+          errorText: _errors[error],
         ),
       ),
+    );
+
+    return ExpansionTile(
+      key: const ValueKey<String>('gateway-optional-ids'),
+      controller: _optionalIds,
+      initiallyExpanded: <TextEditingController>[
+        _campaign,
+        _routeId,
+        _senderNtc,
+        _senderNcell,
+      ].any((TextEditingController c) => c.text.isNotEmpty),
+      expansionAnimationStyle: disclosureAnimation(context),
+      maintainState: true,
+      tilePadding: EdgeInsets.zero,
+      shape: const Border(),
+      collapsedShape: const Border(),
+      title: const Row(
+        children: <Widget>[
+          Flexible(child: Text('Optional IDs')),
+          InfoButton(
+            title: 'Optional IDs',
+            message:
+                'Campaign ID and Route ID are on the Developer API page of '
+                'your SMSPasal account. Leave them blank to use whatever that '
+                'account already defaults to.\n\n'
+                // The split is decided per recipient, in the database:
+                // `nepal_mobile_carrier()` reads the operator off the prefix.
+                'Operators register sender IDs separately, so a gateway can '
+                'send as one word on NTC (984, 985, 986, 974, 975, 976) and '
+                'another on Ncell (980, 981, 982, 970). Fill these in only if '
+                'your gateway gave you two; blank means every number gets the '
+                'sender ID above.',
+          ),
+        ],
+      ),
+      children: <Widget>[
+        field(
+          _campaign,
+          'Campaign ID (optional)',
+          '9768',
+          GatewayField.campaign,
+        ),
+        field(_routeId, 'Route ID (optional)', '10259', GatewayField.routeid),
+        field(
+          _senderNtc,
+          'NTC sender ID (optional)',
+          'same as above',
+          GatewayField.senderNtc,
+        ),
+        field(
+          _senderNcell,
+          'Ncell sender ID (optional)',
+          'same as above',
+          GatewayField.senderNcell,
+        ),
+      ],
+    );
+  }
+
+  /// The two destructive actions, out of the way of Save.
+  Widget _overflow(NotificationProvider row, bool saving) {
+    NotificationSettingsActions actions() =>
+        ref.read(notificationSettingsActionsProvider.notifier);
+
+    return PopupMenuButton<Future<SettingsActionResult> Function()>(
+      key: const ValueKey<String>('gateway-overflow'),
+      tooltip: 'More gateway actions',
+      enabled: !saving,
+      onSelected: (Future<SettingsActionResult> Function() run) =>
+          unawaited(_report(run())),
+      itemBuilder: (BuildContext context) =>
+          <PopupMenuEntry<Future<SettingsActionResult> Function()>>[
+            if (widget.hasToken)
+              PopupMenuItem<Future<SettingsActionResult> Function()>(
+                key: const ValueKey<String>('gateway-forget-token'),
+                value: () => actions().forgetToken(row.id),
+                child: const Text('Clear the token'),
+              ),
+            PopupMenuItem<Future<SettingsActionResult> Function()>(
+              key: const ValueKey<String>('gateway-remove'),
+              value: () => actions().removeGateway(row.id),
+              child: const Text('Remove this gateway'),
+            ),
+          ],
     );
   }
 
@@ -484,43 +513,28 @@ class _GatewayFormState extends ConsumerState<GatewayForm> {
               ),
             ],
           ),
-          Text(
-            'Stored encrypted. It cannot be read back here, only replaced or cleared.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
         ],
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        TextField(
-          key: const ValueKey<String>('gateway-token'),
-          controller: _apiToken,
-          obscureText: true,
-          autocorrect: false,
-          enableSuggestions: false,
-          decoration: InputDecoration(
-            labelText: 'API token',
-            hintText: widget.hasToken
-                ? 'Paste the new token, then save'
-                : 'Paste the token from your gateway account',
-            errorText: _errors[GatewayField.apiToken],
-          ),
-        ),
-        const SizedBox(height: Brand.spaceXs),
-        Text(
-          widget.hasToken
-              ? 'Leave this blank to keep the token already stored.'
-              : 'Stored encrypted the moment you save. It cannot be read back afterwards.',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ],
+    return TextField(
+      key: const ValueKey<String>('gateway-token'),
+      controller: _apiToken,
+      obscureText: true,
+      autocorrect: false,
+      enableSuggestions: false,
+      decoration: InputDecoration(
+        isDense: true,
+        labelText: 'API token',
+        hintText: widget.hasToken
+            ? 'Paste the new token, then save'
+            : 'Paste the token from your gateway account',
+        helperText: widget.hasToken
+            ? 'Leave blank to keep the stored token.'
+            : 'Stored encrypted. It cannot be read back.',
+        helperMaxLines: 2,
+        errorText: _errors[GatewayField.apiToken],
+      ),
     );
   }
 
@@ -528,26 +542,23 @@ class _GatewayFormState extends ConsumerState<GatewayForm> {
   ///
   /// Every gateway accepts a plausible-looking request; only a handset lighting
   /// up says whether the token, the sender ID and the route are actually right.
-  Widget _testSend(ThemeData theme, bool saving) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        TextField(
-          key: const ValueKey<String>('gateway-test-to'),
-          controller: _testTo,
-          keyboardType: widget.channel == NotificationChannel.email
-              ? TextInputType.emailAddress
-              : TextInputType.phone,
-          decoration: InputDecoration(
-            labelText: 'Send a test to',
-            hintText: widget.channel == NotificationChannel.email
-                ? 'you@yourgym.com'
-                : '98XXXXXXXX',
-          ),
-        ),
-        const SizedBox(height: Brand.spaceSm),
-        OutlinedButton(
+  Widget _testSend(bool saving) {
+    return TextField(
+      key: const ValueKey<String>('gateway-test-to'),
+      controller: _testTo,
+      keyboardType: widget.channel == NotificationChannel.email
+          ? TextInputType.emailAddress
+          : TextInputType.phone,
+      decoration: InputDecoration(
+        isDense: true,
+        labelText: 'Send a test to',
+        hintText: widget.channel == NotificationChannel.email
+            ? 'you@yourgym.com'
+            : '98XXXXXXXX',
+        suffixIcon: IconButton(
           key: const ValueKey<String>('gateway-send-test'),
+          tooltip: 'Send test',
+          icon: const Icon(Icons.send_outlined),
           onPressed: saving
               ? null
               : () => unawaited(
@@ -557,9 +568,8 @@ class _GatewayFormState extends ConsumerState<GatewayForm> {
                         .sendTest(channel: widget.channel, to: _testTo.text),
                   ),
                 ),
-          child: const Text('Send test'),
         ),
-      ],
+      ),
     );
   }
 
@@ -593,6 +603,18 @@ class _GatewayFormState extends ConsumerState<GatewayForm> {
 
     setState(() => _errors = validation.errors);
     if (!validation.isValid) {
+      // A refused field inside a closed section has to be on screen.
+      if (_kind == NotificationProviderKind.smspasalSms &&
+          validation.errors.keys.any(
+            const <GatewayField>{
+              GatewayField.campaign,
+              GatewayField.routeid,
+              GatewayField.senderNtc,
+              GatewayField.senderNcell,
+            }.contains,
+          )) {
+        _optionalIds.expand();
+      }
       // Per-field text *and* a summary. Some of these inputs are only on
       // screen for some gateways, and a complaint about a field the owner
       // cannot see reads as a button that does nothing.
@@ -712,82 +734,6 @@ class _BalanceStrip extends ConsumerWidget {
           ),
         ],
       ],
-    );
-  }
-}
-
-/// The channel's state in its own tinted block, so a gateway that is paused or
-/// mute is the first thing seen rather than a word in a tab.
-class _StatusBlock extends StatelessWidget {
-  const _StatusBlock({required this.channel, required this.readiness});
-
-  final NotificationChannel channel;
-  final ChannelReadiness readiness;
-
-  @override
-  Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final TextTheme text = Theme.of(context).textTheme;
-
-    final (
-      Color bg,
-      Color fg,
-      IconData icon,
-      String detail,
-    ) = switch (readiness) {
-      ChannelReadiness.connected => (
-        scheme.primaryContainer,
-        scheme.onPrimaryContainer,
-        Icons.check_circle_outline,
-        'Messages on this channel are going out.',
-      ),
-      ChannelReadiness.paused => (
-        scheme.surfaceContainerHigh,
-        scheme.onSurface,
-        Icons.pause_circle_outline,
-        'Nothing is sent on this channel. Turn it back on below.',
-      ),
-      ChannelReadiness.noToken => (
-        scheme.errorContainer,
-        scheme.onErrorContainer,
-        Icons.key_off_outlined,
-        'Add the API token below. Until then every message is logged as not sent.',
-      ),
-      ChannelReadiness.notSetUp => (
-        scheme.surfaceContainerHigh,
-        scheme.onSurface,
-        Icons.info_outline,
-        'Pick a gateway and add its token to start sending.',
-      ),
-    };
-
-    return Container(
-      key: ValueKey<String>('gateway-status-${channel.wire}'),
-      width: double.infinity,
-      padding: const EdgeInsets.all(Brand.spaceMd),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(Brand.radiusMedium),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Icon(icon, color: fg),
-          const SizedBox(width: Brand.spaceSm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  channelReadinessLabel(readiness),
-                  style: text.titleSmall?.copyWith(color: fg),
-                ),
-                Text(detail, style: text.bodySmall?.copyWith(color: fg)),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

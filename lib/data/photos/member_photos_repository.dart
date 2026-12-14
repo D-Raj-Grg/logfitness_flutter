@@ -10,6 +10,7 @@
 // way `org_id` is on every table, so it is built rather than accepted from a
 // caller.
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -51,10 +52,46 @@ String memberPhotoPath({
   return '$orgId/$memberId/${DateTime.now().millisecondsSinceEpoch}.$extension';
 }
 
+/// Signed URLs by storage path, reused until shortly before they expire.
+///
+/// A new signature is a new URL, and a new URL is a new download of the same
+/// face.
+class SignedUrlCache {
+  SignedUrlCache({DateTime Function()? now}) : _now = now ?? DateTime.now;
+
+  static const Duration _margin = Duration(minutes: 5);
+
+  final DateTime Function() _now;
+  final Map<String, ({String url, DateTime until})> _entries =
+      <String, ({String url, DateTime until})>{};
+
+  String? operator [](String path) {
+    final entry = _entries[path];
+    return entry != null && _now().isBefore(entry.until) ? entry.url : null;
+  }
+
+  void put(String path, String url, int expiresIn) {
+    _entries[path] = (
+      url: url,
+      until: _now().add(Duration(seconds: expiresIn)).subtract(_margin),
+    );
+  }
+
+  void remove(String path) => _entries.remove(path);
+}
+
+/// Lives as long as the `ProviderScope`, which `AccountScope` replaces when a
+/// different account signs in.
+final signedUrlCacheProvider = Provider<SignedUrlCache>(
+  (_) => SignedUrlCache(),
+);
+
 class MemberPhotosRepository {
-  const MemberPhotosRepository(this._client);
+  MemberPhotosRepository(this._client, [SignedUrlCache? cache])
+    : _cache = cache ?? SignedUrlCache();
 
   final SupabaseClient _client;
+  final SignedUrlCache _cache;
 
   StorageFileApi get _bucket => _client.storage.from(kMemberPhotoBucket);
 
@@ -67,8 +104,14 @@ class MemberPhotosRepository {
     if (path == null || path.isEmpty) {
       return null;
     }
+    final cached = _cache[path];
+    if (cached != null) {
+      return cached;
+    }
     try {
-      return await _bucket.createSignedUrl(path, expiresIn);
+      final url = await _bucket.createSignedUrl(path, expiresIn);
+      _cache.put(path, url, expiresIn);
+      return url;
     } catch (_) {
       return null;
     }
@@ -85,10 +128,18 @@ class MemberPhotosRepository {
     final wanted = <String>{
       for (final path in paths)
         if (path != null && path.isNotEmpty) path,
-    }.toList(growable: false);
+    };
 
-    if (wanted.isEmpty) {
-      return const <String, String>{};
+    final urls = <String, String>{
+      for (final path in wanted)
+        if (_cache[path] case final String url) path: url,
+    };
+    final missing = wanted
+        .where((String path) => !urls.containsKey(path))
+        .toList(growable: false);
+
+    if (missing.isEmpty) {
+      return urls;
     }
 
     try {
@@ -98,15 +149,16 @@ class MemberPhotosRepository {
       // photo. Here the failures are visible, and simply absent from the map —
       // which the caller already handles, because a null path means the same
       // thing to it.
-      final results = await _bucket.createSignedUrlsResult(wanted, expiresIn);
-      return <String, String>{
-        for (final result in results.whereType<SignedUrlSuccess>())
-          result.path: result.signedUrl,
-      };
+      final results = await _bucket.createSignedUrlsResult(missing, expiresIn);
+      for (final result in results.whereType<SignedUrlSuccess>()) {
+        _cache.put(result.path, result.signedUrl, expiresIn);
+        urls[result.path] = result.signedUrl;
+      }
+      return urls;
     } catch (_) {
       // Same rule as the single case: no faces is a worse list than no list
       // is a screen.
-      return const <String, String>{};
+      return urls;
     }
   }
 
@@ -139,13 +191,17 @@ class MemberPhotosRepository {
   Future<void> remove(String path) {
     return guardFailures(() async {
       await _bucket.remove(<String>[path]);
+      _cache.remove(path);
     });
   }
 }
 
 @riverpod
 MemberPhotosRepository memberPhotosRepository(Ref ref) {
-  return MemberPhotosRepository(ref.watch(supabaseClientProvider));
+  return MemberPhotosRepository(
+    ref.watch(supabaseClientProvider),
+    ref.watch(signedUrlCacheProvider),
+  );
 }
 
 /// A signed URL for one member's photo.
