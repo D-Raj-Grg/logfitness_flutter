@@ -223,8 +223,6 @@ void main() {
           // the owner's call. Every seller reads the catalogue to quote a
           // sale, which is why this gates the screen and not the data.
           StaffCapability.manageFees,
-          // `roles.manage` has `allowed_roles = {owner}`.
-          StaffCapability.manageRoles,
           // `set_device_sms_modem` is the owner's: a modem reads every SMS.
           StaffCapability.manageSimModem,
           // PLANNING.md §4. Stricter than the database, whose delete policy
@@ -234,8 +232,9 @@ void main() {
         },
         reason:
             'an owner is a manager with reach, plus the gateway keys, the '
-            'gym profile, the fees catalogue, the SIM opt-out list, Users & '
-            'Roles and deleting visitors',
+            'gym profile, the fees catalogue, the SIM opt-out list and '
+            'deleting visitors (Users & Roles is a manager\'s too, since '
+            '2026-12-17, for roles below their own)',
       );
     });
 

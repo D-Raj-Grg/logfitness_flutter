@@ -1,5 +1,9 @@
-// "Invite a colleague": the console's `components/staff/invite-staff-form.tsx`
-// as a bottom sheet. Copy is the console's, word for word.
+// "Add staff": the console's `components/staff/add-staff-sheet.tsx` as a
+// bottom sheet. Copy is the console's, word for word.
+//
+// "Activate now" (ticked by default) sets their password here so they can
+// sign in at once -- the gym may have no email set up, and then an
+// invitation reaches nobody. Unticked, they are added as Invited.
 //
 // The role picker offers the gym's roles (`staff_roles`, built-in and custom)
 // whose base role is within `assignableRoles()` for the signed-in role, so a
@@ -21,10 +25,10 @@ import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/staff/staff_identity.dart';
 import 'package:logfitness_flutter/features/staff_admin/staff_admin_controller.dart';
 
-/// Opens the sheet. Resolves to the success sentence once someone was
-/// invited, `null` when the sheet was dismissed.
-Future<String?> showInviteStaffSheet(BuildContext context) {
-  return showModalBottomSheet<String>(
+/// Opens the sheet. Resolves to the success once someone was added, `null`
+/// when the sheet was dismissed.
+Future<StaffAdminSucceeded?> showInviteStaffSheet(BuildContext context) {
+  return showModalBottomSheet<StaffAdminSucceeded>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -44,6 +48,14 @@ class _InviteStaffSheetState extends ConsumerState<InviteStaffSheet> {
   final TextEditingController _name = TextEditingController();
   final TextEditingController _email = TextEditingController();
   final TextEditingController _phone = TextEditingController();
+  final TextEditingController _password = TextEditingController();
+  final TextEditingController _confirm = TextEditingController();
+
+  /// "Activate now": set a password and make them active straight away.
+  bool _activate = true;
+
+  /// Whether a single branch has been ticked for them yet (see [build]).
+  bool _branchDefaulted = false;
 
   /// `null` until the roles load; then the built-in Front desk role, as on
   /// the console, until something else is picked.
@@ -60,6 +72,8 @@ class _InviteStaffSheetState extends ConsumerState<InviteStaffSheet> {
     _name.dispose();
     _email.dispose();
     _phone.dispose();
+    _password.dispose();
+    _confirm.dispose();
     super.dispose();
   }
 
@@ -73,11 +87,14 @@ class _InviteStaffSheetState extends ConsumerState<InviteStaffSheet> {
           roleId: _picked?.id,
           role: _role,
           branchIds: _branches,
+          activate: _activate,
+          password: _password.text,
+          confirm: _confirm.text,
         );
     if (!mounted) return;
     switch (outcome) {
-      case StaffAdminSucceeded(:final String message):
-        Navigator.of(context).pop(message);
+      case final StaffAdminSucceeded success:
+        Navigator.of(context).pop(success);
       case StaffAdminFailed(:final failure, :final fieldErrors):
         setState(() {
           _fieldErrors = fieldErrors;
@@ -102,6 +119,14 @@ class _InviteStaffSheetState extends ConsumerState<InviteStaffSheet> {
       );
     }
     final AsyncValue<List<Branch>> branches = ref.watch(branchesProvider);
+    // A gym with one branch: tick it, there is nothing to choose.
+    final List<Branch>? loaded = branches.value;
+    if (!_branchDefaulted && loaded != null) {
+      _branchDefaulted = true;
+      if (loaded.length == 1 && _branches.isEmpty) {
+        _branches = <String>[loaded.single.id];
+      }
+    }
 
     return Padding(
       padding: EdgeInsets.only(
@@ -118,11 +143,11 @@ class _InviteStaffSheetState extends ConsumerState<InviteStaffSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Text('Invite a colleague', style: theme.textTheme.titleLarge),
+            Text('Add staff', style: theme.textTheme.titleLarge),
             const SizedBox(height: Brand.spaceXs),
             Text(
-              'They sign up with this email address and land straight in '
-              'your gym.',
+              'Activate them now with a password, or add them as Invited to '
+              'sign up with this email themselves.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -193,10 +218,81 @@ class _InviteStaffSheetState extends ConsumerState<InviteStaffSheet> {
               ),
             ],
             const SizedBox(height: Brand.spaceMd),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(Brand.radiusMedium),
+                border: Border.all(color: theme.colorScheme.outlineVariant),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  Brand.spaceSm,
+                  0,
+                  Brand.spaceSm,
+                  Brand.spaceSm,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    CheckboxListTile(
+                      key: const ValueKey<String>('invite-staff-activate'),
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      value: _activate,
+                      onChanged: (bool? on) =>
+                          setState(() => _activate = on ?? false),
+                      title: const Text('Activate now'),
+                      subtitle: Text(
+                        _activate
+                            ? 'Set their password. They can sign in straight '
+                                  'away.'
+                            : 'They are added as Invited and sign up with '
+                                  'this email themselves.',
+                      ),
+                    ),
+                    if (_activate) ...<Widget>[
+                      TextField(
+                        key: const ValueKey<String>('invite-staff-password'),
+                        controller: _password,
+                        obscureText: true,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        autofillHints: const <String>[
+                          AutofillHints.newPassword,
+                        ],
+                        decoration: InputDecoration(
+                          labelText: 'Password',
+                          helperText: 'At least 8 characters',
+                          errorText: _fieldErrors[StaffField.password],
+                        ),
+                      ),
+                      const SizedBox(height: Brand.spaceSm),
+                      TextField(
+                        key: const ValueKey<String>('invite-staff-confirm'),
+                        controller: _confirm,
+                        obscureText: true,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        decoration: InputDecoration(
+                          labelText: 'Confirm password',
+                          errorText: _fieldErrors[StaffField.confirm],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: Brand.spaceMd),
             FilledButton(
               key: const ValueKey<String>('invite-staff-submit'),
               onPressed: busy ? null : _submit,
-              child: Text(busy ? 'Inviting...' : 'Send invitation'),
+              child: Text(
+                busy
+                    ? 'Saving...'
+                    : _activate
+                    ? 'Add and activate'
+                    : 'Add and invite',
+              ),
             ),
           ],
         ),
@@ -221,7 +317,7 @@ List<StaffRoleOption> assignableStaffRoles(
 
 /// The role dropdown shared by the invite and edit sheets: the console's
 /// `RoleSelect`. Built-in roles under "Default roles", then custom roles
-/// under "Custom roles", each annotated with the base role it sits on.
+/// under "Custom roles", each annotated with its access level.
 class StaffRolePicker extends StatelessWidget {
   const StaffRolePicker({
     required this.roles,
@@ -298,7 +394,7 @@ class StaffRolePicker extends StatelessWidget {
             DropdownMenuItem<String>(
               key: ValueKey<String>('staff-role-option-${r.id}'),
               value: r.id,
-              child: Text('${r.name} · ${staffRoleLabel(r.baseRole)}'),
+              child: Text('${r.name} · ${staffLevelLabel(r.baseRole)}'),
             ),
         ],
         onChanged: (String? id) {

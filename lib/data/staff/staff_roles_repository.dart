@@ -6,12 +6,14 @@
 // `deleteRole` (a read-first delete on `staff_roles`), with the same fallback
 // sentences.
 //
-// The database decides everything: `save_staff_role` checks `roles.manage`,
-// keeps a built-in role's name and every role's base role, refuses keys
-// outside the base role's ceiling and pins the owner keys back on; RLS lets
-// only `roles.manage` delete a custom role and `guard_staff_role_row` refuses
-// a built-in one. Deleting a role moves its holders to the built-in role for
-// their base role (`on delete set null` + `a_staff_sync_role`). No `org_id`
+// The database decides everything: `save_staff_role` checks `roles.manage`
+// and that the role is below the caller's own level, keeps a built-in role's
+// name and level, works a custom role's access level out from its keys
+// (`staff_role_level()`), refuses owner-only keys and -- for a non-owner --
+// keys the caller does not hold themselves. RLS lets only `roles.manage`
+// delete a custom role below the caller and `guard_staff_role_row` refuses a
+// built-in one. Deleting a role moves its holders to the built-in role for
+// their level (`on delete set null` + `a_staff_sync_role`). No `org_id`
 // filter here is security: RLS scopes every read and write to the caller's
 // gym (the console's extra `org_id` filters are not repeated, CLAUDE.md).
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -116,13 +118,13 @@ class StaffRolesRepository {
   }
 
   /// `save_staff_role`: create ([id] null) or update a role and replace its
-  /// permission set in one call. Returns the role's id.
+  /// permission set in one call. Returns the role's id. No base role is sent:
+  /// the database works the level out from [permissionKeys].
   Future<String> saveStaffRole({
     String? id,
     required String name,
     required String description,
     required String color,
-    required StaffRole baseRole,
     required List<String> permissionKeys,
   }) async {
     try {
@@ -135,7 +137,6 @@ class StaffRolesRepository {
           '_name': name,
           '_description': description,
           '_color': color,
-          '_base_role': baseRole.toDb(),
           '_permission_keys': permissionKeys.toSet().toList(),
         },
       );

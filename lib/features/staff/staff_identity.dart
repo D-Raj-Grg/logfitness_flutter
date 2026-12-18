@@ -30,3 +30,12 @@ String staffRoleLabel(StaffRole role) => switch (role) {
   StaffRole.frontDesk => 'Front desk',
   StaffRole.trainer => 'Trainer',
 };
+
+/// A role's access level, as the console's `LEVEL_LABELS` names it: what a
+/// custom role is worked out to be from its ticks.
+String staffLevelLabel(StaffRole role) => switch (role) {
+  StaffRole.owner => 'Owner',
+  StaffRole.manager => 'Manager level',
+  StaffRole.frontDesk => 'Front desk level',
+  StaffRole.trainer => 'Trainer level',
+};

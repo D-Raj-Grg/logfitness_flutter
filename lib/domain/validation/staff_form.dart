@@ -31,6 +31,39 @@ List<StaffRole> assignableRoles(StaffRole actorRole) => switch (actorRole) {
   _ => const <StaffRole>[],
 };
 
+/// Levels whose roles [actorRole] may edit: strictly below their own. Port
+/// of the console's `manageableLevels()`; `public.can_manage_role()`
+/// enforces it.
+List<StaffRole> manageableLevels(StaffRole? actorRole) => switch (actorRole) {
+  StaffRole.owner => const <StaffRole>[
+    StaffRole.manager,
+    StaffRole.frontDesk,
+    StaffRole.trainer,
+  ],
+  StaffRole.manager => const <StaffRole>[
+    StaffRole.frontDesk,
+    StaffRole.trainer,
+  ],
+  _ => const <StaffRole>[],
+};
+
+/// The lowest access level (trainer < front desk < manager) that may carry
+/// every one of these permissions, given each one's `allowed_roles`; `null`
+/// when one is for owners only. Port of the console's `levelFor()`;
+/// `public.staff_role_level()` decides.
+StaffRole? roleLevelFor(Iterable<List<StaffRole>> allowedRoles) {
+  for (final StaffRole level in const <StaffRole>[
+    StaffRole.trainer,
+    StaffRole.frontDesk,
+    StaffRole.manager,
+  ]) {
+    if (allowedRoles.every((List<StaffRole> a) => a.contains(level))) {
+      return level;
+    }
+  }
+  return null;
+}
+
 /// The hint above the branch picker (`branchHint` in the invite and edit
 /// forms).
 String staffBranchHint(StaffRole role) => switch (role) {

@@ -12,7 +12,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/data/staff/staff_roles_repository.dart';
 import 'package:logfitness_flutter/data/staff/team_role.dart';
-import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/features/staff/staff_permissions.dart';
 import 'package:logfitness_flutter/features/staff_admin/staff_admin_controller.dart';
@@ -33,16 +32,14 @@ const String kRoleNameRequired = 'Give the role a name';
 const String kRoleNameTooLong = 'Keep the name under 60 characters';
 const String kRoleDescriptionTooLong =
     'Keep the description under 200 characters';
-const String kNewRoleNotOwner = 'A new role cannot be based on Owner.';
+const String kRoleNoPermissions = 'Tick at least one permission.';
 
 /// The first rule [saveRoleSchema] would break, or `null` when the input is
-/// fine. [isNew] is `id === null` upstream.
+/// fine.
 String? validateRoleInput({
   required String name,
   required String description,
   required String color,
-  required StaffRole baseRole,
-  required bool isNew,
 }) {
   final String trimmed = name.trim();
   if (trimmed.isEmpty) return kRoleNameRequired;
@@ -51,7 +48,6 @@ String? validateRoleInput({
     return kRoleDescriptionTooLong;
   }
   if (!kRoleColorNames.contains(color)) return kRoleSaveFallback;
-  if (isNew && baseRole == StaffRole.owner) return kNewRoleNotOwner;
   return null;
 }
 
@@ -65,22 +61,11 @@ class RolesAdmin extends Notifier<bool> {
     required String name,
     required String description,
     required String color,
-    required StaffRole baseRole,
     required List<String> permissionKeys,
   }) async {
-    // Stated at the door, as `createRole` does, before the schema.
-    if (role == null && baseRole == StaffRole.owner) {
-      return const StaffAdminFailed(
-        AppFailure(FailureKind.invalid, kNewRoleNotOwner),
-      );
-    }
-    final String? invalid = validateRoleInput(
-      name: name,
-      description: description,
-      color: color,
-      baseRole: baseRole,
-      isNew: role == null,
-    );
+    final String? invalid =
+        validateRoleInput(name: name, description: description, color: color) ??
+        (permissionKeys.isEmpty ? kRoleNoPermissions : null);
     if (invalid != null) {
       return StaffAdminFailed(AppFailure(FailureKind.invalid, invalid));
     }
@@ -94,7 +79,6 @@ class RolesAdmin extends Notifier<bool> {
             name: name.trim(),
             description: description.trim(),
             color: color,
-            baseRole: baseRole,
             permissionKeys: permissionKeys,
           );
       _afterWrite();

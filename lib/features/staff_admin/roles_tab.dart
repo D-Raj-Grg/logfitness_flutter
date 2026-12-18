@@ -2,17 +2,19 @@
 // (`components/staff/roles-tab.tsx`) on a phone.
 //
 // Two sections, "Default roles" and "Custom roles", one card per role: colour,
-// name, "Default" for a built-in role, "Based on <base role> · N permissions",
+// name, "Default" for a built-in role, its access level and permission count,
 // the description, and how many active people hold it. Tapping a card opens
-// the editor (`role_editor_screen.dart`) -- read-only without `roles.manage`,
-// as on the console, where anyone who can see the team can see what a role
-// reaches. Custom roles carry a delete button for `roles.manage`, behind the
-// console's confirmation, which says how many people move and where.
+// the editor (`role_editor_screen.dart`) -- read-only for a role that is not
+// below your own, as on the console, where anyone who can see the team can
+// see what a role reaches. Custom roles you may manage carry a delete button,
+// behind the console's confirmation, which says how many people move and
+// where.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/staff/team_role.dart';
+import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
@@ -49,6 +51,12 @@ class RolesTab extends ConsumerWidget {
     final bool canManage = ref
         .watch(staffCapabilitiesProvider)
         .contains(StaffCapability.manageRoles);
+    final StaffRole? actorRole = ref.watch(staffRoleProvider);
+    bool mayManage(TeamRole role) => canManageTeamRole(
+      role,
+      actorRole: actorRole,
+      hasRolesManage: canManage,
+    );
 
     return RefreshIndicator(
       onRefresh: () => ref.refresh(teamRolesProvider.future),
@@ -75,10 +83,10 @@ class RolesTab extends ConsumerWidget {
               _RoleSection(
                 title: 'Default roles',
                 description:
-                    'Built in — the name and base role are fixed, but you can '
-                    'change what each one reaches.',
+                    'Built in — the name is fixed, but you can change what '
+                    'each one below your own reaches.',
                 roles: system,
-                canDelete: false,
+                canDelete: (_) => false,
               ),
               const SizedBox(height: Brand.spaceLg),
               _RoleSection(
@@ -87,11 +95,12 @@ class RolesTab extends ConsumerWidget {
                 roles: custom,
                 emptyText: canManage
                     ? "No custom roles yet. Add one when a default doesn't "
-                          'fit — a Senior front desk who can reverse payments, '
-                          'or a Head trainer who sees reports, say. A custom '
-                          "role always sits inside its base role's limits."
-                    : 'No custom roles yet. The owner can add them here.',
-                canDelete: canManage,
+                          'fit — a trainer who also works the front desk, '
+                          'say. Tick any mix of permissions; its access level '
+                          'is worked out from them.'
+                    : 'No custom roles yet. An owner or manager can add them '
+                          'here.',
+                canDelete: mayManage,
               ),
             ],
           );
@@ -113,7 +122,7 @@ class _RoleSection extends StatelessWidget {
   final String title;
   final String description;
   final List<TeamRole> roles;
-  final bool canDelete;
+  final bool Function(TeamRole role) canDelete;
   final String? emptyText;
 
   @override
@@ -148,7 +157,7 @@ class _RoleSection extends StatelessWidget {
           for (final TeamRole role in roles)
             Padding(
               padding: const EdgeInsets.only(bottom: Brand.spaceSm),
-              child: RoleCard(role: role, canDelete: canDelete),
+              child: RoleCard(role: role, canDelete: canDelete(role)),
             ),
       ],
     );
@@ -231,7 +240,7 @@ class RoleCard extends ConsumerWidget {
               ),
               const SizedBox(height: Brand.spaceXs),
               Text(
-                'Based on ${staffRoleLabel(role.baseRole)} · $count '
+                '${staffLevelLabel(role.baseRole)} · $count '
                 '${count == 1 ? 'permission' : 'permissions'}',
                 style: muted,
               ),

@@ -35,7 +35,7 @@ enum StaffStatus {
 
   /// The console's `STATUS_LABELS` (`components/staff/staff-table.tsx`).
   String get label => switch (this) {
-    StaffStatus.invited => 'Awaiting signup',
+    StaffStatus.invited => 'Invited',
     StaffStatus.active => 'Active',
     StaffStatus.inactive => 'Deactivated',
   };
@@ -69,6 +69,10 @@ abstract class StaffMember with _$StaffMember {
 
     /// Not read by `listStaff`.
     DateTime? createdAt,
+
+    /// Set while they are in the trash: inactive, hidden from the team list,
+    /// history kept (`a_staff_trash`).
+    DateTime? deletedAt,
   }) = _StaffMember;
 
   factory StaffMember.fromJson(Map<String, dynamic> json) =>

@@ -238,7 +238,7 @@ void main() {
 
     expect(find.text('Owner · All branches\nme@example.com'), findsOneWidget);
     expect(find.text('Front desk · Baneshwor\nfd@example.com'), findsOneWidget);
-    expect(find.text('Awaiting signup'), findsOneWidget);
+    expect(find.text('Invited'), findsOneWidget);
     expect(find.text('You'), findsOneWidget);
   });
 
@@ -320,7 +320,7 @@ void main() {
     // A custom role built on manager is above a manager's ceiling too.
     expect(find.textContaining('Area manager'), findsNothing);
     expect(find.text('Trainer'), findsWidgets);
-    expect(find.text('Senior desk · Front desk'), findsOneWidget);
+    expect(find.text('Senior desk · Front desk level'), findsOneWidget);
     expect(find.text('Default roles'), findsOneWidget);
     expect(find.text('Custom roles'), findsOneWidget);
     expect(find.text('Pick the one branch they work at.'), findsOneWidget);
@@ -438,5 +438,101 @@ void main() {
     );
     expect(find.textContaining('No clock-out recorded'), findsWidgets);
     expect(find.textContaining('Card (reader was offline)'), findsOneWidget);
+  });
+
+  testWidgets('trashed people leave the list; invited come first', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const Scaffold(body: StaffListScreen()),
+      role: StaffRole.owner,
+      rows: <StaffMember>[
+        _staff('me', role: StaffRole.owner, branches: const <String>[]),
+        _staff('active'),
+        _staff(
+          'gone',
+          status: StaffStatus.inactive,
+        ).copyWith(deletedAt: DateTime.utc(2026, 12, 18)),
+        _staff('new', status: StaffStatus.invited),
+      ],
+    );
+
+    expect(find.text('Person gone'), findsNothing);
+    expect(find.text('Trash (1)'), findsOneWidget);
+    final double invitedY = tester.getTopLeft(find.text('Person new')).dy;
+    final double ownerY = tester.getTopLeft(find.text('Person me')).dy;
+    expect(invitedY, lessThan(ownerY));
+  });
+
+  testWidgets('Add staff: Activate now is on, and unticking it invites', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const Scaffold(body: InviteStaffSheet()),
+      role: StaffRole.owner,
+      rows: const <StaffMember>[],
+    );
+    expect(find.text('Add staff'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('invite-staff-password')),
+      findsOneWidget,
+    );
+    expect(find.text('Add and activate'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('invite-staff-activate')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey<String>('invite-staff-password')),
+      findsNothing,
+    );
+    expect(find.text('Add and invite'), findsOneWidget);
+  });
+
+  testWidgets('a trashed record offers restore, not the usual actions', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const StaffDetailScreen(staffId: 'gone'),
+      role: StaffRole.owner,
+      rows: <StaffMember>[
+        _staff(
+          'gone',
+          status: StaffStatus.inactive,
+        ).copyWith(deletedAt: DateTime.utc(2026, 12, 18)),
+      ],
+    );
+    expect(find.text('In trash'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('staff-status-toggle')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('staff-trash-menu-gone')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('an invited record can copy the invite and move to trash', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const StaffDetailScreen(staffId: 'new'),
+      role: StaffRole.owner,
+      rows: <StaffMember>[_staff('new', status: StaffStatus.invited)],
+    );
+    expect(
+      find.byKey(const ValueKey<String>('staff-copy-invite')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('staff-move-to-trash')),
+      findsOneWidget,
+    );
   });
 }

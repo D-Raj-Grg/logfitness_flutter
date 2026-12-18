@@ -35,10 +35,14 @@ sealed class StaffAdminOutcome {
 }
 
 class StaffAdminSucceeded extends StaffAdminOutcome {
-  const StaffAdminSucceeded(this.message);
+  const StaffAdminSucceeded(this.message, {this.sticky = false});
 
   /// The console's success sentence.
   final String message;
+
+  /// The sentence carries something to pass on or act on (the console's
+  /// `sticky`), so it should stay on screen rather than flash past.
+  final bool sticky;
 }
 
 class StaffAdminFailed extends StaffAdminOutcome {
@@ -144,7 +148,16 @@ class StaffAdmin extends Notifier<bool> {
     required String? roleId,
     required StaffRole role,
     required List<String> branchIds,
+    bool activate = false,
+    String password = '',
+    String confirm = '',
   }) {
+    // "Activate now" sets their password on the spot (the console's
+    // `mode: 'activate'`), so the password is checked before anything is
+    // written.
+    final Map<String, String> passwordErrors = activate
+        ? validateStaffPassword(password: password, confirm: confirm)
+        : const <String, String>{};
     return _run(null, (CurrentStaff actor) async {
       final StaffFormResult<InviteStaffInput> parsed = validateInviteStaff(
         fullName: fullName,
@@ -154,7 +167,12 @@ class StaffAdmin extends Notifier<bool> {
         role: role,
         branchIds: branchIds,
       );
-      if (!parsed.isValid) return StaffAdminFailed.fields(parsed.fieldErrors);
+      if (!parsed.isValid || passwordErrors.isNotEmpty) {
+        return StaffAdminFailed.fields(<String, String>{
+          ...parsed.fieldErrors,
+          ...passwordErrors,
+        });
+      }
       final InviteStaffInput input = parsed.value!;
 
       // RLS stops a manager creating an owner but permits another manager;
@@ -188,6 +206,25 @@ class StaffAdmin extends Notifier<bool> {
             );
       } on AppFailure catch (failure) {
         if (failure.code == '23505') {
+          bool trashed = false;
+          try {
+            trashed = await ref
+                .read(staffRepositoryProvider)
+                .emailIsInTrash(input.email);
+          } on Object {
+            // Only a better sentence was at stake.
+          }
+          if (trashed) {
+            return StaffAdminFailed(
+              AppFailure(
+                FailureKind.duplicate,
+                'That email belongs to someone in the trash. Restore them '
+                'from the trash instead.',
+                cause: failure,
+                code: failure.code,
+              ),
+            );
+          }
           return StaffAdminFailed(
             AppFailure(
               FailureKind.duplicate,
@@ -200,6 +237,36 @@ class StaffAdmin extends Notifier<bool> {
         rethrow;
       }
 
+      if (activate) {
+        ref.invalidate(staffListProvider);
+        try {
+          final StaffPasswordReset result = await ref
+              .read(staffRepositoryProvider)
+              .resetStaffPassword(invitedId, password);
+          ref.invalidate(staffListProvider);
+          if (result.outcome ==
+              StaffPasswordResetOutcome.linkedResetEmailSent) {
+            return StaffAdminSucceeded(
+              '${result.message} The password you typed was not applied.',
+              sticky: true,
+            );
+          }
+          return StaffAdminSucceeded(
+            '${input.fullName} is active. They can sign in with '
+            '${input.email} and that password now.',
+          );
+        } on AppFailure catch (failure) {
+          // The row exists either way; "failed" alone would invite a second
+          // try that then hits "already on your team".
+          return StaffAdminSucceeded(
+            '${input.fullName} was added as Invited, but could not be '
+            'activated: ${failure.message} Use Activate on their record to '
+            'try again.',
+            sticky: true,
+          );
+        }
+      }
+
       final bool emailed = await _sendInvite(actor, input, invitedId);
       ref.invalidate(staffListProvider);
 
@@ -207,8 +274,11 @@ class StaffAdmin extends Notifier<bool> {
         emailed
             ? '${input.fullName} was invited and an email is on its way to '
                   '${input.email}.'
-            : '${input.fullName} was invited. They can sign up with '
-                  '${input.email} to get in.',
+            : '${input.fullName} was added as Invited. No email went out '
+                  '(this gym has no email set up), so tell them to sign up '
+                  'with ${input.email}, or use Activate on their record to '
+                  'set a password.',
+        sticky: !emailed,
       );
     });
   }
@@ -311,6 +381,154 @@ class StaffAdmin extends Notifier<bool> {
       }
       return const StaffAdminSucceeded('Updated.');
     });
+  }
+
+  /// `trashStaff`: out of the team list and unable to sign in, with their
+  /// payments, check-ins and sessions kept. `a_staff_trash` forces them
+  /// inactive and repeats these checks.
+  Future<StaffAdminOutcome> trashStaff(String staffId) {
+    return _run(staffId, (CurrentStaff actor) async {
+      if (staffId == actor.staffId) {
+        return const StaffAdminFailed(
+          AppFailure(
+            FailureKind.invalid,
+            'You cannot move yourself to the trash.',
+          ),
+        );
+      }
+      final StaffRepository repository = ref.read(staffRepositoryProvider);
+      final StaffTrashTarget? target = await repository.readTrashTarget(
+        staffId,
+      );
+      final StaffAdminFailed? refused = _trashReach(actor, target);
+      if (refused != null) return refused;
+      if (target!.trashed) return const StaffAdminSucceeded('Moved to trash.');
+
+      final int changed = await repository.setTrashed(staffId, trashed: true);
+      if (changed == 0) {
+        return const StaffAdminFailed(
+          AppFailure(
+            FailureKind.refused,
+            'They could not be moved to the trash.',
+          ),
+        );
+      }
+      return StaffAdminSucceeded('${target.fullName} moved to the trash.');
+    });
+  }
+
+  /// `restoreStaff`: back from the trash as Deactivated; Reactivate is a
+  /// separate, deliberate step.
+  Future<StaffAdminOutcome> restoreStaff(String staffId) {
+    return _run(staffId, (CurrentStaff actor) async {
+      final StaffRepository repository = ref.read(staffRepositoryProvider);
+      final StaffTrashTarget? target = await repository.readTrashTarget(
+        staffId,
+      );
+      final StaffAdminFailed? refused = _trashReach(actor, target);
+      if (refused != null) return refused;
+      if (!target!.trashed) return const StaffAdminSucceeded('Restored.');
+
+      final int changed = await repository.setTrashed(staffId, trashed: false);
+      if (changed == 0) {
+        return const StaffAdminFailed(
+          AppFailure(FailureKind.refused, 'They could not be restored.'),
+        );
+      }
+      return StaffAdminSucceeded('${target.fullName} restored.');
+    });
+  }
+
+  /// `deleteStaffForever`: owners only, and only from the trash. Anyone with
+  /// history stays in the trash; the foreign keys refuse with `23503`.
+  Future<StaffAdminOutcome> deleteStaffForever(String staffId) {
+    return _run(staffId, (CurrentStaff actor) async {
+      if (actor.role != StaffRole.owner) {
+        return const StaffAdminFailed(
+          AppFailure(
+            FailureKind.refused,
+            'Only an owner can delete someone for good.',
+          ),
+        );
+      }
+      if (staffId == actor.staffId) {
+        return const StaffAdminFailed(
+          AppFailure(FailureKind.invalid, 'You cannot delete yourself.'),
+        );
+      }
+      final StaffRepository repository = ref.read(staffRepositoryProvider);
+      final StaffTrashTarget? target = await repository.readTrashTarget(
+        staffId,
+      );
+      if (target == null) {
+        return const StaffAdminFailed(
+          AppFailure(
+            FailureKind.notFound,
+            'That staff member could not be found.',
+          ),
+        );
+      }
+      if (!target.trashed) {
+        return const StaffAdminFailed(
+          AppFailure(FailureKind.invalid, 'Move them to the trash first.'),
+        );
+      }
+      final int deleted;
+      try {
+        deleted = await repository.deleteForever(staffId);
+      } on AppFailure catch (failure) {
+        if (failure.code == '23503') {
+          return StaffAdminFailed(
+            AppFailure(
+              FailureKind.refused,
+              '${target.fullName} has history here (payments, check-ins or '
+              'sessions), so they stay in the trash. They cannot sign in and '
+              'do not show in any list.',
+              cause: failure,
+              code: failure.code,
+            ),
+          );
+        }
+        rethrow;
+      }
+      if (deleted == 0) {
+        return const StaffAdminFailed(
+          AppFailure(FailureKind.refused, 'They could not be deleted.'),
+        );
+      }
+      return StaffAdminSucceeded('${target.fullName} deleted.');
+    });
+  }
+
+  /// The reach trash and restore share: within the role ceiling and, below
+  /// an owner, inside the actor's own branches. `null` when it is fine.
+  StaffAdminFailed? _trashReach(CurrentStaff actor, StaffTrashTarget? target) {
+    if (target == null) {
+      return const StaffAdminFailed(
+        AppFailure(
+          FailureKind.notFound,
+          'That staff member could not be found.',
+        ),
+      );
+    }
+    if (!assignableRoles(actor.role).contains(target.role)) {
+      return const StaffAdminFailed(
+        AppFailure(
+          FailureKind.refused,
+          'You cannot do that to someone at or above your own level.',
+        ),
+      );
+    }
+    if (actor.role != StaffRole.owner &&
+        target.branchIds.any((String id) => !actor.branchIds.contains(id))) {
+      return const StaffAdminFailed(
+        AppFailure(
+          FailureKind.refused,
+          'They work at a branch you do not run.',
+        ),
+      );
+    }
+    return null;
   }
 
   /// `updateStaffAssignment`: role and branches.

@@ -11,6 +11,7 @@
 // not "refused", so the screen does not confirm that someone exists
 // elsewhere. The destination itself is gated on `manageStaff`.
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
@@ -34,6 +35,7 @@ import 'package:logfitness_flutter/features/staff_admin/staff_admin_controller.d
 import 'package:logfitness_flutter/features/staff_admin/staff_assignment_sheet.dart';
 import 'package:logfitness_flutter/features/staff_admin/staff_card_sheet.dart';
 import 'package:logfitness_flutter/features/staff_admin/staff_list_screen.dart';
+import 'package:logfitness_flutter/features/staff_admin/staff_trash_screen.dart';
 
 /// Whether [actor] may open [target]'s record, as the console page decides
 /// it: owners see everyone; a manager sees owners and anyone sharing a branch.
@@ -228,6 +230,9 @@ class _StaffRecordState extends ConsumerState<StaffRecord> {
   }
 }
 
+/// Where an invited colleague signs up: the console's `/signup`.
+const String kStaffSignupUrl = 'https://app.lordofgyms.com/signup';
+
 /// Name, status, and the actions this person may take on the record.
 class StaffRecordHeader extends ConsumerWidget {
   const StaffRecordHeader({
@@ -265,7 +270,10 @@ class StaffRecordHeader extends ConsumerWidget {
           crossAxisAlignment: WrapCrossAlignment.center,
           children: <Widget>[
             Text(staff.fullName, style: theme.textTheme.titleLarge),
-            StaffStatusBadge(status: staff.status),
+            StaffStatusBadge(
+              status: staff.status,
+              label: staff.deletedAt != null ? 'In trash' : null,
+            ),
           ],
         ),
         const SizedBox(height: Brand.spaceXs),
@@ -292,10 +300,32 @@ class StaffRecordHeader extends ConsumerWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           )
+        else if (staff.deletedAt != null)
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  'In the trash: they cannot sign in.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              StaffTrashActions(staff: staff, popOnDelete: true),
+            ],
+          )
         else
           Wrap(
             spacing: Brand.spaceSm,
+            runSpacing: Brand.spaceXs,
             children: <Widget>[
+              if (canEdit && staff.status == StaffStatus.invited)
+                OutlinedButton.icon(
+                  key: const ValueKey<String>('staff-copy-invite'),
+                  onPressed: () => _copyInvite(context, actor),
+                  icon: const Icon(Icons.copy, size: 18),
+                  label: const Text('Copy invite'),
+                ),
               if (canEdit)
                 OutlinedButton(
                   key: const ValueKey<String>('staff-edit'),
@@ -324,10 +354,64 @@ class StaffRecordHeader extends ConsumerWidget {
                         : 'Deactivate',
                   ),
                 ),
+              if (canEdit)
+                OutlinedButton.icon(
+                  key: const ValueKey<String>('staff-move-to-trash'),
+                  onPressed: busy ? null : () => _trash(context, ref),
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: const Text('Move to trash'),
+                ),
             ],
           ),
       ],
     );
+  }
+
+  /// The invitation as text for WhatsApp or SMS: the gym may have no email
+  /// set up, and then nothing else tells them where to sign up.
+  Future<void> _copyInvite(BuildContext context, CurrentStaff actor) async {
+    await Clipboard.setData(
+      ClipboardData(
+        text:
+            'Hi ${staff.fullName}, you have been added to the '
+            '${actor.orgName} team. Sign up at $kStaffSignupUrl using this '
+            'email: ${staff.email}',
+      ),
+    );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Invite copied. Paste it into a message to them.'),
+        ),
+      );
+  }
+
+  Future<void> _trash(BuildContext context, WidgetRef ref) async {
+    final bool ok = await confirmStaffAction(
+      context,
+      title: 'Move ${staff.fullName} to the trash?',
+      body:
+          'They lose access, cannot sign in, and leave the team list. Their '
+          'payments, check-ins and sessions stay. You can restore them from '
+          'the trash.',
+      confirm: 'Move to trash',
+      destructive: true,
+    );
+    if (!ok || !context.mounted) return;
+    final StaffAdminOutcome outcome = await ref
+        .read(staffAdminProvider.notifier)
+        .trashStaff(staff.id);
+    if (!context.mounted) return;
+    switch (outcome) {
+      case StaffAdminSucceeded(:final String message):
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(message)));
+      case StaffAdminFailed(:final failure):
+        showFailureSnackBar(context, failure);
+    }
   }
 
   Future<void> _resetPassword(BuildContext context) async {

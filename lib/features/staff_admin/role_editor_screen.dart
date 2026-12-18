@@ -1,43 +1,45 @@
-// Create, edit or (without `roles.manage`) inspect a role: the console's
-// `components/staff/role-editor-sheet.tsx` as a full screen, because a phone
-// sheet has no room for forty permission rows and a sticky footer.
+// Create, edit or (for a role that is not below your own) inspect a role: the
+// console's `components/staff/role-editor-sheet.tsx` as a full screen,
+// because a phone sheet has no room for forty permission rows and a sticky
+// footer.
 //
-// The rules are the console's, and the database's before that: a new role
-// starts as a copy of its base role's full reach (front desk by default) and
-// can never be based on Owner; a role's base role is fixed once it exists; a
-// built-in role keeps its name; a permission outside the base role's
-// `allowed_roles` is shown but cannot be ticked ("Not available to ...");
-// an owner-based role always keeps `staff.view`, `staff.edit` and
-// `roles.manage` ("Owners always keep this"). Saving is `save_staff_role`,
-// which checks all of it again.
+// The rules are the console's, and the database's before that (since
+// 2026-12-17): a custom role is any mix of permissions -- trainer and front
+// desk in one, say -- and its access level is worked out from the ticks
+// (`roleLevelFor`, `staff_role_level()`). A built-in role keeps its name and
+// level. People edit only roles below their own (`manageableLevels`): an
+// owner every role but Owner, a manager front desk and trainer level ones.
+// Owner-only keys cannot be ticked; a non-owner cannot add a key they do not
+// hold. Saving is `save_staff_role`, which checks all of it again.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/staff/team_role.dart';
+import 'package:logfitness_flutter/data/staff/permission_key.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/validation/staff_form.dart';
 import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/async_value_view.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/staff/staff_identity.dart';
+import 'package:logfitness_flutter/features/staff/staff_permissions.dart';
 import 'package:logfitness_flutter/features/staff_admin/roles_controller.dart';
 import 'package:logfitness_flutter/features/staff_admin/roles_tab.dart';
 import 'package:logfitness_flutter/features/staff_admin/staff_admin_controller.dart';
 
-const List<StaffRole> _baseRoles = <StaffRole>[
-  StaffRole.owner,
-  StaffRole.manager,
-  StaffRole.frontDesk,
-  StaffRole.trainer,
-];
-
-/// Only the built-in Owner role is based on Owner; a new role cannot be.
-const List<StaffRole> _newRoleBases = <StaffRole>[
-  StaffRole.manager,
-  StaffRole.frontDesk,
-  StaffRole.trainer,
-];
+/// Whether [actorRole] may edit [role] ([role] null: create one): the
+/// console's `canManage`, `roles.manage` plus a level below the actor's own.
+bool canManageTeamRole(
+  TeamRole? role, {
+  required StaffRole? actorRole,
+  required bool hasRolesManage,
+}) {
+  if (!hasRolesManage) return false;
+  final List<StaffRole> levels = manageableLevels(actorRole);
+  return role == null ? levels.isNotEmpty : levels.contains(role.baseRole);
+}
 
 class RoleEditorScreen extends ConsumerWidget {
   /// [role] null = create.
@@ -47,23 +49,29 @@ class RoleEditorScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final bool readOnly = !ref
-        .watch(staffCapabilitiesProvider)
-        .contains(StaffCapability.manageRoles);
+    final StaffRole? actorRole = ref.watch(staffRoleProvider);
     final TeamRole? role = this.role;
+    final bool readOnly = !canManageTeamRole(
+      role,
+      actorRole: actorRole,
+      hasRolesManage: ref
+          .watch(staffCapabilitiesProvider)
+          .contains(StaffCapability.manageRoles),
+    );
     final String title = readOnly
         ? role?.name ?? 'Role'
         : role != null
         ? 'Edit ${role.name}'
         : 'Add a role';
     final String description = readOnly
-        ? 'What this role can reach. Only the owner can change roles.'
+        ? role?.baseRole == StaffRole.owner
+              ? 'Owners always have everything, so this role cannot be '
+                    'changed.'
+              : 'What this role can reach. You can only change roles below '
+                    'your own.'
         : role?.isSystem ?? false
-        ? 'A default role. Its name and base role are fixed, but you can '
-              'change what it reaches.'
-        : role != null
-        ? 'A role keeps its base role for good; everything else can change.'
-        : 'Start from a base role, then untick what this role should not do.';
+        ? 'A default role. The name stays; tick what its people can do.'
+        : 'Tick anything this role should do. Mix as you like.';
     final AsyncValue<List<PermissionDef>> catalogue = ref.watch(
       permissionCatalogueProvider,
     );
@@ -76,7 +84,10 @@ class RoleEditorScreen extends ConsumerWidget {
         onRetry: () => ref.invalidate(permissionCatalogueProvider),
         data: (List<PermissionDef> permissions) => _RoleForm(
           role: role,
+          roles: ref.watch(teamRolesProvider).value ?? const <TeamRole>[],
           permissions: permissions,
+          actorRole: actorRole,
+          myPermissions: ref.watch(staffPermissionsProvider),
           readOnly: readOnly,
           description: description,
         ),
@@ -88,13 +99,23 @@ class RoleEditorScreen extends ConsumerWidget {
 class _RoleForm extends ConsumerStatefulWidget {
   const _RoleForm({
     required this.role,
+    required this.roles,
     required this.permissions,
+    required this.actorRole,
+    required this.myPermissions,
     required this.readOnly,
     required this.description,
   });
 
   final TeamRole? role;
+
+  /// Every role, to copy ticks from.
+  final List<TeamRole> roles;
   final List<PermissionDef> permissions;
+  final StaffRole? actorRole;
+
+  /// The editor's own keys; `null` while unknown.
+  final Set<PermissionKey>? myPermissions;
   final bool readOnly;
   final String description;
 
@@ -113,12 +134,8 @@ class _RoleFormState extends ConsumerState<_RoleForm> {
       widget.role != null && kRoleColorNames.contains(widget.role!.color)
       ? widget.role!.color
       : 'teal';
-  late StaffRole _baseRole = widget.role?.baseRole ?? StaffRole.frontDesk;
 
-  // A new role starts as a copy of its base role's full reach.
-  late Set<String> _selected = widget.role != null
-      ? widget.role!.permissions.toSet()
-      : _fullReach(StaffRole.frontDesk);
+  late Set<String> _selected = <String>{...?widget.role?.permissions};
 
   @override
   void initState() {
@@ -133,24 +150,48 @@ class _RoleFormState extends ConsumerState<_RoleForm> {
     super.dispose();
   }
 
-  Set<String> _fullReach(StaffRole base) => <String>{
-    for (final PermissionDef p in widget.permissions)
-      if (p.allowedRoles.contains(base)) p.key,
-  };
-
   bool get _nameLocked => widget.readOnly || (widget.role?.isSystem ?? false);
 
-  // The base role never changes once a role exists: people on it would
-  // silently change rank. The database refuses it too.
-  bool get _baseLocked => widget.readOnly || widget.role != null;
+  List<StaffRole> get _levels => manageableLevels(widget.actorRole);
 
-  bool _isAllowed(PermissionDef p) => p.allowedRoles.contains(_baseRole);
-  bool _isPinned(String key) =>
-      _baseRole == StaffRole.owner && kOwnerPinnedKeys.contains(key);
-  bool _isOn(PermissionDef p) =>
-      _isAllowed(p) && (_isPinned(p.key) || _selected.contains(p.key));
-  bool _isLocked(PermissionDef p) =>
-      widget.readOnly || !_isAllowed(p) || _isPinned(p.key);
+  /// Why this box cannot be ticked, or `null`. `save_staff_role` refuses the
+  /// same.
+  String? _blocked(PermissionDef p) {
+    final TeamRole? role = widget.role;
+    if (!p.allowedRoles.any((StaffRole level) => level != StaffRole.owner)) {
+      return 'Owners only';
+    }
+    if (role != null &&
+        role.isSystem &&
+        !p.allowedRoles.contains(role.baseRole)) {
+      return 'Not for this default role. Add a custom role for this.';
+    }
+    if (!p.allowedRoles.any(_levels.contains)) {
+      return 'Only an owner can give this';
+    }
+    // One already on the role may stay; it just cannot be added by someone
+    // without it.
+    final Set<PermissionKey>? mine = widget.myPermissions;
+    if (widget.actorRole != StaffRole.owner &&
+        !(role?.permissions.contains(p.key) ?? false) &&
+        (mine == null || !mine.any((PermissionKey k) => k.wire == p.key))) {
+      return 'You do not have this yourself';
+    }
+    return null;
+  }
+
+  bool _isLocked(PermissionDef p) => widget.readOnly || _blocked(p) != null;
+
+  List<PermissionDef> get _ticked => widget.permissions
+      .where((PermissionDef p) => _selected.contains(p.key))
+      .toList();
+
+  /// A built-in role keeps its level; a custom one gets it from its ticks.
+  StaffRole? get _level {
+    final TeamRole? role = widget.role;
+    if (role != null && role.isSystem) return role.baseRole;
+    return roleLevelFor(_ticked.map((PermissionDef p) => p.allowedRoles));
+  }
 
   List<({String grp, List<PermissionDef> items})> get _groups {
     final List<PermissionDef> sorted = <PermissionDef>[...widget.permissions]
@@ -176,23 +217,22 @@ class _RoleFormState extends ConsumerState<_RoleForm> {
   void _setGroup(List<PermissionDef> items, bool on) => setState(() {
     _selected = <String>{..._selected};
     for (final PermissionDef p in items) {
-      if (!_isAllowed(p) || _isPinned(p.key)) continue;
+      if (_isLocked(p)) continue;
       on ? _selected.add(p.key) : _selected.remove(p.key);
     }
   });
 
-  void _changeBase(StaffRole value) => setState(() {
-    _baseRole = value;
-    // Start over from the new base role's full reach, as a fresh role does,
-    // rather than keeping the overlap with the old one.
-    _selected = _fullReach(value);
-  });
+  /// Adds another role's ticks to these, so "trainer + front desk" is two
+  /// taps.
+  void _addFrom(TeamRole source) => _setGroup(
+    widget.permissions
+        .where((PermissionDef p) => source.permissions.contains(p.key))
+        .toList(),
+    true,
+  );
 
   Future<void> _save() async {
     final TeamRole? role = widget.role;
-    final List<PermissionDef> available = widget.permissions
-        .where(_isAllowed)
-        .toList();
     final StaffAdminOutcome outcome = await ref
         .read(rolesAdminProvider.notifier)
         .saveRole(
@@ -200,10 +240,8 @@ class _RoleFormState extends ConsumerState<_RoleForm> {
           name: _name.text,
           description: _description.text,
           color: _color,
-          baseRole: _baseRole,
           permissionKeys: <String>[
-            for (final PermissionDef p in available)
-              if (_isOn(p)) p.key,
+            for (final PermissionDef p in _ticked) p.key,
           ],
         );
     if (!mounted) return;
@@ -218,6 +256,32 @@ class _RoleFormState extends ConsumerState<_RoleForm> {
     }
   }
 
+  /// "Front desk level, worked out from the ticks. ..." `null` for a built-in
+  /// role, or while nothing is ticked.
+  String? _levelLine() {
+    final TeamRole? role = widget.role;
+    final StaffRole? level = _level;
+    if ((role?.isSystem ?? false) || level == null) return null;
+    final StringBuffer line =
+        StringBuffer(
+          '${staffLevelLabel(level)}, worked out from the ticks. ',
+        )..write(
+          level == StaffRole.manager
+              ? 'People on it can work at several branches, and only an owner '
+                    'can manage them.'
+              : 'People on it work at one branch.',
+        );
+    if (role != null && level != role.baseRole && role.holderCount > 0) {
+      final int n = role.holderCount;
+      line.write(
+        ' This moves $n ${n == 1 ? 'person' : 'people'} from '
+        '${staffLevelLabel(role.baseRole).toLowerCase()}; they should sign in '
+        'again.',
+      );
+    }
+    return line.toString();
+  }
+
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
@@ -227,10 +291,17 @@ class _RoleFormState extends ConsumerState<_RoleForm> {
     );
     final bool pending = ref.watch(rolesAdminProvider);
     final TeamRole? role = widget.role;
-    final List<PermissionDef> available = widget.permissions
-        .where(_isAllowed)
+    final int onCount = _ticked.length;
+    final int availableCount = widget.readOnly
+        ? widget.permissions.length
+        : widget.permissions.where((PermissionDef p) => !_isLocked(p)).length;
+    final String? levelLine = _levelLine();
+    final List<TeamRole> copyFrom = widget.roles
+        .where(
+          (TeamRole r) =>
+              r.isSystem && r.id != role?.id && _levels.contains(r.baseRole),
+        )
         .toList();
-    final int onCount = available.where(_isOn).length;
 
     return Column(
       children: <Widget>[
@@ -247,7 +318,7 @@ class _RoleFormState extends ConsumerState<_RoleForm> {
                 maxLength: 60,
                 decoration: const InputDecoration(
                   labelText: 'Name',
-                  hintText: 'e.g. Senior front desk',
+                  hintText: 'e.g. Trainer and front desk',
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -263,41 +334,6 @@ class _RoleFormState extends ConsumerState<_RoleForm> {
                   labelText: 'Description',
                   hintText: 'What this role is for',
                   border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: Brand.spaceSm),
-              DropdownButtonFormField<StaffRole>(
-                key: const ValueKey<String>('role-base'),
-                initialValue: _baseRole,
-                decoration: const InputDecoration(
-                  labelText: 'Base role',
-                  border: OutlineInputBorder(),
-                ),
-                items: <DropdownMenuItem<StaffRole>>[
-                  for (final StaffRole value
-                      in role != null ? _baseRoles : _newRoleBases)
-                    DropdownMenuItem<StaffRole>(
-                      value: value,
-                      child: Text(staffRoleLabel(value)),
-                    ),
-                ],
-                onChanged: _baseLocked
-                    ? null
-                    : (StaffRole? value) {
-                        if (value != null) _changeBase(value);
-                      },
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: Brand.spaceXs),
-                child: Text(
-                  role != null
-                      ? 'Fixed once the role exists. It sets the most this '
-                            'role can ever reach, and which branches its '
-                            'people need.'
-                      : 'Sets the most this role can ever reach, and which '
-                            'branches its people need. Permissions below can '
-                            'only narrow it. It cannot change later.',
-                  style: muted,
                 ),
               ),
               const SizedBox(height: Brand.spaceMd),
@@ -349,11 +385,43 @@ class _RoleFormState extends ConsumerState<_RoleForm> {
                     ),
                   ),
                   Text(
-                    '$onCount of ${available.length} selected',
+                    '$onCount of ${onCount > availableCount ? onCount : availableCount} '
+                    'selected',
                     style: muted,
                   ),
                 ],
               ),
+              if (!widget.readOnly) ...<Widget>[
+                const SizedBox(height: Brand.spaceSm),
+                Wrap(
+                  spacing: Brand.spaceSm,
+                  runSpacing: Brand.spaceXs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: <Widget>[
+                    Text('Add all from', style: muted),
+                    for (final TeamRole source in copyFrom)
+                      ActionChip(
+                        key: ValueKey<String>('role-add-from-${source.id}'),
+                        avatar: const Icon(Icons.add, size: 16),
+                        label: Text(source.name),
+                        onPressed: () => _addFrom(source),
+                      ),
+                    TextButton(
+                      key: const ValueKey<String>('role-clear-all'),
+                      onPressed: onCount == 0
+                          ? null
+                          : () => _setGroup(widget.permissions, false),
+                      child: const Text('Clear all'),
+                    ),
+                  ],
+                ),
+              ],
+              if (levelLine != null)
+                Padding(
+                  key: const ValueKey<String>('role-level-line'),
+                  padding: const EdgeInsets.only(top: Brand.spaceXs),
+                  child: Text(levelLine, style: muted),
+                ),
               const SizedBox(height: Brand.spaceSm),
               for (final ({String grp, List<PermissionDef> items}) group
                   in _groups)
@@ -381,7 +449,10 @@ class _RoleFormState extends ConsumerState<_RoleForm> {
                       Expanded(
                         child: FilledButton(
                           key: const ValueKey<String>('role-save'),
-                          onPressed: pending || _name.text.trim().isEmpty
+                          onPressed:
+                              pending ||
+                                  _name.text.trim().isEmpty ||
+                                  onCount == 0
                               ? null
                               : _save,
                           child: Text(
@@ -460,31 +531,31 @@ class _RoleFormState extends ConsumerState<_RoleForm> {
             ),
             for (final PermissionDef p in items) ...<Widget>[
               const Divider(height: 1),
-              CheckboxListTile(
-                key: ValueKey<String>('perm-${p.key}'),
-                value: _isOn(p),
-                onChanged: _isLocked(p)
-                    ? null
-                    : (bool? checked) => _toggle(p.key, checked ?? false),
-                title: Text(p.label),
-                subtitle: !_isAllowed(p)
-                    ? Text(
-                        'Not available to ${staffRoleLabel(_baseRole)}',
-                        style: muted,
-                      )
-                    : _isPinned(p.key)
-                    ? Row(
-                        children: <Widget>[
-                          Icon(
-                            Icons.lock_outline,
-                            size: 12,
-                            color: scheme.onSurfaceVariant,
+              Builder(
+                builder: (BuildContext context) {
+                  final String? reason = widget.readOnly ? null : _blocked(p);
+                  return CheckboxListTile(
+                    key: ValueKey<String>('perm-${p.key}'),
+                    value: _selected.contains(p.key),
+                    onChanged: _isLocked(p)
+                        ? null
+                        : (bool? checked) => _toggle(p.key, checked ?? false),
+                    title: Text(p.label),
+                    subtitle: reason == null
+                        ? null
+                        : Row(
+                            children: <Widget>[
+                              Icon(
+                                Icons.lock_outline,
+                                size: 12,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: Brand.spaceXs),
+                              Flexible(child: Text(reason, style: muted)),
+                            ],
                           ),
-                          const SizedBox(width: Brand.spaceXs),
-                          Text('Owners always keep this', style: muted),
-                        ],
-                      )
-                    : null,
+                  );
+                },
               ),
             ],
           ],
