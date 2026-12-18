@@ -27,6 +27,7 @@ import 'package:logfitness_flutter/features/staff_admin/role_editor_screen.dart'
 import 'package:logfitness_flutter/features/staff_admin/roles_tab.dart';
 import 'package:logfitness_flutter/features/staff_admin/staff_admin_controller.dart';
 import 'package:logfitness_flutter/features/staff_admin/staff_detail_screen.dart';
+import 'package:logfitness_flutter/features/staff_admin/staff_trash_screen.dart';
 
 /// A staff member's branches as the console's table prints them.
 String staffBranchLabel(StaffMember staff, Map<String, String> branchNames) {
@@ -43,6 +44,24 @@ String staffBranchLabel(StaffMember staff, Map<String, String> branchNames) {
 String staffRoleName(StaffMember staff, List<StaffRoleOption> roles) =>
     resolveStaffRole(roles, roleId: staff.roleId, baseRole: staff.role)?.name ??
     staffRoleLabel(staff.role);
+
+/// The team list as the console orders it: people in the trash left out,
+/// invitations first (they wait for someone to act), otherwise the
+/// repository's role-then-name order.
+List<StaffMember> teamRows(List<StaffMember> rows) {
+  final List<StaffMember> team = rows
+      .where((StaffMember r) => r.deletedAt == null)
+      .toList();
+  // A stable sort: `List.sort` is not, so sort indexes.
+  final List<int> order = List<int>.generate(team.length, (int i) => i)
+    ..sort((int a, int b) {
+      final int byInvite =
+          (team[b].status == StaffStatus.invited ? 1 : 0) -
+          (team[a].status == StaffStatus.invited ? 1 : 0);
+      return byInvite != 0 ? byInvite : a.compareTo(b);
+    });
+  return <StaffMember>[for (final int i in order) team[i]];
+}
 
 /// Branch id to name, from whatever branches have loaded (empty until then).
 Map<String, String> branchNamesOf(AsyncValue<List<Branch>> branches) =>
@@ -126,7 +145,7 @@ class StaffListTab extends ConsumerWidget {
               key: const ValueKey<String>('staff-invite'),
               onPressed: () => _invite(context),
               icon: const Icon(Icons.person_add_alt_1_outlined),
-              label: const Text('Invite'),
+              label: const Text('Add staff'),
             )
           : null,
       body: RefreshIndicator(
@@ -140,57 +159,77 @@ class StaffListTab extends ConsumerWidget {
           onRetry: () => ref.invalidate(staffListProvider),
           isEmpty: (List<StaffMember> rows) => rows.isEmpty,
           emptyMessage: 'No staff yet.',
-          data: (List<StaffMember> rows) => ListView.separated(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(bottom: 88),
-            itemCount: rows.length + 1,
-            separatorBuilder: (_, int i) => i == 0
-                ? const SizedBox.shrink()
-                : const Divider(height: 1, indent: Brand.spaceMd),
-            itemBuilder: (BuildContext context, int index) {
-              if (index == 0) {
-                return Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    Brand.spaceMd,
-                    Brand.spaceMd,
-                    Brand.spaceMd,
-                    Brand.spaceSm,
-                  ),
-                  child: Text(
-                    'Who can sign in, and which branches they work at.',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+          data: (List<StaffMember> all) {
+            final List<StaffMember> rows = teamRows(all);
+            final int trashed = all.length - rows.length;
+            return ListView.separated(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(bottom: 88),
+              itemCount: rows.length + 1,
+              separatorBuilder: (_, int i) => i == 0
+                  ? const SizedBox.shrink()
+                  : const Divider(height: 1, indent: Brand.spaceMd),
+              itemBuilder: (BuildContext context, int index) {
+                if (index == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      Brand.spaceMd,
+                      Brand.spaceMd,
+                      Brand.spaceMd,
+                      Brand.spaceSm,
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            'Who can sign in, and which branches they work at.',
+                            style: Theme.of(context).textTheme.bodyMedium
+                                ?.copyWith(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                ),
+                          ),
+                        ),
+                        if (trashed > 0)
+                          TextButton.icon(
+                            key: const ValueKey<String>('staff-trash-open'),
+                            onPressed: () => Navigator.of(context).push<void>(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const StaffTrashScreen(),
+                              ),
+                            ),
+                            icon: const Icon(Icons.delete_outline, size: 18),
+                            label: Text('Trash ($trashed)'),
+                          ),
+                      ],
+                    ),
+                  );
+                }
+                final StaffMember row = rows[index - 1];
+                return StaffTile(
+                  staff: row,
+                  roleName: staffRoleName(row, roles),
+                  branchLabel: staffBranchLabel(row, branchNames),
+                  isSelf: row.id == myId,
+                  onTap: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => StaffDetailScreen(staffId: row.id),
                     ),
                   ),
                 );
-              }
-              final StaffMember row = rows[index - 1];
-              return StaffTile(
-                staff: row,
-                roleName: staffRoleName(row, roles),
-                branchLabel: staffBranchLabel(row, branchNames),
-                isSelf: row.id == myId,
-                onTap: () => Navigator.of(context).push<void>(
-                  MaterialPageRoute<void>(
-                    builder: (_) => StaffDetailScreen(staffId: row.id),
-                  ),
-                ),
-              );
-            },
-          ),
+              },
+            );
+          },
         ),
       ),
     );
   }
 
   Future<void> _invite(BuildContext context) async {
-    final String? message = await showInviteStaffSheet(context);
-    if (message == null || !context.mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(message), duration: const Duration(seconds: 6)),
-      );
+    final StaffAdminSucceeded? result = await showInviteStaffSheet(context);
+    if (result == null || !context.mounted) return;
+    await showStaffAdminResult(context, result);
   }
 }
 
@@ -230,29 +269,74 @@ class StaffTile extends StatelessWidget {
 
 /// The status as the console's badge shows it: filled when active.
 class StaffStatusBadge extends StatelessWidget {
-  const StaffStatusBadge({required this.status, super.key});
+  const StaffStatusBadge({required this.status, this.label, super.key});
 
   final StaffStatus status;
+
+  /// Overrides the status word ("In trash").
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool active = status == StaffStatus.active;
+    final bool invited = status == StaffStatus.invited;
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: Brand.spaceSm,
         vertical: 2,
       ),
       decoration: BoxDecoration(
-        color: active ? scheme.primary : scheme.secondaryContainer,
+        color: active
+            ? scheme.primary
+            : invited
+            ? null
+            : scheme.secondaryContainer,
+        border: invited ? Border.all(color: scheme.outline) : null,
         borderRadius: BorderRadius.circular(Brand.radiusSmall),
       ),
       child: Text(
-        status.label,
+        label ?? status.label,
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: active ? scheme.onPrimary : scheme.onSecondaryContainer,
+          color: active
+              ? scheme.onPrimary
+              : invited
+              ? scheme.onSurface
+              : scheme.onSecondaryContainer,
         ),
       ),
     );
   }
+}
+
+/// A success sentence: a snackbar, or -- when it carries something to act on
+/// (`sticky`) -- a dialog that stays until it is read.
+Future<void> showStaffAdminResult(
+  BuildContext context,
+  StaffAdminSucceeded result,
+) async {
+  if (!result.sticky) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(result.message),
+          duration: const Duration(seconds: 6),
+        ),
+      );
+    return;
+  }
+  await showDialog<void>(
+    context: context,
+    builder: (BuildContext dialogContext) => AlertDialog(
+      key: const ValueKey<String>('staff-result-dialog'),
+      content: Text(result.message),
+      actions: <Widget>[
+        FilledButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: const Text('OK'),
+        ),
+      ],
+    ),
+  );
 }

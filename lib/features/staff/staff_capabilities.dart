@@ -412,8 +412,9 @@ enum StaffCapability {
   viewCheckIns,
 
   /// Users & Roles: create, edit and delete the gym's roles and their
-  /// permissions -- `roles.manage`. Owner only, which is also the
-  /// permission's own ceiling (`allowed_roles = {owner}`).
+  /// permissions -- `roles.manage`, for roles below your own: an owner edits
+  /// every role but Owner, a manager front desk and trainer level roles
+  /// (`can_manage_role()`). Owner and manager since 2026-12-17.
   manageRoles,
 }
 
@@ -474,6 +475,9 @@ const Set<StaffCapability> _manager = <StaffCapability>{
   StaffCapability.replyFromPhone,
   StaffCapability.viewBranchList,
   StaffCapability.manageDevices,
+
+  // Roles below their own: front desk and trainer level (since 2026-12-17).
+  StaffCapability.manageRoles,
 };
 
 /// PLANNING.md §4, transcribed. This is the whole role model; nothing else in
@@ -504,7 +508,6 @@ _capabilitiesByRole = <StaffRole, Set<StaffCapability>>{
     StaffCapability.managePhoneOptOuts,
     StaffCapability.manageFees,
     StaffCapability.deleteVisitor,
-    StaffCapability.manageRoles,
     StaffCapability.manageSimModem,
   },
 };

@@ -124,6 +124,52 @@ class _FakeStaffRepository implements StaffRepository {
     return rowsChanged;
   }
 
+  bool trashedEmail = false;
+
+  @override
+  Future<bool> emailIsInTrash(String email) async => trashedEmail;
+
+  StaffTrashTarget? trashTarget = (
+    fullName: 'Asha Rai',
+    role: StaffRole.frontDesk,
+    branchIds: const <String>[_branchA],
+    trashed: false,
+  );
+  final List<Map<String, Object?>> trashWrites = <Map<String, Object?>>[];
+  final List<String> hardDeletes = <String>[];
+  Object? deleteError;
+
+  @override
+  Future<StaffTrashTarget?> readTrashTarget(String id) async => trashTarget;
+
+  @override
+  Future<int> setTrashed(String id, {required bool trashed}) async {
+    trashWrites.add(<String, Object?>{'id': id, 'trashed': trashed});
+    return rowsChanged;
+  }
+
+  @override
+  Future<int> deleteForever(String id) async {
+    if (deleteError != null) throw mapError(deleteError!);
+    hardDeletes.add(id);
+    return rowsChanged;
+  }
+
+  final List<Map<String, String>> passwordResets = <Map<String, String>>[];
+  Object? resetError;
+  StaffPasswordResetOutcome resetOutcome =
+      StaffPasswordResetOutcome.accountCreated;
+
+  @override
+  Future<StaffPasswordReset> resetStaffPassword(
+    String staffId,
+    String password,
+  ) async {
+    passwordResets.add(<String, String>{'id': staffId, 'password': password});
+    if (resetError != null) throw resetError!;
+    return StaffPasswordReset(resetOutcome, 'Account created.');
+  }
+
   @override
   Never noSuchMethod(Invocation invocation) =>
       throw UnimplementedError('${invocation.memberName} is not faked');
@@ -277,7 +323,9 @@ void main() {
       final StaffAdminOutcome outcome = await invite();
       expect(
         (outcome as StaffAdminSucceeded).message,
-        'Asha Rai was invited. They can sign up with asha@example.com to get in.',
+        'Asha Rai was added as Invited. No email went out (this gym has no '
+        'email set up), so tell them to sign up with asha@example.com, or use '
+        'Activate on their record to set a password.',
       );
     });
 
@@ -291,7 +339,9 @@ void main() {
       expect(staff.inserts, hasLength(1));
       expect(
         (outcome as StaffAdminSucceeded).message,
-        'Asha Rai was invited. They can sign up with asha@example.com to get in.',
+        'Asha Rai was added as Invited. No email went out (this gym has no '
+        'email set up), so tell them to sign up with asha@example.com, or use '
+        'Activate on their record to set a password.',
       );
     });
 
@@ -415,6 +465,162 @@ void main() {
         (outcome as StaffAdminFailed).failure.message,
         'That staff member could not be found.',
       );
+    });
+  });
+
+  group('inviteStaff with Activate now (2026-12-17)', () {
+    Future<StaffAdminOutcome> activate({
+      String password = 'correct-horse',
+      String confirm = 'correct-horse',
+    }) => admin().inviteStaff(
+      fullName: ' Asha Rai ',
+      email: 'asha@example.com',
+      phone: '',
+      roleId: 'r-fd',
+      role: StaffRole.frontDesk,
+      branchIds: const <String>[_branchA],
+      activate: true,
+      password: password,
+      confirm: confirm,
+    );
+
+    test('a bad password is a field error and nothing is written', () async {
+      boot(_actor(StaffRole.owner));
+      final StaffAdminOutcome outcome = await activate(
+        password: 'short',
+        confirm: 'other',
+      );
+      final StaffAdminFailed failed = outcome as StaffAdminFailed;
+      expect(failed.fieldErrors[StaffField.password], isNotNull);
+      expect(failed.fieldErrors[StaffField.confirm], 'Passwords do not match');
+      expect(staff.inserts, isEmpty);
+    });
+
+    test('adds them, sets the password, sends no invite email', () async {
+      boot(_actor(StaffRole.owner));
+      final StaffAdminOutcome outcome = await activate();
+      expect(staff.inserts, hasLength(1));
+      expect(staff.passwordResets.single, <String, String>{
+        'id': 'new-staff',
+        'password': 'correct-horse',
+      });
+      expect(notifications.enqueued, isEmpty);
+      final StaffAdminSucceeded ok = outcome as StaffAdminSucceeded;
+      expect(ok.sticky, isFalse);
+      expect(ok.message, contains('Asha Rai is active'));
+    });
+
+    test('a failed activation keeps the row and says so, sticky', () async {
+      boot(_actor(StaffRole.owner));
+      staff.resetError = const AppFailure(FailureKind.unknown, 'No luck.');
+      final StaffAdminSucceeded ok = await activate() as StaffAdminSucceeded;
+      expect(staff.inserts, hasLength(1));
+      expect(ok.sticky, isTrue);
+      expect(ok.message, contains('added as Invited, but could not be'));
+    });
+
+    test('an existing account is linked, not given the password', () async {
+      boot(_actor(StaffRole.owner));
+      staff.resetOutcome = StaffPasswordResetOutcome.linkedResetEmailSent;
+      final StaffAdminSucceeded ok = await activate() as StaffAdminSucceeded;
+      expect(ok.sticky, isTrue);
+      expect(ok.message, endsWith('The password you typed was not applied.'));
+    });
+
+    test('a trashed email points to Restore', () async {
+      boot(_actor(StaffRole.owner));
+      staff
+        ..insertError = const PostgrestException(message: 'dup', code: '23505')
+        ..trashedEmail = true;
+      final StaffAdminOutcome outcome = await activate();
+      expect(
+        (outcome as StaffAdminFailed).failure.message,
+        'That email belongs to someone in the trash. Restore them from the '
+        'trash instead.',
+      );
+    });
+  });
+
+  group('trash (2026-12-18)', () {
+    test('a manager moves a front desk at their branch to the trash', () async {
+      boot(_actor(StaffRole.manager));
+      final StaffAdminOutcome outcome = await admin().trashStaff('them');
+      expect(outcome, isA<StaffAdminSucceeded>());
+      expect(staff.trashWrites.single, <String, Object?>{
+        'id': 'them',
+        'trashed': true,
+      });
+    });
+
+    test('nobody trashes themselves', () async {
+      boot(_actor(StaffRole.owner));
+      final StaffAdminOutcome outcome = await admin().trashStaff('me');
+      expect(outcome, isA<StaffAdminFailed>());
+      expect(staff.trashWrites, isEmpty);
+    });
+
+    test(
+      'a manager cannot trash a peer, or someone at another branch',
+      () async {
+        boot(_actor(StaffRole.manager));
+        staff.trashTarget = (
+          fullName: 'Peer',
+          role: StaffRole.manager,
+          branchIds: const <String>[_branchA],
+          trashed: false,
+        );
+        expect(await admin().trashStaff('peer'), isA<StaffAdminFailed>());
+        staff.trashTarget = (
+          fullName: 'Far',
+          role: StaffRole.frontDesk,
+          branchIds: const <String>[_branchB],
+          trashed: false,
+        );
+        expect(await admin().restoreStaff('far'), isA<StaffAdminFailed>());
+        expect(staff.trashWrites, isEmpty);
+      },
+    );
+
+    test('restore takes them out of the trash', () async {
+      boot(_actor(StaffRole.owner));
+      staff.trashTarget = (
+        fullName: 'Asha Rai',
+        role: StaffRole.frontDesk,
+        branchIds: const <String>[_branchA],
+        trashed: true,
+      );
+      final StaffAdminOutcome outcome = await admin().restoreStaff('them');
+      expect((outcome as StaffAdminSucceeded).message, 'Asha Rai restored.');
+      expect(staff.trashWrites.single['trashed'], isFalse);
+    });
+
+    test('delete forever: owners only, from the trash only', () async {
+      boot(_actor(StaffRole.manager));
+      expect(await admin().deleteStaffForever('them'), isA<StaffAdminFailed>());
+      container.dispose();
+      boot(_actor(StaffRole.owner));
+      final StaffAdminFailed notTrashed =
+          await admin().deleteStaffForever('them') as StaffAdminFailed;
+      expect(notTrashed.failure.message, 'Move them to the trash first.');
+      expect(staff.hardDeletes, isEmpty);
+    });
+
+    test('someone with history stays in the trash', () async {
+      boot(_actor(StaffRole.owner));
+      staff
+        ..trashTarget = (
+          fullName: 'Asha Rai',
+          role: StaffRole.frontDesk,
+          branchIds: const <String>[_branchA],
+          trashed: true,
+        )
+        ..deleteError = const PostgrestException(
+          message: 'violates foreign key constraint',
+          code: '23503',
+        );
+      final StaffAdminFailed failed =
+          await admin().deleteStaffForever('them') as StaffAdminFailed;
+      expect(failed.failure.message, startsWith('Asha Rai has history here'));
     });
   });
 

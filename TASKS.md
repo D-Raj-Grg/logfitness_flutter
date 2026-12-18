@@ -1245,6 +1245,19 @@ From the task reviews and reports; not all re-checked against the final tree.
       public listing to ask. Add a check there if the app is published.
 - [ ] Check on a real iPhone with a build older than the App Store's.
 
+## 2.1: Users & Roles like the console (2026-12-18)
+
+- [x] Custom roles are any mix of permissions; the access level is worked out from the
+      ticks (`roleLevelFor`); no base role picker; "Add all from" and "Clear all". People
+      edit only roles below their own (`manageableLevels`): managers now get Users & Roles
+      for front desk and trainer level roles.
+- [x] Add staff: "Activate now" (default on) sets the password through
+      `staff-password-reset`; unticked adds them as Invited. Invited listed first with
+      Copy invite on their record.
+- [x] Staff trash: Move to trash, Trash screen with Restore, owner-only Delete forever
+      (saas `20261218100000_staff_trash`, `20261218110000_staff_trash_reach`).
+- [ ] Check on a device signed in as owner and as manager.
+
 ## Open questions
 
 - [ ] Nepali-language UI at launch, or English-only? (the member shell it bit hardest on is gone; members use the LOG Fitness app)

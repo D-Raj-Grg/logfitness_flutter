@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$PermissionDef {
 
- String get key; String get grp; String get label; int get sort;/// The base roles allowed to carry this key: the ceiling.
+ String get key; String get grp; String get label; int get sort;/// The access levels allowed to carry this key.
  List<StaffRole> get allowedRoles;
 /// Create a copy of PermissionDef
 /// with the given fields replaced by the non-null parameter values.
@@ -221,9 +221,9 @@ class _PermissionDef implements PermissionDef {
 @override final  String grp;
 @override final  String label;
 @override@JsonKey() final  int sort;
-/// The base roles allowed to carry this key: the ceiling.
+/// The access levels allowed to carry this key.
  final  List<StaffRole> _allowedRoles;
-/// The base roles allowed to carry this key: the ceiling.
+/// The access levels allowed to carry this key.
 @override List<StaffRole> get allowedRoles {
   if (_allowedRoles is EqualUnmodifiableListView) return _allowedRoles;
   // ignore: implicit_dynamic_type
@@ -298,7 +298,9 @@ as List<StaffRole>,
 /// @nodoc
 mixin _$TeamRole {
 
- String get id; String get name; String? get description; String get color; StaffRole get baseRole; bool get isSystem;/// The role's permission keys, as stored (`staff_role_permissions`).
+ String get id; String get name; String? get description; String get color;/// The access level: fixed for a built-in role, worked out from the keys
+/// for a custom one (`staff_roles.base_role`).
+ StaffRole get baseRole; bool get isSystem;/// The role's permission keys, as stored (`staff_role_permissions`).
  List<String> get permissions;/// Active staff on this role.
  int get userCount;/// Everyone holding this `role_id`, whatever their status: what a delete
 /// moves.
@@ -509,6 +511,8 @@ class _TeamRole implements TeamRole {
 @override final  String name;
 @override final  String? description;
 @override@JsonKey() final  String color;
+/// The access level: fixed for a built-in role, worked out from the keys
+/// for a custom one (`staff_roles.base_role`).
 @override final  StaffRole baseRole;
 @override@JsonKey() final  bool isSystem;
 /// The role's permission keys, as stored (`staff_role_permissions`).

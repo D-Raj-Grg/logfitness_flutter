@@ -39,6 +39,14 @@ part 'staff_repository.g.dart';
 /// What `setStaffStatus` needs to know about the row before writing it.
 typedef StaffStatusTarget = ({StaffRole role, bool linked});
 
+/// What the trash actions need to know about the row before writing it.
+typedef StaffTrashTarget = ({
+  String fullName,
+  StaffRole role,
+  List<String> branchIds,
+  bool trashed,
+});
+
 class StaffRepository {
   const StaffRepository(this._client);
 
@@ -53,7 +61,7 @@ class StaffRepository {
           .from(_table)
           .select(
             'id, full_name, email, phone, role, role_id, branch_ids, status, '
-            'accepted_at',
+            'accepted_at, deleted_at',
           )
           .order('role')
           .order('full_name');
@@ -73,7 +81,7 @@ class StaffRepository {
           .from(_table)
           .select(
             'id, full_name, email, phone, role, role_id, branch_ids, status, '
-            'invited_at, accepted_at, created_at',
+            'invited_at, accepted_at, created_at, deleted_at',
           )
           .eq('id', id)
           .maybeSingle();
@@ -214,6 +222,75 @@ class StaffRepository {
           .eq('id', id)
           .select('id');
       return rows.length;
+    });
+  }
+
+  /// What the trash actions need to know before writing: role, branches and
+  /// whether the row is already in the trash. `null` when it is not there.
+  Future<StaffTrashTarget?> readTrashTarget(String id) {
+    return guardFailures(() async {
+      final Map<String, dynamic>? row = await _client
+          .from(_table)
+          .select('id, full_name, role, branch_ids, deleted_at')
+          .eq('id', id)
+          .maybeSingle();
+      if (row == null) return null;
+      return (
+        fullName: row['full_name'] as String,
+        role: StaffRole.fromDb(row['role'] as String),
+        branchIds: <String>[
+          for (final Object? b in (row['branch_ids'] as List<dynamic>? ?? []))
+            b as String,
+        ],
+        trashed: row['deleted_at'] != null,
+      );
+    });
+  }
+
+  /// Moves [id] to the trash (or back out of it with [trashed] false).
+  /// `a_staff_trash` forces the person inactive and repeats every reach
+  /// check. Returns how many rows changed.
+  Future<int> setTrashed(String id, {required bool trashed}) {
+    return guardStaffWrite(() async {
+      final PostgrestList rows = await _client
+          .from(_table)
+          .update(<String, dynamic>{
+            'deleted_at': trashed
+                ? DateTime.now().toUtc().toIso8601String()
+                : null,
+            if (trashed) 'status': StaffStatus.inactive.toDb(),
+          })
+          .eq('id', id)
+          .select('id');
+      return rows.length;
+    });
+  }
+
+  /// Deletes [id] for good: owners only (RLS) and only from the trash
+  /// (`guard_staff_hard_delete`). Anyone with history is still named by it,
+  /// and the foreign keys refuse with `23503`. Returns how many rows went.
+  Future<int> deleteForever(String id) {
+    return guardStaffWrite(() async {
+      final PostgrestList rows = await _client
+          .from(_table)
+          .delete()
+          .eq('id', id)
+          .select('id');
+      return rows.length;
+    });
+  }
+
+  /// Whether someone in the trash already holds [email], so a re-add can say
+  /// "restore them" instead of "already on your team".
+  Future<bool> emailIsInTrash(String email) {
+    return guardFailures(() async {
+      final Map<String, dynamic>? row = await _client
+          .from(_table)
+          .select('id')
+          .eq('email', email)
+          .not('deleted_at', 'is', null)
+          .maybeSingle();
+      return row != null;
     });
   }
 

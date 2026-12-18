@@ -28,6 +28,9 @@ _StaffMember _$StaffMemberFromJson(Map<String, dynamic> json) => _StaffMember(
   createdAt: json['created_at'] == null
       ? null
       : DateTime.parse(json['created_at'] as String),
+  deletedAt: json['deleted_at'] == null
+      ? null
+      : DateTime.parse(json['deleted_at'] as String),
 );
 
 Map<String, dynamic> _$StaffMemberToJson(_StaffMember instance) =>
@@ -43,6 +46,7 @@ Map<String, dynamic> _$StaffMemberToJson(_StaffMember instance) =>
       'invited_at': ?instance.invitedAt?.toIso8601String(),
       'accepted_at': ?instance.acceptedAt?.toIso8601String(),
       'created_at': ?instance.createdAt?.toIso8601String(),
+      'deleted_at': ?instance.deletedAt?.toIso8601String(),
     };
 
 const _$StaffRoleEnumMap = {

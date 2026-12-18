@@ -23,7 +23,7 @@ abstract class PermissionDef with _$PermissionDef {
     required String label,
     @Default(0) int sort,
 
-    /// The base roles allowed to carry this key: the ceiling.
+    /// The access levels allowed to carry this key.
     required List<StaffRole> allowedRoles,
   }) = _PermissionDef;
 
@@ -39,6 +39,9 @@ abstract class TeamRole with _$TeamRole {
     required String name,
     String? description,
     @Default('slate') String color,
+
+    /// The access level: fixed for a built-in role, worked out from the keys
+    /// for a custom one (`staff_roles.base_role`).
     required StaffRole baseRole,
     @Default(false) bool isSystem,
 
@@ -53,15 +56,6 @@ abstract class TeamRole with _$TeamRole {
     @Default(0) int holderCount,
   }) = _TeamRole;
 }
-
-/// Keys an owner-based role always carries: without them nobody could get
-/// back into this screen. `get_my_permissions()` and `save_staff_role()` pin
-/// them too. The console's `OWNER_PINNED_KEYS`.
-const List<String> kOwnerPinnedKeys = <String>[
-  'staff.view',
-  'staff.edit',
-  'roles.manage',
-];
 
 /// The colours a role can wear, in the console's order (`ROLE_COLOR_NAMES`).
 /// The database stores only the name.
