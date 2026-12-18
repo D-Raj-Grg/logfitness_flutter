@@ -105,6 +105,24 @@ const Map<String, String> _duplicateMessages = <String, String>{
       'This member already has a card; replace it instead.',
 };
 
+/// The hint the `public.visitors` trigger raises with when a visitor's phone
+/// matches a current member.
+const String kVisitorIsMemberHint = 'visitor_is_member';
+
+/// The member's id when [failure] is the visitors trigger saying "already a
+/// member", otherwise null. The trigger puts the id in `details`.
+String? visitorIsMemberId(AppFailure failure) {
+  final Object? cause = failure.cause;
+  if (cause is! PostgrestException ||
+      cause.code != '23505' ||
+      cause.hint != kVisitorIsMemberHint) {
+    return null;
+  }
+  final Object? details = cause.details;
+  final String id = details is String ? details.trim() : '';
+  return id.isEmpty ? null : id;
+}
+
 /// Maps anything thrown by a repository into an [AppFailure].
 ///
 /// Pass it the raw error. It never rethrows and never returns null: a screen
@@ -203,6 +221,19 @@ AppFailure _fromPostgrest(PostgrestException error) {
 
     // unique_violation.
     case '23505':
+      // The visitors trigger refusing a phone that already belongs to a
+      // member. Its message ("Already a member: <name> (<code>)") is written
+      // for a person, and `details` carries the member's id for an Open
+      // action (see [visitorIsMemberId]). Checked before the generic
+      // duplicate handling below.
+      if (error.hint == kVisitorIsMemberHint) {
+        return AppFailure(
+          FailureKind.duplicate,
+          message,
+          cause: error,
+          code: code,
+        );
+      }
       for (final entry in _duplicateMessages.entries) {
         if (message.contains(entry.key)) {
           return AppFailure(

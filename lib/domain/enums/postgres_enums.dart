@@ -192,6 +192,10 @@ enum DiscountReason {
   friendReferral('friend_referral'),
   @JsonValue('corporate')
   corporate('corporate'),
+  // Added by the console on 2026-12-18 ("Asked for a discount"), ordered
+  // before 'other' in the Postgres enum, so it is here too.
+  @JsonValue('requested')
+  requested('requested'),
   @JsonValue('other')
   other('other');
 

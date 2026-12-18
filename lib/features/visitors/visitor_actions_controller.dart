@@ -64,6 +64,15 @@ class VisitorPhoneTaken extends VisitorActionFailed {
   final String existingName;
 }
 
+/// Nothing was written: this phone already belongs to a member, and the
+/// `public.visitors` trigger refused it. [failure]'s message is the database's
+/// own (`Already a member: <name> (<code>)`); [memberId] is for an Open action.
+class VisitorIsMember extends VisitorActionFailed {
+  const VisitorIsMember(super.failure, this.memberId);
+
+  final String memberId;
+}
+
 class _PhoneTaken implements Exception {
   const _PhoneTaken(this.existingName);
 
@@ -228,7 +237,11 @@ class VisitorActions extends _$VisitorActions {
     } on _PhoneTaken catch (taken) {
       return VisitorPhoneTaken(taken.existingName);
     } catch (error, stackTrace) {
-      return VisitorActionFailed(mapError(error, stackTrace));
+      final AppFailure failure = mapError(error, stackTrace);
+      final String? memberId = visitorIsMemberId(failure);
+      return memberId == null
+          ? VisitorActionFailed(failure)
+          : VisitorIsMember(failure, memberId);
     } finally {
       state = false;
     }

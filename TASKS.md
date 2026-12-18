@@ -1258,6 +1258,24 @@ From the task reviews and reports; not all re-checked against the final tree.
       (saas `20261218100000_staff_trash`, `20261218110000_staff_trash_reach`).
 - [ ] Check on a device signed in as owner and as manager.
 
+## Register form: photo, plan on by default, discount reason (2026-12-18)
+
+- [x] Register a member: round "Add photo" button in Who (Take photo / Choose from
+      gallery). Held until `register_member` returns, then uploaded through
+      `MemberAdmin.setPhoto` (same `member-photos` bucket and `<org>/<member>/<ts>.<ext>`
+      path as the console). A failed upload keeps the member and shows a Retry snackbar
+      that still works after the form closes. This reverses the 2026-09-11 "registration
+      takes no photo": the upload-after-register order is what keeps the member safe.
+- [x] "Sell a plan now" is on by default; turning it off still registers only.
+- [x] `DiscountReason.requested` ("Asked for a discount"), before `other`, to match the
+      console's new `public.discount_reason` value.
+- [x] Visitor form: the `public.visitors` trigger's `23505` / hint `visitor_is_member`
+      shows its own sentence with Open (member profile); the form keeps what was typed.
+- [ ] Check photo capture on a real iPhone and Android phone (camera + gallery,
+      permission denied path, failed upload Retry).
+- [ ] Profession and Blood group on the register form (More details), once the saas
+      column and `register_member` param names are final.
+
 ## Open questions
 
 - [ ] Nepali-language UI at launch, or English-only? (the member shell it bit hardest on is gone; members use the LOG Fitness app)

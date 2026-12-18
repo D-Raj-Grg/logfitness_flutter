@@ -142,19 +142,8 @@ final List<_Scenario> _scenarios = <_Scenario>[
   _Scenario(
     'register member',
     const RegisterMemberScreen(),
+    // The sale starts switched on, so the plan picker is already there.
     prepare: (WidgetTester tester) async {
-      final Finder toggle = find.byKey(
-        const ValueKey<String>('register-sell-plan'),
-      );
-      await tester.scrollUntilVisible(
-        toggle,
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.ensureVisible(toggle);
-      await tester.pumpAndSettle();
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
       await _pickPlan(tester, 'register-plan-branch-a');
     },
   ),

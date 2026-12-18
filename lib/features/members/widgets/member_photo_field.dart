@@ -3,9 +3,8 @@
 // Separate from the rest of the edit form on purpose: the photo uploads the
 // moment it is picked, rather than waiting for Save. A member already exists
 // by the time this widget is on screen, so a failed upload costs the photo and
-// nothing else — which is the same reason photo capture was kept out of
-// registration, where a failure would have cost the member and the payment
-// taken with them.
+// nothing else. Registration takes a photo too (register_photo_button.dart),
+// but only uploads it after the member exists, for the same reason.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';

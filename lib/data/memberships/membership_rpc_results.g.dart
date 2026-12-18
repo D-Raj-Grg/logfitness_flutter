@@ -177,6 +177,7 @@ const _$DiscountReasonEnumMap = {
   DiscountReason.staffReferral: 'staff_referral',
   DiscountReason.friendReferral: 'friend_referral',
   DiscountReason.corporate: 'corporate',
+  DiscountReason.requested: 'requested',
   DiscountReason.other: 'other',
 };
 

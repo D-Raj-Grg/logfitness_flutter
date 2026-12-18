@@ -1,18 +1,23 @@
 // Walk-in registration, with the sale in the same breath.
 //
-// Field-for-field with the console's member form, minus the photo — deferred
-// by an explicit scope decision (TASKS.md, "Staff parity programme") so a
-// failed upload can never cost the member or the payment taken with them.
+// Field-for-field with the console's member form, photo included. The photo
+// is only held until `register_member` returns and uploaded after it, through
+// the same `setPhoto` the profile uses, so a failed upload can never cost the
+// member or the payment taken with them — it costs the photo, with a Retry.
 //
 // Money is integer paisa in `int`. Rupees are converted exactly once, here at
 // the input boundary, with `toPaisa`. Nothing downstream sees a double.
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/plans/membership_plan.dart';
 import 'package:logfitness_flutter/data/fees/fees_repository.dart'
     show FeeSetup;
+import 'package:logfitness_flutter/data/photos/member_photos_repository.dart'
+    show kAllowedPhotoTypes, kMaxPhotoBytes;
 import 'package:logfitness_flutter/data/plans/plans_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
@@ -25,7 +30,11 @@ import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/payment_status_choice.dart';
 import 'package:logfitness_flutter/features/common/picker_field.dart';
 import 'package:logfitness_flutter/features/members/member_labels.dart';
+import 'package:logfitness_flutter/features/members/member_admin_controller.dart';
 import 'package:logfitness_flutter/features/members/register_member_controller.dart';
+import 'package:logfitness_flutter/features/members/widgets/member_photo_field.dart'
+    show photoContentTypeFor;
+import 'package:logfitness_flutter/features/members/widgets/register_photo_button.dart';
 import 'package:logfitness_flutter/features/members/widgets/sale_form_kit.dart';
 import 'package:logfitness_flutter/features/settings/catalogue/fee_providers.dart';
 // Only the reference rule: `paymentMethodLabel` lives in `member_labels.dart`
@@ -34,6 +43,7 @@ import 'package:logfitness_flutter/features/payments/payment_formatting.dart'
     show methodNeedsReference;
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
+import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 
 /// Plans sellable at one branch.
 final branchPlansProvider = FutureProvider.family<List<MembershipPlan>, String>(
@@ -47,6 +57,7 @@ class RegisterMemberScreen extends ConsumerStatefulWidget {
     this.prefillName,
     this.prefillPhone,
     this.visitorId,
+    this.picker,
     super.key,
   });
 
@@ -57,6 +68,9 @@ class RegisterMemberScreen extends ConsumerStatefulWidget {
   /// registration also points that visitor row at the new member — the
   /// console's own member form takes a `visitorId` for exactly this.
   final String? visitorId;
+
+  /// Injectable so a widget test never reaches for a camera.
+  final ImagePicker? picker;
 
   @override
   ConsumerState<RegisterMemberScreen> createState() =>
@@ -86,12 +100,19 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
   DateTime? _dateOfBirth;
   String? _branchId;
 
-  bool _sellPlan = false;
+  // On by default: almost everyone registered at the desk buys a plan in the
+  // same breath. Turning it off still registers only, as before.
+  bool _sellPlan = true;
   MembershipPlan? _plan;
   PaymentStatus _payment = PaymentStatus.full;
   DiscountReason? _discountReason;
   PaymentMethod _method = PaymentMethod.cash;
   DateTime? _startDate;
+
+  /// The picked photo, held until the member exists. See the file header.
+  Uint8List? _photoBytes;
+  String _photoType = 'image/jpeg';
+  bool _uploadingPhoto = false;
 
   @override
   void dispose() {
@@ -257,7 +278,7 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
       bottomNavigationBar: SaleSummaryBar(
         submitKey: const ValueKey<String>('register-submit'),
         submitLabel: selling ? 'Register and sell plan' : 'Register member',
-        busy: saving,
+        busy: saving || _uploadingPhoto,
         // A sale that cannot be quoted yet cannot be recorded. Registering
         // without a plan needs no fees, so it stays available.
         onSubmit: selling && !feeSetup.hasValue ? null : _submit,
@@ -277,6 +298,12 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
               FormSection(
                 title: 'Who',
                 children: <Widget>[
+                  RegisterPhotoButton(
+                    bytes: _photoBytes,
+                    uploading: _uploadingPhoto,
+                    enabled: !saving,
+                    onChoose: _choosePhoto,
+                  ),
                   TextFormField(
                     controller: _name,
                     textCapitalization: TextCapitalization.words,
@@ -453,8 +480,10 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
                         }
                       }),
                       title: const Text('Sell a plan now'),
-                      subtitle: const Text(
-                        'Leave off to register without a membership',
+                      subtitle: Text(
+                        _sellPlan
+                            ? 'Turn off to register without a membership'
+                            : 'Registering without a membership',
                       ),
                     ),
                     if (_sellPlan) ..._planFields(plans, feeSetup),
@@ -715,6 +744,95 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
     PaymentMethod.fonepay => Icons.smartphone_outlined,
   };
 
+  Future<void> _choosePhoto(RegisterPhotoChoice choice) async {
+    final ImageSource? source = imageSourceFor(choice);
+    if (source == null) {
+      setState(() => _photoBytes = null);
+      return;
+    }
+
+    final XFile? picked;
+    try {
+      picked = await (widget.picker ?? ImagePicker()).pickImage(
+        source: source,
+        // The same downscale as the profile's photo field: the bucket caps an
+        // object at 5 MB and a phone camera clears that on its own.
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 85,
+      );
+    } catch (error, stackTrace) {
+      // A denied camera or library permission arrives here.
+      if (mounted) showFailureSnackBar(context, mapError(error, stackTrace));
+      return;
+    }
+    if (picked == null || !mounted) {
+      return;
+    }
+
+    final Uint8List bytes = await picked.readAsBytes();
+    final String type = photoContentTypeFor(picked.path);
+    if (!mounted) {
+      return;
+    }
+    // Refused now, while the desk can still pick another, rather than after
+    // the member is registered.
+    if (!kAllowedPhotoTypes.contains(type)) {
+      showFailureSnackBar(
+        context,
+        const AppFailure(
+          FailureKind.invalid,
+          'That file is not a JPEG, PNG or WebP image.',
+        ),
+      );
+      return;
+    }
+    if (bytes.lengthInBytes > kMaxPhotoBytes) {
+      showFailureSnackBar(
+        context,
+        const AppFailure(
+          FailureKind.invalid,
+          'That photo is over 5 MB. Take it again at a lower quality.',
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _photoBytes = bytes;
+      _photoType = type;
+    });
+  }
+
+  /// Uploads the held photo for the member just registered. Null on success
+  /// (or with no photo to upload), otherwise why it failed.
+  Future<AppFailure?> _uploadPhoto(String memberId) async {
+    final Uint8List? bytes = _photoBytes;
+    final String? orgId = ref.read(claimsProvider)?.orgId;
+    if (bytes == null) {
+      return null;
+    }
+    if (orgId == null) {
+      return const AppFailure(
+        FailureKind.unknown,
+        'This session has no gym to store the photo under.',
+      );
+    }
+    setState(() => _uploadingPhoto = true);
+    final MemberAdminOutcome outcome = await ref
+        .read(memberAdminProvider.notifier)
+        .setPhoto(
+          memberId: memberId,
+          orgId: orgId,
+          bytes: bytes,
+          contentType: _photoType,
+        );
+    if (mounted) setState(() => _uploadingPhoto = false);
+    return switch (outcome) {
+      MemberAdminSucceeded() => null,
+      MemberAdminFailed(:final failure) => failure,
+    };
+  }
+
   /// Picking a plan prefills the amount with its full price, because paid in
   /// full at the desk is the common case and retyping the price the form
   /// already knows is how a cashier mistypes it.
@@ -853,6 +971,20 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
 
     switch (outcome) {
       case RegisterSucceeded(:final result, :final linkFailure):
+        // The member exists now, so the photo has an id to live under. Held
+        // before the upload: the retry below has to outlive this screen.
+        final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+        final ColorScheme colors = Theme.of(context).colorScheme;
+        final ProviderContainer container = ProviderScope.containerOf(
+          context,
+          listen: false,
+        );
+        final Uint8List? photo = _photoBytes;
+        final String photoType = _photoType;
+        final AppFailure? photoFailure = await _uploadPhoto(result.memberId);
+        if (!mounted) {
+          return;
+        }
         if (linkFailure != null) {
           // Say which half happened. "Registration failed" would be a lie and
           // would send the desk to register them a second time.
@@ -880,11 +1012,94 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
               ),
             );
         }
+        if (photoFailure != null && photo != null) {
+          // The registration stands either way. Saying so first stops the
+          // desk registering them a second time to get the photo on.
+          _offerPhotoRetry(
+            messenger: messenger,
+            colors: colors,
+            container: container,
+            memberId: result.memberId,
+            memberCode: result.memberCode,
+            orgId: ref.read(claimsProvider)?.orgId,
+            bytes: photo,
+            contentType: photoType,
+            failure: photoFailure,
+          );
+        }
         Navigator.of(context).pop(result.memberId);
       case RegisterFailed(:final failure):
         // Nothing was saved, and the form keeps everything typed.
         showFailureSnackBar(context, failure);
     }
+  }
+
+  /// Shows a photo upload failure with a Retry that still works once this
+  /// screen has been popped: it holds the app's [ProviderContainer] and the
+  /// root [ScaffoldMessengerState], not this screen's context.
+  static void _offerPhotoRetry({
+    required ScaffoldMessengerState messenger,
+    required ColorScheme colors,
+    required ProviderContainer container,
+    required String memberId,
+    required String memberCode,
+    required String? orgId,
+    required Uint8List bytes,
+    required String contentType,
+    required AppFailure failure,
+  }) {
+    Future<void> retry() async {
+      if (orgId == null) {
+        return;
+      }
+      final MemberAdminOutcome outcome = await container
+          .read(memberAdminProvider.notifier)
+          .setPhoto(
+            memberId: memberId,
+            orgId: orgId,
+            bytes: bytes,
+            contentType: contentType,
+          );
+      if (!messenger.mounted) {
+        return;
+      }
+      switch (outcome) {
+        case MemberAdminSucceeded():
+          messenger
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(content: Text('Photo saved for $memberCode')),
+            );
+        case MemberAdminFailed(failure: final again):
+          _offerPhotoRetry(
+            messenger: messenger,
+            colors: colors,
+            container: container,
+            memberId: memberId,
+            memberCode: memberCode,
+            orgId: orgId,
+            bytes: bytes,
+            contentType: contentType,
+            failure: again,
+          );
+      }
+    }
+
+    messenger.showSnackBar(
+      failureSnackBar(
+        colors,
+        AppFailure(
+          failure.kind,
+          '$memberCode was registered, but the photo did not upload: '
+          '${failure.message}',
+          cause: failure.cause,
+          code: failure.code,
+        ),
+        // A refusal repeats itself, so it gets no Retry (failure_snackbar.dart).
+        onRetry: failure.isRefusal || orgId == null ? null : retry,
+        duration: const Duration(seconds: 10),
+      ),
+    );
   }
 
   /// What is missing from the sale, in the words the desk needs. Null when it

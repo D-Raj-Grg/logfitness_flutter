@@ -60,6 +60,7 @@ String discountReasonLabel(DiscountReason reason) => switch (reason) {
   DiscountReason.staffReferral => 'Staff referral',
   DiscountReason.friendReferral => 'Friend referral',
   DiscountReason.corporate => 'Corporate',
+  DiscountReason.requested => 'Asked for a discount',
   DiscountReason.other => 'Other',
 };
 

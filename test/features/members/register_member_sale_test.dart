@@ -151,6 +151,7 @@ Future<void> _pump(
   // Overrides both with a read that runs afresh each time the provider is
   // (re)built, so a test can fail the first read and let a retry succeed.
   Future<FeeSetup> Function()? feeSetupRead,
+  bool settle = true,
 }) async {
   final claims = _claims(role, claimedBranches);
 
@@ -183,14 +184,26 @@ Future<void> _pump(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+  }
 }
 
-/// Fills the two required member fields and switches the sale on.
+/// Fills the two required member fields and makes sure the sale is on. It
+/// starts on; this only taps the switch if a test turned it off.
 ///
 /// [settle] false for a form that is waiting on the fees: its progress bar
 /// animates forever, so `pumpAndSettle` would never return.
-Future<void> _startSale(WidgetTester tester, {bool settle = true}) async {
+Future<void> _startSale(WidgetTester tester, {bool settle = true}) =>
+    _setSale(tester, on: true, settle: settle);
+
+Future<void> _setSale(
+  WidgetTester tester, {
+  required bool on,
+  bool settle = true,
+}) async {
   await tester.enterText(
     find.widgetWithText(TextFormField, 'Full name'),
     'Anjali Shrestha',
@@ -206,8 +219,24 @@ Future<void> _startSale(WidgetTester tester, {bool settle = true}) async {
     scrollable: find.byType(Scrollable).first,
   );
   await tester.ensureVisible(toggle);
-  await tester.pumpAndSettle();
-  await tester.tap(toggle);
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    // Long enough for the scroll to land, so the tap hits the switch.
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+  final SwitchListTile tile = tester.widget<SwitchListTile>(toggle);
+  if (tile.value == on) {
+    return;
+  }
+  if (settle) {
+    await tester.tap(toggle);
+  } else {
+    // A form still waiting on the fees never settles (its skeleton animates),
+    // so the scroll may not have landed for a hit-tested tap. Flip the switch
+    // through its own callback instead.
+    tile.onChanged!(on);
+  }
   if (settle) {
     await tester.pumpAndSettle();
   } else {
@@ -572,16 +601,13 @@ void main() {
       plans: _FakePlansRepository(),
       branches: <Branch>[_branch('branch-a', 'Thamel')],
       feeSetupFuture: Completer<FeeSetup>().future,
+      settle: false,
     );
 
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Full name'),
-      'Anjali Shrestha',
-    );
-    await tester.enterText(
-      find.widgetWithText(TextFormField, 'Phone'),
-      '9800000000',
-    );
+    // The sale starts on; with the fees still loading its skeleton animates
+    // forever, so nothing here may wait for the form to settle.
+    await _setSale(tester, on: false, settle: false);
+    await tester.pumpAndSettle();
     await _submit(tester);
 
     debugPrint(
