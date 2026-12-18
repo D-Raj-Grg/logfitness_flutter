@@ -31,6 +31,8 @@ class _FakeMembersRepository implements MembersRepository {
     String? emergencyContactName,
     String? emergencyContactPhone,
     String? notes,
+    String? profession,
+    String? bloodGroup,
     String? planId,
     int discountPaisa = 0,
     DiscountReason? discountReason,

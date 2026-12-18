@@ -242,4 +242,29 @@ void main() {
       expect(result.discountReason, DiscountReason.festival);
     });
   });
+
+  test('discount reason "requested" round-trips through JSON', () {
+    // Added on 2026-12-18 (`20261218150000_discount_reason_requested.sql`).
+    final Map<String, dynamic> json = <String, dynamic>{
+      'membership_id': '11111111-1111-4111-8111-111111111111',
+      'member_id': '22222222-2222-4222-8222-222222222222',
+      'invoice_id': '33333333-3333-4333-8333-333333333333',
+      'invoice_no': 'INV-2026-000302',
+      'subtotal_paisa': 300000,
+      'previous_discount_paisa': 0,
+      'discount_paisa': 20000,
+      'discount_reason': 'requested',
+      'total_paisa': 280000,
+      'paid_paisa': 0,
+      'due_paisa': 280000,
+      'status': 'unpaid',
+    };
+    final AdjustMembershipDiscountResult result =
+        AdjustMembershipDiscountResult.fromJson(json);
+
+    expect(result.discountReason, DiscountReason.requested);
+    expect(result.toJson()['discount_reason'], 'requested');
+    expect(DiscountReason.fromDb('requested'), DiscountReason.requested);
+    expect(DiscountReason.requested.toDb(), 'requested');
+  });
 }

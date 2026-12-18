@@ -24,6 +24,8 @@ _Member _$MemberFromJson(Map<String, dynamic> json) => _Member(
   emergencyContactName: json['emergency_contact_name'] as String?,
   emergencyContactPhone: json['emergency_contact_phone'] as String?,
   notes: json['notes'] as String?,
+  profession: json['profession'] as String?,
+  bloodGroup: json['blood_group'] as String?,
   status: $enumDecode(_$MemberStatusEnumMap, json['status']),
   joinedOn: const PlainDateConverter().fromJson(json['joined_on'] as String),
   leftOn: const NullablePlainDateConverter().fromJson(
@@ -76,6 +78,8 @@ Map<String, dynamic> _$MemberToJson(_Member instance) => <String, dynamic>{
   'emergency_contact_name': ?instance.emergencyContactName,
   'emergency_contact_phone': ?instance.emergencyContactPhone,
   'notes': ?instance.notes,
+  'profession': ?instance.profession,
+  'blood_group': ?instance.bloodGroup,
   'status': _$MemberStatusEnumMap[instance.status]!,
   'joined_on': const PlainDateConverter().toJson(instance.joinedOn),
   'left_on': ?const NullablePlainDateConverter().toJson(instance.leftOn),

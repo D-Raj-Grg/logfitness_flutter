@@ -33,6 +33,8 @@ class _FakeMembersRepository implements MembersRepository {
     String? emergencyContactName,
     String? emergencyContactPhone,
     String? notes,
+    String? profession,
+    String? bloodGroup,
     required bool notificationsOptOut,
   }) async {
     updateCallCount++;
@@ -40,6 +42,8 @@ class _FakeMembersRepository implements MembersRepository {
       'fullName': fullName,
       'notificationsOptOut': notificationsOptOut,
       'dateOfBirth': dateOfBirth,
+      'profession': profession,
+      'bloodGroup': bloodGroup,
     };
     await Future<void>.delayed(const Duration(milliseconds: 10));
     if (error != null) {
@@ -137,6 +141,21 @@ void main() {
     );
 
     expect(repository.lastUpdate['notificationsOptOut'], isTrue);
+  });
+
+  test('profession and blood group are written with the rest', () async {
+    await notifier().save(
+      memberId: 'm-1',
+      fullName: 'Anjali Shrestha',
+      phone: '9800000000',
+      homeBranchId: 'branch-1',
+      notificationsOptOut: false,
+      profession: 'Teacher',
+      bloodGroup: 'O+',
+    );
+
+    expect(repository.lastUpdate['profession'], 'Teacher');
+    expect(repository.lastUpdate['bloodGroup'], 'O+');
   });
 
   test('a date of birth stays a calendar day', () async {

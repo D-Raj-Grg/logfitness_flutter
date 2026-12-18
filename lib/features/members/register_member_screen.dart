@@ -1,31 +1,42 @@
 // Walk-in registration, with the sale in the same breath.
 //
-// Field-for-field with the console's member form, minus the photo — deferred
-// by an explicit scope decision (TASKS.md, "Staff parity programme") so a
-// failed upload can never cost the member or the payment taken with them.
+// Field-for-field with the console's member form, photo included. The photo
+// is only held until `register_member` returns and uploaded after it, through
+// the same `setPhoto` the profile uses, so a failed upload can never cost the
+// member or the payment taken with them — it costs the photo, with a Retry.
 //
 // Money is integer paisa in `int`. Rupees are converted exactly once, here at
 // the input boundary, with `toPaisa`. Nothing downstream sees a double.
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/plans/membership_plan.dart';
 import 'package:logfitness_flutter/data/fees/fees_repository.dart'
     show FeeSetup;
+import 'package:logfitness_flutter/data/photos/member_photos_repository.dart'
+    show kAllowedPhotoTypes, kMaxPhotoBytes;
 import 'package:logfitness_flutter/data/plans/plans_repository.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/format/money.dart';
 import 'package:logfitness_flutter/domain/format/plan_pricing.dart';
+import 'package:logfitness_flutter/domain/validation/member_details.dart';
 import 'package:logfitness_flutter/domain/validation/phone_number.dart';
 import 'package:logfitness_flutter/features/common/skeleton.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/common/payment_status_choice.dart';
 import 'package:logfitness_flutter/features/common/picker_field.dart';
 import 'package:logfitness_flutter/features/members/member_labels.dart';
+import 'package:logfitness_flutter/features/members/member_admin_controller.dart';
 import 'package:logfitness_flutter/features/members/register_member_controller.dart';
+import 'package:logfitness_flutter/features/members/widgets/blood_group_field.dart';
+import 'package:logfitness_flutter/features/members/widgets/member_photo_field.dart'
+    show kUnsupportedPhotoFailure, photoContentTypeFor;
+import 'package:logfitness_flutter/features/members/widgets/register_photo_button.dart';
 import 'package:logfitness_flutter/features/members/widgets/sale_form_kit.dart';
 import 'package:logfitness_flutter/features/settings/catalogue/fee_providers.dart';
 // Only the reference rule: `paymentMethodLabel` lives in `member_labels.dart`
@@ -34,6 +45,7 @@ import 'package:logfitness_flutter/features/payments/payment_formatting.dart'
     show methodNeedsReference;
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
+import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 
 /// Plans sellable at one branch.
 final branchPlansProvider = FutureProvider.family<List<MembershipPlan>, String>(
@@ -47,6 +59,7 @@ class RegisterMemberScreen extends ConsumerStatefulWidget {
     this.prefillName,
     this.prefillPhone,
     this.visitorId,
+    this.picker,
     super.key,
   });
 
@@ -57,6 +70,9 @@ class RegisterMemberScreen extends ConsumerStatefulWidget {
   /// registration also points that visitor row at the new member — the
   /// console's own member form takes a `visitorId` for exactly this.
   final String? visitorId;
+
+  /// Injectable so a widget test never reaches for a camera.
+  final ImagePicker? picker;
 
   @override
   ConsumerState<RegisterMemberScreen> createState() =>
@@ -77,21 +93,30 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
   final TextEditingController _emergencyName = TextEditingController();
   final TextEditingController _emergencyPhone = TextEditingController();
   final TextEditingController _notes = TextEditingController();
+  final TextEditingController _profession = TextEditingController();
   final TextEditingController _discount = TextEditingController();
   final TextEditingController _amountPaid = TextEditingController();
   final TextEditingController _reference = TextEditingController();
   final TextEditingController _discountNote = TextEditingController();
 
   MemberGender? _gender;
+  String? _bloodGroup;
   DateTime? _dateOfBirth;
   String? _branchId;
 
-  bool _sellPlan = false;
+  /// What the desk set the "Sell a plan now" switch to; null until they touch
+  /// it. See [_sellPlan].
+  bool? _sellPlanChoice;
   MembershipPlan? _plan;
   PaymentStatus _payment = PaymentStatus.full;
   DiscountReason? _discountReason;
   PaymentMethod _method = PaymentMethod.cash;
   DateTime? _startDate;
+
+  /// The picked photo, held until the member exists. See the file header.
+  Uint8List? _photoBytes;
+  String _photoType = 'image/jpeg';
+  bool _uploadingPhoto = false;
 
   @override
   void dispose() {
@@ -103,13 +128,34 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
       _emergencyName,
       _emergencyPhone,
       _notes,
+      _profession,
       _discount,
       _amountPaid,
       _reference,
+      _discountNote,
     ]) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  /// Whether the sale is on. On by default: almost everyone registered at the
+  /// desk buys a plan in the same breath. The one exception is a branch that
+  /// sells no plans at all, where it starts off, since there is nothing to
+  /// sell. Once the desk flips the switch, their choice wins.
+  bool get _sellPlan {
+    final bool? choice = _sellPlanChoice;
+    if (choice != null) {
+      return choice;
+    }
+    final String? branchId = _branchId;
+    if (branchId == null) {
+      return true;
+    }
+    final List<MembershipPlan>? rows = ref
+        .read(branchPlansProvider(branchId))
+        .value;
+    return rows == null || rows.isNotEmpty;
   }
 
   /// The console's `canSell` (`payments.collect`). Without it the RPC refuses
@@ -232,10 +278,20 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
         .contains(StaffCapability.renewMembership);
     final bool selling = canSell && _sellPlan;
 
+    // A sale that cannot be quoted or has nothing to sell cannot be recorded,
+    // so the button is off -- and the bar says why, beside it, rather than
+    // leaving a dead button to puzzle over. Registering without a plan needs
+    // neither fees nor plans, so turning the sale off always frees it.
+    final String? saleBlocked = selling
+        ? _saleBlockedReason(feeSetup, plans)
+        : null;
+
     final SaleFigures figures = SaleFigures(
-      emptyHint: selling
-          ? 'Pick a plan to see the total.'
-          : 'Registering without a membership.',
+      emptyHint:
+          saleBlocked ??
+          (selling
+              ? 'Pick a plan to see the total.'
+              : 'Registering without a membership.'),
       headline: selling && plan != null
           ? '${plan.name} · ${planTermLabel(plan)}'
           : null,
@@ -248,231 +304,310 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
       lines: selling && plan != null ? _summaryLines(plan) : const [],
     );
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.visitorId == null ? 'Register a member' : 'Register walk-in',
+    // Held while the photo uploads after registering: leaving now would drop
+    // the result (the success line, the photo's Retry, the member id this
+    // screen returns). The upload gives up on its own after
+    // `kPhotoUploadTimeout`, so the desk is never stuck here.
+    return PopScope<Object?>(
+      canPop: !_uploadingPhoto,
+      onPopInvokedWithResult: (bool didPop, Object? _) {
+        if (didPop) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Saving the photo. This takes a moment.'),
+            ),
+          );
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            widget.visitorId == null ? 'Register a member' : 'Register walk-in',
+          ),
         ),
-      ),
-      bottomNavigationBar: SaleSummaryBar(
-        submitKey: const ValueKey<String>('register-submit'),
-        submitLabel: selling ? 'Register and sell plan' : 'Register member',
-        busy: saving,
-        // A sale that cannot be quoted yet cannot be recorded. Registering
-        // without a plan needs no fees, so it stays available.
-        onSubmit: selling && !feeSetup.hasValue ? null : _submit,
-        figures: figures,
-      ),
-      body: Form(
-        key: _form,
-        // A scroll view over a column, not a lazy ListView: every field stays
-        // mounted, so `Form.validate()` reaches all of them however far down
-        // the desk has scrolled.
-        child: SingleChildScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.all(Brand.spaceMd),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              FormSection(
-                title: 'Who',
-                children: <Widget>[
-                  TextFormField(
-                    controller: _name,
-                    textCapitalization: TextCapitalization.words,
-                    textInputAction: TextInputAction.next,
-                    autofillHints: const <String>[AutofillHints.name],
-                    decoration: const InputDecoration(labelText: 'Full name'),
-                    validator: (String? v) => (v?.trim().isEmpty ?? true)
-                        ? 'Enter the member’s name.'
-                        : null,
-                  ),
-                  TextFormField(
-                    controller: _phone,
-                    keyboardType: TextInputType.phone,
-                    textInputAction: TextInputAction.next,
-                    autofillHints: const <String>[
-                      AutofillHints.telephoneNumber,
-                    ],
-                    decoration: const InputDecoration(
-                      labelText: 'Phone',
-                      // The identity anchor: unique per org, and how a returning
-                      // member is found (PLANNING.md §5).
-                      helperText:
-                          'How we find them again. Each phone is used once at '
-                          'this gym.',
-                      helperMaxLines: 2,
+        bottomNavigationBar: SaleSummaryBar(
+          submitKey: const ValueKey<String>('register-submit'),
+          submitLabel: selling ? 'Register and sell plan' : 'Register member',
+          busy: saving || _uploadingPhoto,
+          onSubmit: saleBlocked != null ? null : _submit,
+          figures: figures,
+        ),
+        body: Form(
+          key: _form,
+          // A scroll view over a column, not a lazy ListView: every field stays
+          // mounted, so `Form.validate()` reaches all of them however far down
+          // the desk has scrolled.
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.all(Brand.spaceMd),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                FormSection(
+                  title: 'Who',
+                  children: <Widget>[
+                    RegisterPhotoButton(
+                      bytes: _photoBytes,
+                      uploading: _uploadingPhoto,
+                      enabled: !saving,
+                      onChoose: _choosePhoto,
                     ),
-                    validator: (String? v) => (v?.trim().isEmpty ?? true)
-                        ? 'Enter a phone number.'
-                        : phoneNumberError(v),
-                  ),
-                  if (options.length > 1)
-                    DropdownButtonFormField<String>(
-                      initialValue: _branchId,
-                      isExpanded: true,
+                    TextFormField(
+                      controller: _name,
+                      textCapitalization: TextCapitalization.words,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const <String>[AutofillHints.name],
+                      decoration: const InputDecoration(labelText: 'Full name'),
+                      validator: (String? v) => (v?.trim().isEmpty ?? true)
+                          ? 'Enter the member’s name.'
+                          : null,
+                    ),
+                    TextFormField(
+                      controller: _phone,
+                      keyboardType: TextInputType.phone,
+                      textInputAction: TextInputAction.next,
+                      autofillHints: const <String>[
+                        AutofillHints.telephoneNumber,
+                      ],
                       decoration: const InputDecoration(
-                        labelText: 'Home branch',
+                        labelText: 'Phone',
+                        // The identity anchor: unique per org, and how a returning
+                        // member is found (PLANNING.md §5).
+                        helperText:
+                            'How we find them again. Each phone is used once at '
+                            'this gym.',
+                        helperMaxLines: 2,
                       ),
-                      items: <DropdownMenuItem<String>>[
-                        for (final String id in options)
-                          DropdownMenuItem<String>(
-                            value: id,
-                            child: Text(
-                              names[id] ?? 'Branch ${id.substring(0, 8)}',
-                              overflow: TextOverflow.ellipsis,
+                      validator: (String? v) => (v?.trim().isEmpty ?? true)
+                          ? 'Enter a phone number.'
+                          : phoneNumberError(v),
+                    ),
+                    if (options.length > 1)
+                      DropdownButtonFormField<String>(
+                        initialValue: _branchId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Home branch',
+                        ),
+                        items: <DropdownMenuItem<String>>[
+                          for (final String id in options)
+                            DropdownMenuItem<String>(
+                              value: id,
+                              child: Text(
+                                names[id] ?? 'Branch ${id.substring(0, 8)}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (String? value) => setState(() {
+                          _branchId = value;
+                          // The plan list is per branch, so a branch change
+                          // invalidates a plan chosen at the previous one.
+                          _plan = null;
+                        }),
+                        validator: (String? v) =>
+                            v == null ? 'Pick a home branch.' : null,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: Brand.spaceMd),
+                // Everything the desk can skip at the counter and fill in later.
+                Theme(
+                  data: Theme.of(
+                    context,
+                  ).copyWith(dividerColor: Colors.transparent),
+                  child: ExpansionTile(
+                    key: const ValueKey<String>('register-more-details'),
+                    tilePadding: EdgeInsets.zero,
+                    childrenPadding: const EdgeInsets.only(
+                      bottom: Brand.spaceSm,
+                    ),
+                    title: const Text('More details'),
+                    subtitle: const Text(
+                      'Email, birthday, profession, blood group, emergency '
+                      'contact. All optional.',
+                    ),
+                    expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      const SizedBox(height: Brand.spaceSm),
+                      FormSection(
+                        title: 'Contact',
+                        children: <Widget>[
+                          TextFormField(
+                            controller: _email,
+                            keyboardType: TextInputType.emailAddress,
+                            textInputAction: TextInputAction.next,
+                            autofillHints: const <String>[AutofillHints.email],
+                            decoration: const InputDecoration(
+                              labelText: 'Email',
                             ),
                           ),
-                      ],
-                      onChanged: (String? value) => setState(() {
-                        _branchId = value;
-                        // The plan list is per branch, so a branch change
-                        // invalidates a plan chosen at the previous one.
-                        _plan = null;
-                      }),
-                      validator: (String? v) =>
-                          v == null ? 'Pick a home branch.' : null,
-                    ),
-                ],
-              ),
-              const SizedBox(height: Brand.spaceMd),
-              // Everything the desk can skip at the counter and fill in later.
-              Theme(
-                data: Theme.of(
-                  context,
-                ).copyWith(dividerColor: Colors.transparent),
-                child: ExpansionTile(
-                  key: const ValueKey<String>('register-more-details'),
-                  tilePadding: EdgeInsets.zero,
-                  childrenPadding: const EdgeInsets.only(bottom: Brand.spaceSm),
-                  title: const Text('More details'),
-                  subtitle: const Text(
-                    'Email, birthday, address, emergency contact. All optional.',
-                  ),
-                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    const SizedBox(height: Brand.spaceSm),
-                    FormSection(
-                      title: 'Contact',
-                      children: <Widget>[
-                        TextFormField(
-                          controller: _email,
-                          keyboardType: TextInputType.emailAddress,
-                          textInputAction: TextInputAction.next,
-                          autofillHints: const <String>[AutofillHints.email],
-                          decoration: const InputDecoration(labelText: 'Email'),
-                        ),
-                        TextFormField(
-                          controller: _address,
-                          textCapitalization: TextCapitalization.sentences,
-                          textInputAction: TextInputAction.next,
-                          decoration: const InputDecoration(
-                            labelText: 'Address',
+                          TextFormField(
+                            controller: _address,
+                            textCapitalization: TextCapitalization.sentences,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: 'Address',
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    sectionGap,
-                    FormSection(
-                      title: 'About them',
-                      children: <Widget>[
-                        PlainDateField(
-                          label: 'Date of birth',
-                          value: _dateOfBirth,
-                          initialYearsBack: 25,
-                          onPick: (DateTime? picked) =>
-                              setState(() => _dateOfBirth = picked),
-                        ),
-                        DropdownButtonFormField<MemberGender>(
-                          initialValue: _gender,
-                          decoration: const InputDecoration(
-                            labelText: 'Gender',
-                          ),
-                          items: <DropdownMenuItem<MemberGender>>[
-                            for (final MemberGender g in MemberGender.values)
-                              DropdownMenuItem<MemberGender>(
-                                value: g,
-                                child: Text(memberGenderLabel(g)),
-                              ),
-                          ],
-                          onChanged: (MemberGender? v) =>
-                              setState(() => _gender = v),
-                        ),
-                        TextFormField(
-                          controller: _notes,
-                          minLines: 2,
-                          maxLines: 4,
-                          textCapitalization: TextCapitalization.sentences,
-                          decoration: const InputDecoration(labelText: 'Notes'),
-                        ),
-                      ],
-                    ),
-                    sectionGap,
-                    FormSection(
-                      title: 'Emergency contact',
-                      children: <Widget>[
-                        TextFormField(
-                          controller: _emergencyName,
-                          textCapitalization: TextCapitalization.words,
-                          textInputAction: TextInputAction.next,
-                          decoration: const InputDecoration(labelText: 'Name'),
-                        ),
-                        TextFormField(
-                          controller: _emergencyPhone,
-                          keyboardType: TextInputType.phone,
-                          decoration: const InputDecoration(labelText: 'Phone'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              if (canSell) ...<Widget>[
-                sectionGap,
-                FormSection(
-                  title: 'Membership',
-                  children: <Widget>[
-                    SwitchListTile(
-                      key: const ValueKey<String>('register-sell-plan'),
-                      contentPadding: EdgeInsets.zero,
-                      value: _sellPlan,
-                      onChanged: (bool value) => setState(() {
-                        _sellPlan = value;
-                        if (!value) {
-                          // A null plan registers only, and the RPC refuses money
-                          // or a start date without one — so turning the sale off
-                          // has to clear the sale, not just hide it.
-                          _plan = null;
-                          _discount.clear();
-                          _discountReason = null;
-                          _discountNote.clear();
-                          _amountPaid.clear();
-                          _reference.clear();
-                          _startDate = null;
-                          _payment = PaymentStatus.full;
-                        }
-                      }),
-                      title: const Text('Sell a plan now'),
-                      subtitle: const Text(
-                        'Leave off to register without a membership',
+                        ],
                       ),
-                    ),
-                    if (_sellPlan) ..._planFields(plans, feeSetup),
-                  ],
+                      sectionGap,
+                      FormSection(
+                        title: 'About them',
+                        children: <Widget>[
+                          PlainDateField(
+                            label: 'Date of birth',
+                            value: _dateOfBirth,
+                            initialYearsBack: 25,
+                            onPick: (DateTime? picked) =>
+                                setState(() => _dateOfBirth = picked),
+                          ),
+                          DropdownButtonFormField<MemberGender>(
+                            initialValue: _gender,
+                            decoration: const InputDecoration(
+                              labelText: 'Gender',
+                            ),
+                            items: <DropdownMenuItem<MemberGender>>[
+                              for (final MemberGender g in MemberGender.values)
+                                DropdownMenuItem<MemberGender>(
+                                  value: g,
+                                  child: Text(memberGenderLabel(g)),
+                                ),
+                            ],
+                            onChanged: (MemberGender? v) =>
+                                setState(() => _gender = v),
+                          ),
+                          TextFormField(
+                            key: const ValueKey<String>('register-profession'),
+                            controller: _profession,
+                            maxLength: kProfessionMaxLength,
+                            textCapitalization: TextCapitalization.sentences,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: 'Profession',
+                              counterText: '',
+                            ),
+                            validator: professionError,
+                          ),
+                          BloodGroupField(
+                            value: _bloodGroup,
+                            onChanged: (String? v) =>
+                                setState(() => _bloodGroup = v),
+                          ),
+                          TextFormField(
+                            controller: _notes,
+                            minLines: 2,
+                            maxLines: 4,
+                            textCapitalization: TextCapitalization.sentences,
+                            decoration: const InputDecoration(
+                              labelText: 'Notes',
+                            ),
+                          ),
+                        ],
+                      ),
+                      sectionGap,
+                      FormSection(
+                        title: 'Emergency contact',
+                        children: <Widget>[
+                          TextFormField(
+                            controller: _emergencyName,
+                            textCapitalization: TextCapitalization.words,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: 'Name',
+                            ),
+                          ),
+                          TextFormField(
+                            controller: _emergencyPhone,
+                            keyboardType: TextInputType.phone,
+                            decoration: const InputDecoration(
+                              labelText: 'Phone',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ],
-              if (selling && plan != null) ...<Widget>[
+                if (canSell) ...<Widget>[
+                  sectionGap,
+                  FormSection(
+                    title: 'Membership',
+                    children: <Widget>[
+                      SwitchListTile(
+                        key: const ValueKey<String>('register-sell-plan'),
+                        contentPadding: EdgeInsets.zero,
+                        value: _sellPlan,
+                        onChanged: (bool value) => setState(() {
+                          _sellPlanChoice = value;
+                          if (!value) {
+                            // A null plan registers only, and the RPC refuses money
+                            // or a start date without one — so turning the sale off
+                            // has to clear the sale, not just hide it.
+                            _plan = null;
+                            _discount.clear();
+                            _discountReason = null;
+                            _discountNote.clear();
+                            _amountPaid.clear();
+                            _reference.clear();
+                            _startDate = null;
+                            _payment = PaymentStatus.full;
+                          }
+                        }),
+                        title: const Text('Sell a plan now'),
+                        subtitle: Text(
+                          _sellPlan
+                              ? 'Turn off to register without a membership'
+                              : 'Registering without a membership',
+                        ),
+                      ),
+                      if (_sellPlan) ..._planFields(plans, feeSetup),
+                    ],
+                  ),
+                ],
+                if (selling && plan != null) ...<Widget>[
+                  sectionGap,
+                  FormSection(title: 'Payment', children: _paymentFields()),
+                ],
                 sectionGap,
-                FormSection(title: 'Payment', children: _paymentFields()),
+                SaleSummarySection(figures: figures),
+                const SizedBox(height: Brand.spaceMd),
               ],
-              sectionGap,
-              SaleSummarySection(figures: figures),
-              const SizedBox(height: Brand.spaceMd),
-            ],
+            ),
           ),
         ),
       ),
     );
+  }
+
+  /// Why the sale cannot be recorded right now, in the words the bar shows
+  /// beside the disabled button; null when it can be (or a plan just has not
+  /// been picked yet, which the submit itself explains).
+  String? _saleBlockedReason(
+    AsyncValue<FeeSetup> feeSetup,
+    AsyncValue<List<MembershipPlan>> plans,
+  ) {
+    if (feeSetup.hasError && !feeSetup.hasValue) {
+      return "Fees didn't load. Try again above, or turn the sale off.";
+    }
+    if (!feeSetup.hasValue) {
+      return 'Reading the fees…';
+    }
+    if (_branchId == null) {
+      return null;
+    }
+    if (plans.hasError && !plans.hasValue) {
+      return "Plans didn't load. Try again above, or turn the sale off.";
+    }
+    if (!plans.hasValue) {
+      return 'Reading the plans…';
+    }
+    if (plans.value!.isEmpty) {
+      return 'No plans on sale at this branch. Turn the sale off to register.';
+    }
+    return null;
   }
 
   List<SummaryLine> _summaryLines(MembershipPlan plan) {
@@ -715,6 +850,96 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
     PaymentMethod.fonepay => Icons.smartphone_outlined,
   };
 
+  Future<void> _choosePhoto(RegisterPhotoChoice choice) async {
+    final ImageSource? source = imageSourceFor(choice);
+    if (source == null) {
+      setState(() => _photoBytes = null);
+      return;
+    }
+
+    final XFile? picked;
+    try {
+      picked = await (widget.picker ?? ImagePicker()).pickImage(
+        source: source,
+        // The same downscale as the profile's photo field: the bucket caps an
+        // object at 5 MB and a phone camera clears that on its own.
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 85,
+      );
+    } catch (error, stackTrace) {
+      // A denied camera or library permission arrives here.
+      if (mounted) showFailureSnackBar(context, mapError(error, stackTrace));
+      return;
+    }
+    if (picked == null || !mounted) {
+      return;
+    }
+
+    final Uint8List bytes;
+    try {
+      bytes = await picked.readAsBytes();
+    } catch (error, stackTrace) {
+      if (mounted) showFailureSnackBar(context, mapError(error, stackTrace));
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    // Refused now, while the desk can still pick another, rather than after
+    // the member is registered. Read off the bytes, so a HEIC is not passed
+    // off as a JPEG.
+    final String? type = photoContentTypeFor(bytes);
+    if (type == null || !kAllowedPhotoTypes.contains(type)) {
+      showFailureSnackBar(context, kUnsupportedPhotoFailure);
+      return;
+    }
+    if (bytes.lengthInBytes > kMaxPhotoBytes) {
+      showFailureSnackBar(
+        context,
+        const AppFailure(
+          FailureKind.invalid,
+          'That photo is over 5 MB. Take it again at a lower quality.',
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _photoBytes = bytes;
+      _photoType = type;
+    });
+  }
+
+  /// Uploads the held photo for the member just registered. Null on success
+  /// (or with no photo to upload), otherwise why it failed.
+  Future<AppFailure?> _uploadPhoto(String memberId) async {
+    final Uint8List? bytes = _photoBytes;
+    final String? orgId = ref.read(claimsProvider)?.orgId;
+    if (bytes == null) {
+      return null;
+    }
+    if (orgId == null) {
+      return const AppFailure(
+        FailureKind.unknown,
+        'This session has no gym to store the photo under.',
+      );
+    }
+    setState(() => _uploadingPhoto = true);
+    final MemberAdminOutcome outcome = await ref
+        .read(memberAdminProvider.notifier)
+        .setPhoto(
+          memberId: memberId,
+          orgId: orgId,
+          bytes: bytes,
+          contentType: _photoType,
+        );
+    if (mounted) setState(() => _uploadingPhoto = false);
+    return switch (outcome) {
+      MemberAdminSucceeded() => null,
+      MemberAdminFailed(:final failure) => failure,
+    };
+  }
+
   /// Picking a plan prefills the amount with its full price, because paid in
   /// full at the desk is the common case and retyping the price the form
   /// already knows is how a cashier mistypes it.
@@ -825,6 +1050,8 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
           emergencyContactName: _blankToNull(_emergencyName.text),
           emergencyContactPhone: _blankToNull(_emergencyPhone.text),
           notes: _blankToNull(_notes.text),
+          profession: _blankToNull(_profession.text),
+          bloodGroup: _bloodGroup,
           // Every sale field is gated on the plan: the RPC refuses money or a
           // start date without one, so the UI must never send that shape.
           planId: sell ? _plan?.id : null,
@@ -853,6 +1080,20 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
 
     switch (outcome) {
       case RegisterSucceeded(:final result, :final linkFailure):
+        // The member exists now, so the photo has an id to live under. Held
+        // before the upload: the retry below has to outlive this screen.
+        final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+        final ColorScheme colors = Theme.of(context).colorScheme;
+        final ProviderContainer container = ProviderScope.containerOf(
+          context,
+          listen: false,
+        );
+        final Uint8List? photo = _photoBytes;
+        final String photoType = _photoType;
+        final AppFailure? photoFailure = await _uploadPhoto(result.memberId);
+        if (!mounted) {
+          return;
+        }
         if (linkFailure != null) {
           // Say which half happened. "Registration failed" would be a lie and
           // would send the desk to register them a second time.
@@ -880,11 +1121,94 @@ class _RegisterMemberScreenState extends ConsumerState<RegisterMemberScreen> {
               ),
             );
         }
+        if (photoFailure != null && photo != null) {
+          // The registration stands either way. Saying so first stops the
+          // desk registering them a second time to get the photo on.
+          _offerPhotoRetry(
+            messenger: messenger,
+            colors: colors,
+            container: container,
+            memberId: result.memberId,
+            memberCode: result.memberCode,
+            orgId: ref.read(claimsProvider)?.orgId,
+            bytes: photo,
+            contentType: photoType,
+            failure: photoFailure,
+          );
+        }
         Navigator.of(context).pop(result.memberId);
       case RegisterFailed(:final failure):
         // Nothing was saved, and the form keeps everything typed.
         showFailureSnackBar(context, failure);
     }
+  }
+
+  /// Shows a photo upload failure with a Retry that still works once this
+  /// screen has been popped: it holds the app's [ProviderContainer] and the
+  /// root [ScaffoldMessengerState], not this screen's context.
+  static void _offerPhotoRetry({
+    required ScaffoldMessengerState messenger,
+    required ColorScheme colors,
+    required ProviderContainer container,
+    required String memberId,
+    required String memberCode,
+    required String? orgId,
+    required Uint8List bytes,
+    required String contentType,
+    required AppFailure failure,
+  }) {
+    Future<void> retry() async {
+      if (orgId == null) {
+        return;
+      }
+      final MemberAdminOutcome outcome = await container
+          .read(memberAdminProvider.notifier)
+          .setPhoto(
+            memberId: memberId,
+            orgId: orgId,
+            bytes: bytes,
+            contentType: contentType,
+          );
+      if (!messenger.mounted) {
+        return;
+      }
+      switch (outcome) {
+        case MemberAdminSucceeded():
+          messenger
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(content: Text('Photo saved for $memberCode')),
+            );
+        case MemberAdminFailed(failure: final again):
+          _offerPhotoRetry(
+            messenger: messenger,
+            colors: colors,
+            container: container,
+            memberId: memberId,
+            memberCode: memberCode,
+            orgId: orgId,
+            bytes: bytes,
+            contentType: contentType,
+            failure: again,
+          );
+      }
+    }
+
+    messenger.showSnackBar(
+      failureSnackBar(
+        colors,
+        AppFailure(
+          failure.kind,
+          '$memberCode was registered, but the photo did not upload: '
+          '${failure.message}',
+          cause: failure.cause,
+          code: failure.code,
+        ),
+        // A refusal repeats itself, so it gets no Retry (failure_snackbar.dart).
+        onRetry: failure.isRefusal || orgId == null ? null : retry,
+        duration: const Duration(seconds: 10),
+      ),
+    );
   }
 
   /// What is missing from the sale, in the words the desk needs. Null when it

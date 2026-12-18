@@ -17,6 +17,9 @@ import 'package:logfitness_flutter/features/cards/card_list_controllers.dart';
 import 'package:logfitness_flutter/features/members/member_detail_controller.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
 
+/// How long a photo upload may take before the desk is told it failed.
+const Duration kPhotoUploadTimeout = Duration(seconds: 30);
+
 /// The result of one administrative write.
 sealed class MemberAdminOutcome {
   const MemberAdminOutcome();
@@ -62,6 +65,8 @@ class MemberAdmin extends Notifier<bool> {
     String? emergencyContactName,
     String? emergencyContactPhone,
     String? notes,
+    String? profession,
+    String? bloodGroup,
   }) {
     return _run(memberId, () async {
       await ref
@@ -78,6 +83,8 @@ class MemberAdmin extends Notifier<bool> {
             emergencyContactName: emergencyContactName,
             emergencyContactPhone: emergencyContactPhone,
             notes: notes,
+            profession: profession,
+            bloodGroup: bloodGroup,
             notificationsOptOut: notificationsOptOut,
           );
       return null;
@@ -113,11 +120,17 @@ class MemberAdmin extends Notifier<bool> {
   ///
   /// Refuses a file the bucket itself would refuse, so the failure is a
   /// sentence here rather than a storage exception two round trips later.
+  ///
+  /// Gives up after [timeout] so a desk on a weak connection is never left
+  /// waiting on a spinner: the caller gets a failure it can offer a Retry for.
+  /// The abandoned request is not cancelled (Dart cannot), so a slow upload
+  /// may still land later; that only means the photo appears after all.
   Future<MemberAdminOutcome> setPhoto({
     required String memberId,
     required String orgId,
     required Uint8List bytes,
     required String contentType,
+    Duration timeout = kPhotoUploadTimeout,
   }) {
     if (!kAllowedPhotoTypes.contains(contentType)) {
       return Future<MemberAdminOutcome>.value(
@@ -140,17 +153,28 @@ class MemberAdmin extends Notifier<bool> {
       );
     }
 
-    return _run(memberId, () async {
-      final path = await ref
-          .read(memberPhotosRepositoryProvider)
-          .upload(
-            orgId: orgId,
-            memberId: memberId,
-            bytes: bytes,
-            contentType: contentType,
-          );
-      await ref.read(membersRepositoryProvider).setPhotoPath(memberId, path);
-      return 'Photo saved';
+    return _run(memberId, () {
+      Future<String?> upload() async {
+        final path = await ref
+            .read(memberPhotosRepositoryProvider)
+            .upload(
+              orgId: orgId,
+              memberId: memberId,
+              bytes: bytes,
+              contentType: contentType,
+            );
+        await ref.read(membersRepositoryProvider).setPhotoPath(memberId, path);
+        return 'Photo saved';
+      }
+
+      return upload().timeout(
+        timeout,
+        onTimeout: () => throw const AppFailure(
+          FailureKind.offline,
+          'The photo took too long to upload. Check the connection and try '
+          'again.',
+        ),
+      );
     });
   }
 

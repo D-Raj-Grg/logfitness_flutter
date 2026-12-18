@@ -3,6 +3,7 @@
 //
 // `Override` is not exported by flutter_riverpod 3.1.0, so override lists stay
 // untyped literals (TASKS.md, Discovered, 2026-09-05).
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +19,9 @@ class _FakePhotosRepository implements MemberPhotosRepository {
   int removeCount = 0;
   String? lastContentType;
 
+  /// Set to make the next upload hang until completed by hand.
+  Completer<void>? hang;
+
   @override
   Future<String> upload({
     required String orgId,
@@ -27,6 +31,7 @@ class _FakePhotosRepository implements MemberPhotosRepository {
   }) async {
     uploadCount++;
     lastContentType = contentType;
+    if (hang != null) await hang!.future;
     return '$orgId/$memberId/1.jpg';
   }
 
@@ -76,13 +81,36 @@ void main() {
 
   MemberAdmin notifier() => container.read(memberAdminProvider.notifier);
 
-  test('content type is read from the file, not assumed', () {
-    expect(photoContentTypeFor('/tmp/a.png'), 'image/png');
-    expect(photoContentTypeFor('/tmp/a.WEBP'), 'image/webp');
-    expect(photoContentTypeFor('/tmp/a.jpg'), 'image/jpeg');
-    // image_picker re-encodes to JPEG when imageQuality is set, so anything
-    // unrecognised is far likelier to be a JPEG than an error.
-    expect(photoContentTypeFor('/tmp/a.heic'), 'image/jpeg');
+  test('content type is read from the bytes, not the file name', () {
+    Uint8List bytes(List<int> head) =>
+        Uint8List.fromList(<int>[...head, 0, 0, 0, 0]);
+
+    expect(
+      photoContentTypeFor(bytes(<int>[0xFF, 0xD8, 0xFF, 0xE0])),
+      'image/jpeg',
+    );
+    expect(
+      photoContentTypeFor(
+        bytes(<int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]),
+      ),
+      'image/png',
+    );
+    expect(
+      photoContentTypeFor(
+        bytes(<int>[
+          ...'RIFF'.codeUnits,
+          0x10, 0, 0, 0, //
+          ...'WEBP'.codeUnits,
+        ]),
+      ),
+      'image/webp',
+    );
+    // A HEIC ("....ftypheic") is not passed off as a JPEG: it is refused.
+    expect(
+      photoContentTypeFor(bytes(<int>[0, 0, 0, 0x18, ...'ftypheic'.codeUnits])),
+      isNull,
+    );
+    expect(photoContentTypeFor(Uint8List(0)), isNull);
   });
 
   test('uploads, then stores the path', () async {
@@ -100,6 +128,29 @@ void main() {
     expect(members.setPathCount, 1);
     expect(members.lastPath, 'org-1/m-1/1.jpg');
   });
+
+  test(
+    'an upload that hangs gives up as a failure the desk can retry',
+    () async {
+      photos.hang = Completer<void>();
+      final outcome = await notifier().setPhoto(
+        memberId: 'm-1',
+        orgId: 'org-1',
+        bytes: Uint8List.fromList(<int>[1, 2, 3]),
+        contentType: 'image/jpeg',
+        timeout: const Duration(milliseconds: 20),
+      );
+
+      expect(outcome, isA<MemberAdminFailed>());
+      final failure = (outcome as MemberAdminFailed).failure;
+      expect(failure.isRefusal, isFalse, reason: 'so a Retry is offered');
+      expect(failure.message, contains('too long'));
+      // Not left "already saving": a Retry can start straight away.
+      expect(container.read(memberAdminProvider), isFalse);
+
+      photos.hang!.complete();
+    },
+  );
 
   test('a file the bucket would refuse never reaches storage', () async {
     final tooBig = await notifier().setPhoto(

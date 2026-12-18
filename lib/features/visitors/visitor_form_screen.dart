@@ -17,7 +17,9 @@ import 'package:logfitness_flutter/domain/errors/app_failure.dart';
 import 'package:logfitness_flutter/domain/format/dates.dart';
 import 'package:logfitness_flutter/domain/validation/phone_number.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
+import 'package:logfitness_flutter/features/members/member_detail_screen.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
+import 'package:logfitness_flutter/features/staff/staff_capabilities.dart';
 import 'package:logfitness_flutter/features/visitors/visitor_actions_controller.dart';
 import 'package:logfitness_flutter/features/visitors/widgets/visitor_labels.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
@@ -297,6 +299,30 @@ class _VisitorFormScreenState extends ConsumerState<VisitorFormScreen> {
         Navigator.of(context).pop(visitorId);
       case VisitorPhoneTaken(:final failure):
         setState(() => _phoneTaken = failure.message);
+      case VisitorIsMember(:final failure, :final memberId):
+        // They are already a member, so there is no walk-in to log. The form
+        // stays open with what was typed, and Open goes to their profile.
+        final bool canOpenMember = ref
+            .read(staffCapabilitiesProvider)
+            .contains(StaffCapability.lookUpMember);
+        // Held now: the snackbar outlives this form if the desk backs out
+        // while it is showing, and this context would be dead by the tap.
+        final NavigatorState navigator = Navigator.of(context);
+        showFailureSnackBar(
+          context,
+          failure,
+          actionLabel: 'Open',
+          onRetry: !canOpenMember
+              ? null
+              : () {
+                  if (!navigator.mounted) return;
+                  navigator.push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => MemberDetailScreen(memberId: memberId),
+                    ),
+                  );
+                },
+        );
       case VisitorActionFailed(:final failure):
         // The form keeps everything typed. A refusal or a dropped connection
         // is not a reason to make someone re-enter a walk-in they are

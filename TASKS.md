@@ -1258,6 +1258,37 @@ From the task reviews and reports; not all re-checked against the final tree.
       (saas `20261218100000_staff_trash`, `20261218110000_staff_trash_reach`).
 - [ ] Check on a device signed in as owner and as manager.
 
+## Register form: photo, plan on by default, discount reason (2026-12-18)
+
+- [x] Register a member: round "Add photo" button in Who (Take photo / Choose from
+      gallery). Held until `register_member` returns, then uploaded through
+      `MemberAdmin.setPhoto` (same `member-photos` bucket and `<org>/<member>/<ts>.<ext>`
+      path as the console). A failed upload keeps the member and shows a Retry snackbar
+      that still works after the form closes. This reverses the 2026-09-11 "registration
+      takes no photo": the upload-after-register order is what keeps the member safe.
+- [x] "Sell a plan now" is on by default; turning it off still registers only.
+- [x] `DiscountReason.requested` ("Asked for a discount"), before `other`, to match the
+      console's new `public.discount_reason` value.
+- [x] Visitor form: the `public.visitors` trigger's `23505` / hint `visitor_is_member`
+      shows its own sentence with Open (member profile); the form keeps what was typed.
+- [ ] Check photo capture on a real iPhone and Android phone (camera + gallery,
+      permission denied path, failed upload Retry).
+- [x] Profession and Blood group (saas `20261218150100_split_payment_methods.sql`:
+      `members.profession` 1-80 trimmed, `members.blood_group` one of the eight, plain
+      text with check constraints; `register_member` takes `p_profession`,
+      `p_blood_group`). Register form "About them" (after Gender, before Notes), the
+      edit form, and a line under the profile header. Sent only when set.
+- [x] Review fixes: back is held while the post-registration photo uploads (PopScope),
+      and `setPhoto` gives up after 30 s (`kPhotoUploadTimeout`) as a retryable
+      failure; the sale switch says why the button is off beside it (fees not read,
+      plans not read, no plans) and starts off at a branch that sells no plans; the
+      visitor form's Open holds its NavigatorState; a failed `readAsBytes` is a
+      snackbar; the photo type is sniffed from the bytes, so a HEIC is refused
+      instead of uploaded as `image/jpeg` (profile photo field too).
+- [ ] 2.2.0+18 (App Store 2.1 is build 17): build, upload, and check the register
+      form on a device (photo + timeout, Profession / Blood group, sale off at a
+      plan-less branch).
+
 ## Open questions
 
 - [ ] Nepali-language UI at launch, or English-only? (the member shell it bit hardest on is gone; members use the LOG Fitness app)

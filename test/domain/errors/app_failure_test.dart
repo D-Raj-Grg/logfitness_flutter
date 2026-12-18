@@ -46,6 +46,37 @@ void main() {
       expect(failure.message, contains('Search for them'));
     });
 
+    test('23505 visitor_is_member keeps the sentence and yields the member id',
+        () {
+      // Placeholder name, code and id: this repository is public.
+      final failure = mapError(
+        const PostgrestException(
+          message: 'Already a member: Test Member (M00000)',
+          code: '23505',
+          hint: 'visitor_is_member',
+          details: '00000000-0000-0000-0000-000000000001',
+        ),
+      );
+
+      expect(failure.kind, FailureKind.duplicate);
+      expect(failure.message, 'Already a member: Test Member (M00000)');
+      expect(
+        visitorIsMemberId(failure),
+        '00000000-0000-0000-0000-000000000001',
+      );
+    });
+
+    test('an ordinary 23505 carries no member id', () {
+      final failure = mapError(
+        const PostgrestException(
+          message: 'duplicate key value violates unique constraint '
+              '"visitors_pkey"',
+          code: '23505',
+        ),
+      );
+      expect(visitorIsMemberId(failure), isNull);
+    });
+
     test('23505 on an unrecognised constraint still says it is a duplicate',
         () {
       final failure = mapError(
