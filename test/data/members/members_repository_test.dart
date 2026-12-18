@@ -73,4 +73,33 @@ void main() {
       expect(counts.expiring, lessThanOrEqualTo(counts.active));
     });
   });
+
+  group('registerMemberParams', () {
+    test('sends profession and blood group when set', () {
+      final Map<String, dynamic> params =
+          MembersRepository.registerMemberParams(
+            fullName: 'Anjali Shrestha',
+            phone: '9800000000',
+            homeBranchId: 'branch-1',
+            profession: 'Teacher',
+            bloodGroup: 'AB-',
+          );
+
+      expect(params['p_profession'], 'Teacher');
+      expect(params['p_blood_group'], 'AB-');
+    });
+
+    test('leaves them out entirely when not set', () {
+      final Map<String, dynamic> params =
+          MembersRepository.registerMemberParams(
+            fullName: 'Anjali Shrestha',
+            phone: '9800000000',
+            homeBranchId: 'branch-1',
+          );
+
+      expect(params.containsKey('p_profession'), isFalse);
+      expect(params.containsKey('p_blood_group'), isFalse);
+      expect(params['p_full_name'], 'Anjali Shrestha');
+    });
+  });
 }

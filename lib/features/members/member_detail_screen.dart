@@ -227,6 +227,18 @@ class _Header extends ConsumerWidget {
     return 'Last visit ${visit.label} (${formatPlainDate(on)})';
   }
 
+  /// "Teacher · Blood group O+", or whichever half is set; null with neither.
+  /// The blood group sits in the header, not behind Edit, because when it is
+  /// needed at all it is needed in a hurry.
+  static String? _aboutText(Member member) {
+    final String? profession = member.profession?.trim();
+    final List<String> parts = <String>[
+      if (profession != null && profession.isNotEmpty) profession,
+      if (member.bloodGroup case final String group) 'Blood group $group',
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ThemeData theme = Theme.of(context);
@@ -270,6 +282,14 @@ class _Header extends ConsumerWidget {
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
+                    if (_aboutText(member) case final String about)
+                      Text(
+                        about,
+                        key: const ValueKey<String>('member-detail-about'),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
                     const SizedBox(height: Brand.spaceXs),
                     Wrap(
                       spacing: Brand.spaceSm,

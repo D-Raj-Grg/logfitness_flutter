@@ -305,17 +305,23 @@ class _VisitorFormScreenState extends ConsumerState<VisitorFormScreen> {
         final bool canOpenMember = ref
             .read(staffCapabilitiesProvider)
             .contains(StaffCapability.lookUpMember);
+        // Held now: the snackbar outlives this form if the desk backs out
+        // while it is showing, and this context would be dead by the tap.
+        final NavigatorState navigator = Navigator.of(context);
         showFailureSnackBar(
           context,
           failure,
           actionLabel: 'Open',
           onRetry: !canOpenMember
               ? null
-              : () => Navigator.of(context).push<void>(
-                  MaterialPageRoute<void>(
-                    builder: (_) => MemberDetailScreen(memberId: memberId),
-                  ),
-                ),
+              : () {
+                  if (!navigator.mounted) return;
+                  navigator.push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => MemberDetailScreen(memberId: memberId),
+                    ),
+                  );
+                },
         );
       case VisitorActionFailed(:final failure):
         // The form keeps everything typed. A refusal or a dropped connection

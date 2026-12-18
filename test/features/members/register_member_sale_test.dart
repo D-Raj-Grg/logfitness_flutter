@@ -30,6 +30,8 @@ import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
 import 'package:logfitness_flutter/features/auth/auth_controller.dart';
 import 'package:logfitness_flutter/features/common/payment_status_choice.dart';
 import 'package:logfitness_flutter/features/members/register_member_screen.dart';
+import 'package:logfitness_flutter/features/members/widgets/blood_group_field.dart';
+import 'package:logfitness_flutter/features/members/widgets/sale_form_kit.dart';
 import 'package:logfitness_flutter/supabase/app_claims.dart';
 import 'package:logfitness_flutter/supabase/supabase_providers.dart';
 import 'package:logfitness_flutter/features/settings/catalogue/fee_providers.dart';
@@ -97,6 +99,8 @@ class _FakeMembersRepository implements MembersRepository {
     String? emergencyContactName,
     String? emergencyContactPhone,
     String? notes,
+    String? profession,
+    String? bloodGroup,
     String? planId,
     int discountPaisa = 0,
     int amountPaidPaisa = 0,
@@ -108,6 +112,8 @@ class _FakeMembersRepository implements MembersRepository {
   }) async {
     lastCall = <String, Object?>{
       'homeBranchId': homeBranchId,
+      'profession': profession,
+      'bloodGroup': bloodGroup,
       'planId': planId,
       'discountPaisa': discountPaisa,
       'discountReason': discountReason,
@@ -572,6 +578,16 @@ void main() {
           .onPressed,
       isNull,
     );
+    // Said beside the disabled button, not left to be puzzled out.
+    expect(
+      find.descendant(
+        of: find.byKey(SaleSummaryBar.dockedBarKey),
+        matching: find.text(
+          "Fees didn't load. Try again above, or turn the sale off.",
+        ),
+      ),
+      findsOneWidget,
+    );
 
     await tester.ensureVisible(find.text('Try again'));
     await tester.pumpAndSettle();
@@ -714,5 +730,129 @@ void main() {
     // Paid in full follows the discount down, rather than leaving the old
     // full price sitting in a read-only box.
     expect(members.lastCall!['amountPaidPaisa'], 250000);
+  });
+
+  testWidgets('the sale is on by default', (tester) async {
+    await _pump(
+      tester,
+      members: _FakeMembersRepository(),
+      plans: _FakePlansRepository(
+        plans: <MembershipPlan>[_plan('p-1', 'Gym Only')],
+      ),
+      branches: <Branch>[_branch('branch-a', 'Thamel')],
+    );
+
+    final SwitchListTile toggle = tester.widget<SwitchListTile>(
+      find.byKey(const ValueKey<String>('register-sell-plan')),
+    );
+    expect(toggle.value, isTrue);
+    expect(find.text('Register and sell plan'), findsOneWidget);
+  });
+
+  testWidgets('a branch that sells no plans starts with the sale off, and '
+      'says why when it is turned on', (tester) async {
+    final members = _FakeMembersRepository();
+    await _pump(
+      tester,
+      members: members,
+      plans: _FakePlansRepository(),
+      branches: <Branch>[_branch('branch-a', 'Thamel')],
+    );
+
+    expect(
+      tester
+          .widget<SwitchListTile>(
+            find.byKey(const ValueKey<String>('register-sell-plan')),
+          )
+          .value,
+      isFalse,
+    );
+
+    await _setSale(tester, on: true);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey<String>('register-submit')),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(SaleSummaryBar.dockedBarKey),
+        matching: find.text(
+          'No plans on sale at this branch. Turn the sale off to register.',
+        ),
+      ),
+      findsOneWidget,
+    );
+
+    await _setSale(tester, on: false);
+    await _submit(tester);
+    expect(members.lastCall!['planId'], isNull);
+  });
+
+  testWidgets('profession and blood group are sent when set', (tester) async {
+    final members = _FakeMembersRepository();
+    await _pump(
+      tester,
+      members: members,
+      plans: _FakePlansRepository(),
+      branches: <Branch>[_branch('branch-a', 'Thamel')],
+    );
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Full name'),
+      'Anjali Shrestha',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Phone'),
+      '9800000000',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('register-more-details')),
+    );
+    await tester.pumpAndSettle();
+
+    final profession = find.byKey(
+      const ValueKey<String>('register-profession'),
+    );
+    await tester.ensureVisible(profession);
+    await tester.pumpAndSettle();
+    await tester.enterText(profession, '  Teacher  ');
+
+    await tester.ensureVisible(find.byKey(BloodGroupField.fieldKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(BloodGroupField.fieldKey));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('O+').last);
+    await tester.pumpAndSettle();
+
+    await _submit(tester);
+
+    expect(members.lastCall!['profession'], 'Teacher');
+    expect(members.lastCall!['bloodGroup'], 'O+');
+  });
+
+  testWidgets('left blank, neither is sent', (tester) async {
+    final members = _FakeMembersRepository();
+    await _pump(
+      tester,
+      members: members,
+      plans: _FakePlansRepository(),
+      branches: <Branch>[_branch('branch-a', 'Thamel')],
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Full name'),
+      'Anjali Shrestha',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Phone'),
+      '9800000000',
+    );
+    await _submit(tester);
+
+    expect(members.lastCall!['profession'], isNull);
+    expect(members.lastCall!['bloodGroup'], isNull);
   });
 }

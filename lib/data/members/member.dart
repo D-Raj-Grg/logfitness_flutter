@@ -4,7 +4,8 @@
 // `20260907120000_member_archive.sql` (archive columns) and
 // `20260909140000_notification_schema.sql` (`notifications_opt_out`) and
 // `20261210050100_app_invite.sql` (`app_invited_at`, `app_invited_via`,
-// `app_first_login_at`, `app_last_login_at`).
+// `app_first_login_at`, `app_last_login_at`) and
+// `20261218150100_split_payment_methods.sql` (`profession`, `blood_group`).
 //
 // Verified field-for-field against the live schema on 2026-09-09.
 import 'package:freezed_annotation/freezed_annotation.dart';
@@ -34,6 +35,11 @@ abstract class Member with _$Member {
     String? emergencyContactName,
     String? emergencyContactPhone,
     String? notes,
+    // Optional, plain text with check constraints, not enums: profession is
+    // 1-80 trimmed characters, blood group one of `kBloodGroups`
+    // (domain/validation/member_details.dart).
+    String? profession,
+    String? bloodGroup,
     // Trigger-derived in Postgres (see the `members_left_on_requires_left_status`
     // constraint and the status trigger upstream). The app reads this field
     // and never writes it.
@@ -70,8 +76,7 @@ abstract class Member with _$Member {
 
   const Member._();
 
-  factory Member.fromJson(Map<String, dynamic> json) =>
-      _$MemberFromJson(json);
+  factory Member.fromJson(Map<String, dynamic> json) => _$MemberFromJson(json);
 
   /// True when the desk has archived this member. Archived members stay
   /// readable (nothing financial is deleted) but are excluded from the

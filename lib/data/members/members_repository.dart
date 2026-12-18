@@ -1,6 +1,7 @@
 // The member half of the staff data layer, mirroring the web console's
 // `logfitness_saas/lib/db/members.ts` function for function so the two
 // surfaces cannot drift into disagreeing about what a member list means.
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -274,6 +275,11 @@ class MembersRepository {
     String? emergencyContactName,
     String? emergencyContactPhone,
     String? notes,
+    String? profession,
+
+    /// One of `kBloodGroups`; the column's check constraint refuses anything
+    /// else.
+    String? bloodGroup,
     // Everything below is the optional sale. A null plan registers only, and
     // the RPC refuses money or a start date without one.
     String? planId,
@@ -298,35 +304,89 @@ class MembersRepository {
     String? discountNote,
   }) {
     return guardFailures(() async {
-      final Map<String, dynamic>
-      result = await _client.rpc<Map<String, dynamic>>(
-        'register_member',
-        params: rpcParams(<String, dynamic>{
-          'p_full_name': fullName,
-          'p_phone': phone,
-          'p_home_branch_id': homeBranchId,
-          'p_email': email,
-          // `date`, not `timestamptz`. A full ISO timestamp here shifts the
-          // stored day by the org's offset -- see plain_date.dart.
-          'p_date_of_birth': dateOfBirth == null
-              ? null
-              : plainDateToWire(dateOfBirth),
-          'p_gender': gender?.toDb(),
-          'p_address': address,
-          'p_emergency_contact_name': emergencyContactName,
-          'p_emergency_contact_phone': emergencyContactPhone,
-          'p_notes': notes,
-          'p_plan_id': planId,
-          'p_discount_paisa': discountPaisa,
-          'p_amount_paid_paisa': amountPaidPaisa,
-          'p_method': method.toDb(),
-          'p_reference_no': referenceNo,
-          'p_start_date': startDate == null ? null : plainDateToWire(startDate),
-          'p_discount_reason': discountReason?.toDb(),
-          'p_discount_note': discountNote,
-        }),
-      );
+      final Map<String, dynamic> result = await _client
+          .rpc<Map<String, dynamic>>(
+            'register_member',
+            params: registerMemberParams(
+              fullName: fullName,
+              phone: phone,
+              homeBranchId: homeBranchId,
+              email: email,
+              dateOfBirth: dateOfBirth,
+              gender: gender,
+              address: address,
+              emergencyContactName: emergencyContactName,
+              emergencyContactPhone: emergencyContactPhone,
+              notes: notes,
+              profession: profession,
+              bloodGroup: bloodGroup,
+              planId: planId,
+              discountPaisa: discountPaisa,
+              amountPaidPaisa: amountPaidPaisa,
+              method: method,
+              referenceNo: referenceNo,
+              startDate: startDate,
+              discountReason: discountReason,
+              discountNote: discountNote,
+            ),
+          );
       return RegisterMemberResult.fromJson(result);
+    });
+  }
+
+  /// The `register_member` argument object, nulls compacted away: an
+  /// optional detail left blank is not sent at all. Split out so the payload
+  /// can be tested without a client.
+  @visibleForTesting
+  static Map<String, dynamic> registerMemberParams({
+    required String fullName,
+    required String phone,
+    required String homeBranchId,
+    String? email,
+    DateTime? dateOfBirth,
+    MemberGender? gender,
+    String? address,
+    String? emergencyContactName,
+    String? emergencyContactPhone,
+    String? notes,
+    String? profession,
+    String? bloodGroup,
+    String? planId,
+    int discountPaisa = 0,
+    int amountPaidPaisa = 0,
+    PaymentMethod method = PaymentMethod.cash,
+    String? referenceNo,
+    DateTime? startDate,
+    DiscountReason? discountReason,
+    String? discountNote,
+  }) {
+    return rpcParams(<String, dynamic>{
+      'p_full_name': fullName,
+      'p_phone': phone,
+      'p_home_branch_id': homeBranchId,
+      'p_email': email,
+      // `date`, not `timestamptz`. A full ISO timestamp here shifts the
+      // stored day by the org's offset -- see plain_date.dart.
+      'p_date_of_birth': dateOfBirth == null
+          ? null
+          : plainDateToWire(dateOfBirth),
+      'p_gender': gender?.toDb(),
+      'p_address': address,
+      'p_emergency_contact_name': emergencyContactName,
+      'p_emergency_contact_phone': emergencyContactPhone,
+      'p_notes': notes,
+      // Added in `20261218150100_split_payment_methods.sql`. Null is
+      // compacted away by `rpcParams`, so they are only sent when set.
+      'p_profession': profession,
+      'p_blood_group': bloodGroup,
+      'p_plan_id': planId,
+      'p_discount_paisa': discountPaisa,
+      'p_amount_paid_paisa': amountPaidPaisa,
+      'p_method': method.toDb(),
+      'p_reference_no': referenceNo,
+      'p_start_date': startDate == null ? null : plainDateToWire(startDate),
+      'p_discount_reason': discountReason?.toDb(),
+      'p_discount_note': discountNote,
     });
   }
 
@@ -354,6 +414,8 @@ class MembersRepository {
     String? emergencyContactName,
     String? emergencyContactPhone,
     String? notes,
+    String? profession,
+    String? bloodGroup,
     required bool notificationsOptOut,
   }) {
     return guardFailures(() async {
@@ -372,6 +434,8 @@ class MembersRepository {
             'emergency_contact_name': emergencyContactName,
             'emergency_contact_phone': emergencyContactPhone,
             'notes': notes,
+            'profession': profession,
+            'blood_group': bloodGroup,
             'notifications_opt_out': notificationsOptOut,
           })
           .eq('id', memberId);

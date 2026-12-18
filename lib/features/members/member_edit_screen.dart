@@ -9,10 +9,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logfitness_flutter/app/brand.dart';
 import 'package:logfitness_flutter/data/members/member.dart';
 import 'package:logfitness_flutter/domain/enums/postgres_enums.dart';
+import 'package:logfitness_flutter/domain/validation/member_details.dart';
 import 'package:logfitness_flutter/domain/validation/phone_number.dart';
 import 'package:logfitness_flutter/features/common/failure_snackbar.dart';
 import 'package:logfitness_flutter/features/members/member_admin_controller.dart';
 import 'package:logfitness_flutter/features/members/member_labels.dart';
+import 'package:logfitness_flutter/features/members/widgets/blood_group_field.dart';
 import 'package:logfitness_flutter/features/members/widgets/member_photo_field.dart';
 import 'package:logfitness_flutter/features/members/widgets/sale_form_kit.dart';
 import 'package:logfitness_flutter/features/staff/branch_scope.dart';
@@ -50,8 +52,16 @@ class _MemberEditScreenState extends ConsumerState<MemberEditScreen> {
   late final TextEditingController _notes = TextEditingController(
     text: widget.member.notes ?? '',
   );
+  late final TextEditingController _profession = TextEditingController(
+    text: widget.member.profession ?? '',
+  );
 
   late MemberGender? _gender = widget.member.gender;
+  // Only offered if it is one the column allows; anything else (there should
+  // be nothing else) shows as not specified rather than crashing the dropdown.
+  late String? _bloodGroup = kBloodGroups.contains(widget.member.bloodGroup)
+      ? widget.member.bloodGroup
+      : null;
   late DateTime? _dateOfBirth = widget.member.dateOfBirth;
   late String _branchId = widget.member.homeBranchId;
   late bool _optOut = widget.member.notificationsOptOut;
@@ -66,6 +76,7 @@ class _MemberEditScreenState extends ConsumerState<MemberEditScreen> {
       _emergencyName,
       _emergencyPhone,
       _notes,
+      _profession,
     ]) {
       c.dispose();
     }
@@ -171,6 +182,22 @@ class _MemberEditScreenState extends ConsumerState<MemberEditScreen> {
                     ],
                     onChanged: (MemberGender? v) => setState(() => _gender = v),
                   ),
+                  TextFormField(
+                    key: const ValueKey<String>('member-edit-profession'),
+                    controller: _profession,
+                    maxLength: kProfessionMaxLength,
+                    textCapitalization: TextCapitalization.sentences,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(
+                      labelText: 'Profession',
+                      counterText: '',
+                    ),
+                    validator: professionError,
+                  ),
+                  BloodGroupField(
+                    value: _bloodGroup,
+                    onChanged: (String? v) => setState(() => _bloodGroup = v),
+                  ),
                 ],
               ),
               sectionGap,
@@ -266,6 +293,8 @@ class _MemberEditScreenState extends ConsumerState<MemberEditScreen> {
           emergencyContactName: _blankToNull(_emergencyName.text),
           emergencyContactPhone: _blankToNull(_emergencyPhone.text),
           notes: _blankToNull(_notes.text),
+          profession: _blankToNull(_profession.text),
+          bloodGroup: _bloodGroup,
         );
 
     if (!mounted) {
